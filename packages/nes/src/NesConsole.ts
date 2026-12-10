@@ -24,9 +24,9 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
   // a number allows that many per line (1..64), e.g. more for a wide picture.
   spriteLimit: SpriteLimit = true;
   // RasterOutput: the picture size, for hosts that draw any console the same way.
-  // 256x240 unless `options.width` asks for a wide picture (see VirtualPpu).
+  // 256x240 unless `options` ask for a bigger picture (see VirtualPpu).
   readonly width: number;
-  readonly height = PPU_HEIGHT;
+  readonly height: number;
 
   constructor(
     readonly systemPalette: readonly Rgb[],
@@ -36,10 +36,11 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
     if (systemPalette.length < 64) throw new RangeError('system palette needs 64 colors');
     this.ppu = new VirtualPpu(mirroring, options);
     this.width = this.ppu.width;
-    this.frame = new Uint8ClampedArray(this.width * PPU_HEIGHT * 4);
+    this.height = this.ppu.height;
+    this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 
-  // Renders the current video state into `frame` (RGBA, width x 240).
+  // Renders the current video state into `frame` (RGBA, width x height).
   render(): Uint8ClampedArray {
     this.renderer.render(this.ppu, this.systemPalette, this.frame, {
       ...this.renderOptions,
@@ -69,15 +70,16 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
   }
 }
 
-// Copies a rendered frame to a 2D canvas context. The width follows from the frame's size
-// (frames are always 240 lines).
+// Copies a rendered frame to a 2D canvas context. Pass `height` for a picture taller than
+// 240 lines; the width follows from the frame's size.
 function blitFrame(
   ctx: { putImageData(image: ImageData, x: number, y: number): void },
   frame: Uint8ClampedArray,
   makeImage: (data: Uint8ClampedArray, w: number, h: number) => ImageData = (d, w, h) =>
     new ImageData(d as Uint8ClampedArray<ArrayBuffer>, w, h),
+  height = PPU_HEIGHT,
 ): void {
-  ctx.putImageData(makeImage(frame, frame.length / (4 * PPU_HEIGHT), PPU_HEIGHT), 0, 0);
+  ctx.putImageData(makeImage(frame, frame.length / (4 * height), height), 0, 0);
 }
 
 export { CONSOLE_SNAPSHOT_VERSION, NesConsole, blitFrame };

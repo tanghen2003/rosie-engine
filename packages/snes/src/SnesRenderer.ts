@@ -1,5 +1,5 @@
-// Turns VirtualSnesPpu state into a `ppu.width` x 224 RGBA frame (256x224 unless the PPU
-// is wide), one scanline at a time.
+// Turns VirtualSnesPpu state into a `ppu.width` x `ppu.height` RGBA frame (256x224 by
+// default), one scanline at a time.
 //
 // Per line:
 // 1. HDMA writes for the line are applied to a working copy of the registers (and of the
@@ -20,12 +20,13 @@
 // `spriteLimit` is true (the rest are counted in droppedSprites); false lifts the limits; a
 // number n allows n sprites and ceil(n * 34 / 32) slivers per line, e.g. more for a wide
 // picture.
-// Mode 7's flipX mirrors the whole picture width (255 - x at width 256, as on hardware).
+// Mode 7's flipX and flipY mirror the whole picture (255 - x / 255 - y at 256x224 is the
+// hardware's; on a taller picture flipY uses height - 1 - y).
 import {
   VirtualSnesPpu,
   SNES_WIDTH,
-  SNES_HEIGHT,
   SNES_MAX_WIDTH,
+  mapEntries,
   Mode7Regs,
   BgMode,
 } from './VirtualSnesPpu.js';
@@ -111,9 +112,10 @@ class SnesRenderer {
   droppedSprites = 0;
 
   render(ppu: VirtualSnesPpu, out: Uint8ClampedArray, options: SnesRenderOptions = {}): void {
-    const width = ppu.width;
+    const width = ppu.width,
+      height = ppu.height;
     this.w = width;
-    if (out.length < width * SNES_HEIGHT * 4) throw new RangeError('output too small');
+    if (out.length < width * height * 4) throw new RangeError('output too small');
     const limits = snesLineLimits(options.spriteLimit ?? true);
     const hide = options.hideLayers ?? 0;
     this.droppedSprites = 0;
@@ -132,12 +134,12 @@ class SnesRenderer {
     let h = 0;
     const words =
       out.byteOffset % 4 === 0
-        ? new Uint32Array(out.buffer, out.byteOffset, width * SNES_HEIGHT)
+        ? new Uint32Array(out.buffer, out.byteOffset, width * height)
         : undefined;
     const math = ppu.colorMath;
     const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
 
-    for (let y = 0; y < SNES_HEIGHT; y++) {
+    for (let y = 0; y < height; y++) {
       for (; h < hdma.length && hdma[h]!.line <= y; h++) {
         const w = hdma[h]!;
         if (w.target === 'scroll') scroll[w.bg] = [w.x, w.y];
@@ -337,8 +339,9 @@ class SnesRenderer {
     const ix = this.bgIndex[l]!,
       pr = this.bgPrio[l]!;
     const tileSize = layer.bigTiles ? 16 : 8;
-    const mapW = (layer.mapSize & 1 ? 64 : 32) * tileSize,
-      mapH = (layer.mapSize & 2 ? 64 : 32) * tileSize;
+    const [columns, rows] = mapEntries(layer.mapSize);
+    const mapW = columns * tileSize,
+      mapH = rows * tileSize;
     const wy = (((sy + y) % mapH) + mapH) % mapH;
     const row = Math.floor(wy / tileSize);
     const fineY = wy % tileSize;
@@ -399,7 +402,7 @@ class SnesRenderer {
       y0 = s13(m.centerY),
       hofs = s13(m.scrollX),
       vofs = s13(m.scrollY);
-    const sy = m.flipY ? 255 - y : y;
+    const sy = m.flipY ? (ppu.tall ? ppu.height - 1 : 255) - y : y;
     const hx = clip10(hofs - x0),
       vy = clip10(vofs - y0);
     const baseX = ((a * hx) & ~63) + ((b * vy) & ~63) + ((b * sy) & ~63) + (x0 << 8);
@@ -433,13 +436,15 @@ class SnesRenderer {
     owner.fill(-1);
     const sizes = [ppu.spriteSize(false), ppu.spriteSize(true)];
     const oam = ppu.oam;
+    // Sprite Y wraps at 256, or 512 on a tall picture.
+    const yWrap = ppu.tall ? 511 : 255;
     let count = 0;
     for (let i = 0; i < 128; i++) {
       const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
       const size = sizes[hi >> 1]!;
       const left = ppu.spriteX(i);
       if (left <= -size || left >= this.w) continue;
-      const row = (y - oam[i * 4 + 1]!) & 255;
+      const row = (y - ppu.spriteY(i)) & yWrap;
       if (row >= size) continue;
       if (count === limits.sprites) {
         this.droppedSprites++;
@@ -458,7 +463,7 @@ class SnesRenderer {
       const attr = oam[i * 4 + 3]!;
       const name = oam[i * 4 + 2]!;
       const base = attr & 1 ? second : tableBase;
-      let r = (y - oam[i * 4 + 1]!) & 255;
+      let r = (y - ppu.spriteY(i)) & yWrap;
       if (attr & 0x80) r = size - 1 - r;
       const pal = 128 + ((attr >> 1) & 7) * 16;
       const prio = (attr >> 4) & 3;

@@ -1,14 +1,15 @@
 // Debug views of a VirtualPpu, as plain RGBA buffers and plain data, for inspectors and
 // tests. They read the PPU only; nothing here changes it or depends on the DOM.
 //
-//   drawNametables     the whole 512x480 scroll plane (four nametables after mirroring)
+//   drawNametables     the whole scroll plane: 512x480 (four nametables after mirroring),
+//                      or 1024x480 (eight) for a picture wider than 432
 //   drawPatternTable   one 4 KiB CHR table as 128x128 pixels in a chosen palette
 //   paletteColors      the 32 palette RAM cells as RGB
 //   scrollSegments     which part of the plane each band of scanlines shows (scroll splits)
 //   spriteBoxes        visible OAM entries with their screen rectangles
 //   spritesPerLine     sprites on each scanline; more than 8 means the hardware drops some
 //                      (or more than the console's `spriteLimit`, when that is a number)
-import { PPU_HEIGHT, VirtualPpu } from './VirtualPpu.js';
+import { VirtualPpu } from './VirtualPpu.js';
 
 type Rgb = readonly number[];
 const PLANE_WIDTH = 512;
@@ -31,18 +32,20 @@ function paletteColors(ppu: VirtualPpu, system: readonly Rgb[]): Rgb[] {
   return Array.from({ length: 32 }, (_, i) => system[ppu.palette[i]! & 0x3f]!);
 }
 
-// 512x480 RGBA: nametables 0 1 / 2 3, with attributes and the background pattern table.
+// ppu.planeWidth x 480 RGBA: nametables 0 1 / 2 3 (then 4 5 / 6 7 on a 1024-wide plane),
+// with attributes and the background pattern table.
 function drawNametables(
   ppu: VirtualPpu,
   system: readonly Rgb[],
-  out = new Uint8ClampedArray(PLANE_WIDTH * PLANE_HEIGHT * 4),
+  out = new Uint8ClampedArray(ppu.planeWidth * PLANE_HEIGHT * 4),
 ): Uint8ClampedArray {
   const { chr, vram } = ppu;
+  const planeWidth = ppu.planeWidth;
   const tableBase = ppu.control.backgroundTable * 4096;
-  for (let nt = 0; nt < 4; nt++) {
-    const page = ppu.nametableOffset(0x2000 + nt * 1024);
-    const ox = (nt & 1) * 256,
-      oy = (nt >> 1) * 240;
+  for (let nt = 0; nt < ppu.tables; nt++) {
+    const page = ppu.tableOffset(nt);
+    const ox = (nt >> 2) * 512 + (nt & 1) * 256,
+      oy = ((nt >> 1) & 1) * 240;
     for (let ty = 0; ty < 30; ty++)
       for (let tx = 0; tx < 32; tx++) {
         const tile = vram[page + ty * 32 + tx]!;
@@ -51,7 +54,7 @@ function drawNametables(
         for (let fy = 0; fy < 8; fy++) {
           const lo = chr[tableBase + tile * 16 + fy]!,
             hi = chr[tableBase + tile * 16 + fy + 8]!;
-          let o = ((oy + ty * 8 + fy) * PLANE_WIDTH + ox + tx * 8) * 4;
+          let o = ((oy + ty * 8 + fy) * planeWidth + ox + tx * 8) * 4;
           for (let bit = 7; bit >= 0; bit--, o += 4) {
             const c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
             put(out, o, cellRgb(ppu, system, c ? pal + c : 0));
@@ -101,7 +104,7 @@ function scrollSegments(ppu: VirtualPpu): ScrollSegment[] {
     const { x, y } = ppu.scrollAt(line);
     return {
       line,
-      end: starts[i + 1] ?? PPU_HEIGHT,
+      end: starts[i + 1] ?? ppu.height,
       x,
       y: (((y + line) % PLANE_HEIGHT) + PLANE_HEIGHT) % PLANE_HEIGHT,
     };
@@ -122,8 +125,8 @@ function spriteBoxes(ppu: VirtualPpu): SpriteBox[] {
   const height = ppu.control.spriteHeight;
   const out: SpriteBox[] = [];
   for (let i = 0; i < 64; i++) {
-    const y = ppu.oam[i * 4]! + 1;
-    if (y >= PPU_HEIGHT) continue;
+    const y = ppu.spriteY(i) + 1;
+    if (y >= ppu.height) continue;
     out.push({
       index: i,
       x: ppu.spriteX(i),
@@ -137,11 +140,11 @@ function spriteBoxes(ppu: VirtualPpu): SpriteBox[] {
   return out;
 }
 
-// Number of sprites covering each of the 240 scanlines.
+// Number of sprites covering each scanline of the picture.
 function spritesPerLine(ppu: VirtualPpu): Uint8Array {
-  const counts = new Uint8Array(PPU_HEIGHT);
+  const counts = new Uint8Array(ppu.height);
   for (const s of spriteBoxes(ppu))
-    for (let y = s.y; y < Math.min(PPU_HEIGHT, s.y + s.height); y++) counts[y]!++;
+    for (let y = s.y; y < Math.min(ppu.height, s.y + s.height); y++) counts[y]!++;
   return counts;
 }
 

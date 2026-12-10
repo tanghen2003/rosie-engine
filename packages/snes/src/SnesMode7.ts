@@ -45,8 +45,11 @@ type PerspectiveOptions = {
   // Screen line of the horizon; the floor starts on the next line. Lines up to the
   // horizon are left to the caller (sky layer, or BG1 off through a mainScreen write).
   horizon: number;
-  // Picture width (default 256); pass the PPU's width for a wide picture, so the camera
-  // sits in the middle of it.
+  // Picture size (default 256x224); pass the PPU's for a bigger picture, so the camera
+  // sits in the middle of it and the floor reaches the bottom line.
+  pictureWidth?: number;
+  pictureHeight?: number;
+  /** @deprecated Use pictureWidth. */
   width?: number;
 };
 
@@ -56,8 +59,9 @@ function mode7Perspective(o: PerspectiveOptions): {
   hdma: HdmaWrite[];
 } {
   const focal = o.focal ?? 256;
-  const half = Math.floor((o.width ?? SNES_WIDTH) / 2);
-  if (!Number.isInteger(o.horizon) || o.horizon < 0 || o.horizon >= SNES_HEIGHT - 1)
+  const half = Math.floor((o.pictureWidth ?? o.width ?? SNES_WIDTH) / 2);
+  const pictureHeight = o.pictureHeight ?? SNES_HEIGHT;
+  if (!Number.isInteger(o.horizon) || o.horizon < 0 || o.horizon >= pictureHeight - 1)
     throw new RangeError(`horizon ${o.horizon}`);
   if (!(o.height > 0) || !(focal > 0)) throw new RangeError('height and focal must be positive');
   const x = Math.trunc(o.x),
@@ -65,7 +69,7 @@ function mode7Perspective(o: PerspectiveOptions): {
   const cos = fixedCos(o.angle),
     sin = fixedSin(o.angle);
   const hdma: HdmaWrite[] = [];
-  for (let line = o.horizon + 1; line < SNES_HEIGHT; line++) {
+  for (let line = o.horizon + 1; line < pictureHeight; line++) {
     const depth = line - o.horizon;
     // Lateral scale s = height / depth; forward distance = s * focal, spread over `line`
     // because the hardware multiplies b and d by the screen line.

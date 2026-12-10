@@ -375,7 +375,8 @@ const solidAt = (px: number, py: number) => {
 // ---- console and streaming ------------------------------------------------------------
 let nes: NesConsole;
 let layer: TileLayer;
-// Which world metatile column each of the plane's 32 metatile columns holds.
+// Which world metatile column each of the plane's metatile columns holds (32 on the
+// 512-wide plane, 64 on the 1024-wide plane of pictures wider than 432).
 let planeCols: Int32Array;
 
 function makeConsole(width: number) {
@@ -383,12 +384,12 @@ function makeConsole(width: number) {
   // More picture, more room per line: scale the hardware's 8 sprites per line with width.
   nes.spriteLimit = Math.round((8 * width) / 256);
   layer = new TileLayer(nes.ppu);
-  planeCols = new Int32Array(32).fill(-1);
+  planeCols = new Int32Array(nes.ppu.planeWidth / 16).fill(-1);
   loadChr(nes);
 }
 
 function writeColumn(c: number) {
-  const slot = c & 31;
+  const slot = ((c % planeCols.length) + planeCols.length) % planeCols.length;
   if (planeCols[slot] === c) return;
   planeCols[slot] = c;
   for (let r = 0; r < ROWS; r++) {

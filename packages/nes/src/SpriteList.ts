@@ -51,7 +51,8 @@ function spriteOptions(attr: number): Required<SpriteOptions> {
 }
 
 // `visible`: the scanlines sprites may start on (inclusive). A sprite whose `y` is outside
-// is skipped, e.g. to keep sprites off a status bar or below the screen. Default 0-239.
+// is skipped, e.g. to keep sprites off a status bar or below the screen. Default 0-239;
+// pass { top: 0, bottom: height - 1 } for a taller picture.
 type SpriteListOptions = { visible?: { top: number; bottom: number } };
 
 class SpriteList {

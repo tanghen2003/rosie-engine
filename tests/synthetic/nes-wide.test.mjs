@@ -42,9 +42,9 @@ function render(ppu, options = {}) {
 }
 
 // Width validation --------------------------------------------------------------
-eq([PPU_MIN_WIDTH, PPU_MAX_WIDTH], [256, 432]);
+eq([PPU_MIN_WIDTH, PPU_MAX_WIDTH], [256, 640]);
 eq(new VirtualPpu().width, 256, 'default width');
-for (const w of [255, 433, 256.5, NaN])
+for (const w of [255, 641, 256.5, NaN])
   throws(() => new VirtualPpu('vertical', { width: w }), `width ${w} refused`);
 eq(
   [300, 427].map((width) => new VirtualPpu('vertical', { width }).width),
@@ -89,7 +89,7 @@ eq(new VirtualPpu('vertical', { width: 432 }).width, 432);
     { x: 428, y: 59, tile: 2, attr: 0, slot: 1 },
     { x: -4, y: 69, tile: 2, attr: 0, slot: 2 },
   ]);
-  eq([ppu.spriteX(0), ppu.spriteX(1), ppu.spriteX(2)], [300, 428, 508]);
+  eq([ppu.spriteX(0), ppu.spriteX(1), ppu.spriteX(2)], [300, 428, 1020]);
   const f = render(ppu);
   eq([f.at(300, 50), f.at(307, 57), f.at(299, 50), f.at(44, 50)], [0x2a, 0x2a, 0x0f, 0x0f]);
   eq([f.at(431, 60), f.at(427, 60)], [0x2a, 0x0f], 'clipped at the right edge');
@@ -185,7 +185,8 @@ eq(new VirtualPpu('vertical', { width: 432 }).width, 432);
   const o = { min: PPU_MIN_WIDTH, max: PPU_MAX_WIDTH };
   eq(pictureWidthFor(1920, 1080, 240, o), 427, '16:9 (426.7 rounds to 427)');
   eq(pictureWidthFor(1920, 1080, 240, { ...o, step: 8 }), 424, 'step 8');
-  eq(pictureWidthFor(2560, 1080, 240, o), 432, '21:9 is clamped to the max');
+  eq(pictureWidthFor(2560, 1080, 240, o), 569, '21:9');
+  eq(pictureWidthFor(3440, 1080, 240, o), 640, '32:9 is clamped to the max');
   eq(pictureWidthFor(1600, 1000, 240, o), 384, '16:10');
   eq(pictureWidthFor(1024, 768, 240, o), 320, '4:3');
   eq(pictureWidthFor(800, 1200, 240, o), 256, 'portrait clamps to the min');

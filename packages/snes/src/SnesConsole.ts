@@ -4,7 +4,7 @@
 // Snapshots hold everything that affects picture and sound: PPU memory and registers
 // (HDMA included), audio state and `spriteLimit`.
 import { RasterOutput, SnapshottableOutput, snapshotVersion } from '@rosie-engine/core';
-import { VirtualSnesPpu, SNES_HEIGHT, VirtualSnesPpuOptions } from './VirtualSnesPpu.js';
+import { VirtualSnesPpu, VirtualSnesPpuOptions } from './VirtualSnesPpu.js';
 import { VirtualSnesAudio } from './VirtualSnesAudio.js';
 import {
   SnesRenderer,
@@ -27,17 +27,18 @@ class SnesConsole implements RasterOutput, SnapshottableOutput {
   spriteLimit: SnesSpriteLimit = true;
 
   // RasterOutput: the picture size, for hosts that draw any console the same way.
-  // 256x224 unless `options.width` asks for a wide picture (see VirtualSnesPpu).
+  // 256x224 unless `options` ask for a bigger picture (see VirtualSnesPpu).
   readonly width: number;
-  readonly height = SNES_HEIGHT;
+  readonly height: number;
 
   constructor(options: VirtualSnesPpuOptions = {}) {
     this.ppu = new VirtualSnesPpu(options);
     this.width = this.ppu.width;
-    this.frame = new Uint8ClampedArray(this.width * SNES_HEIGHT * 4);
+    this.height = this.ppu.height;
+    this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 
-  // Renders the current video state into `frame` (RGBA, width x 224).
+  // Renders the current video state into `frame` (RGBA, width x height).
   render(): Uint8ClampedArray {
     this.renderer.render(this.ppu, this.frame, {
       ...this.renderOptions,

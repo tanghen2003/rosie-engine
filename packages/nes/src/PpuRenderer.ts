@@ -1,7 +1,7 @@
-// Turns VirtualPpu state into a frame of `ppu.width` x 240 (256x240 unless the PPU is wide).
+// Turns VirtualPpu state into a frame of `ppu.width` x `ppu.height` (256x240 by default).
 //
 // Per scanline, as on hardware (without cycle timing):
-// - Background from the 512x480 scroll plane. Per-scanline scroll comes from the PPU's
+// - Background from the 512x480 scroll plane (1024x480 for a picture wider than 432). Per-scanline scroll comes from the PPU's
 //   scroll splits (plain state, kept in snapshots). `scanlineScroll`, a callback, overrides
 //   them for a line when it returns a value; it is not part of any snapshot, so state that
 //   must survive restore belongs in the splits.
@@ -12,7 +12,7 @@
 //   background (so a behind-background sprite still hides later sprites there).
 // - Transparent pixels show the backdrop (palette entry 0).
 // Not modelled: sprite-0 hit, overflow flag, emphasis/greyscale, mid-scanline changes.
-import { VirtualPpu, PPU_HEIGHT, PPU_MAX_WIDTH } from './VirtualPpu.js';
+import { VirtualPpu, PPU_MAX_WIDTH } from './VirtualPpu.js';
 
 type Rgb = readonly number[];
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
@@ -49,9 +49,10 @@ class PpuRenderer {
     out: Uint8ClampedArray,
     options: PpuRenderOptions = {},
   ): void {
-    const width = ppu.width;
-    if (out.length < width * PPU_HEIGHT * 4) throw new RangeError('output too small');
-    const { chr, palette, oam, oamXHigh, control, mask } = ppu;
+    const width = ppu.width,
+      height = ppu.height;
+    if (out.length < width * height * 4) throw new RangeError('output too small');
+    const { chr, palette, oam, oamXHigh, oamYHigh, control, mask } = ppu;
     const perLine = spritesPerLineLimit(options.spriteLimit ?? true);
     const spriteHeight = control.spriteHeight;
     this.droppedSprites = 0;
@@ -64,10 +65,8 @@ class PpuRenderer {
         : (rgb[0]! << 24) | (rgb[1]! << 16) | (rgb[2]! << 8) | 255;
     }
     const aligned = out.byteOffset % 4 === 0;
-    const words = aligned
-      ? new Uint32Array(out.buffer, out.byteOffset, width * PPU_HEIGHT)
-      : undefined;
-    for (let y = 0; y < PPU_HEIGHT; y++) {
+    const words = aligned ? new Uint32Array(out.buffer, out.byteOffset, width * height) : undefined;
+    for (let y = 0; y < height; y++) {
       const scroll = options.scanlineScroll?.(y) ?? ppu.scrollAt(y);
       const sx = scroll.x,
         sy = scroll.y;
@@ -79,7 +78,7 @@ class PpuRenderer {
       if (mask.showSprites) {
         let count = 0;
         for (let i = 0; i < 64; i++) {
-          const top = oam[i * 4]! + 1;
+          const top = (oam[i * 4]! | (oamYHigh[i]! << 8)) + 1;
           if (y < top || y >= top + spriteHeight) continue;
           if (count === perLine) {
             this.droppedSprites++;
@@ -90,7 +89,7 @@ class PpuRenderer {
         claimed.fill(0);
         for (let k = 0; k < count; k++) {
           const i = this.selected[k]!;
-          const top = oam[i * 4]! + 1,
+          const top = (oam[i * 4]! | (oamYHigh[i]! << 8)) + 1,
             tileByte = oam[i * 4 + 1]!,
             attr = oam[i * 4 + 2]!,
             left = oam[i * 4 + 3]! | (oamXHigh[i]! << 8);
@@ -149,13 +148,15 @@ class PpuRenderer {
       ly = wy >= 240 ? wy - 240 : wy,
       ty = ly >> 3,
       fineY = ly & 7;
+    const planeMask = ppu.planeWidth - 1;
     let x = 0;
     while (x < width) {
-      const wx = (sx + x) & 511;
-      const nt = ntRow + (wx >> 8),
+      const wx = (sx + x) & planeMask;
+      // Tables 0 1 / 2 3 on the left 512 pixels, 4 5 / 6 7 on the right (wide plane).
+      const nt = (wx >> 9) * 4 + ntRow + ((wx >> 8) & 1),
         lx = wx & 255,
         tx = lx >> 3;
-      const page = ppu.nametableOffset(0x2000 + nt * 1024);
+      const page = ppu.tableOffset(nt);
       const tile = vram[page + ty * 32 + tx]!;
       const attr = vram[page + 960 + (ty >> 2) * 8 + (tx >> 2)]!;
       const pal = ((attr >> ((tx & 2 ? 2 : 0) + (ty & 2 ? 4 : 0))) & 3) * 4;

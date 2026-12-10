@@ -7,6 +7,9 @@
 //   y 0-29    0       1        ← logical nametable
 //   y 30-59   2       3
 //
+// A PPU wider than 432 has a 1024x480 plane: 128x60 tiles, tables 4 5 / 6 7 to the right
+// of 0 1 / 2 3 (see VirtualPpu); `columns` says which.
+//
 // Coordinates wrap, so a world row or column can be written at its position modulo the
 // plane (negative values included) without the game computing nametable addresses. With
 // mirroring, two logical nametables share memory: writing one shows in the other, as on
@@ -17,8 +20,9 @@
 // nametable's last attribute row has a bottom half with no tiles (rows 30-31); it follows
 // the half above it, so a filled table gets whole attribute bytes (e.g. 0xAA for palette 2).
 //
-// Everything is written through VirtualPpu.write, so revisions, snapshots and hashes see
-// exactly what direct writes would produce. VirtualPpu.write stays available for raw data.
+// Everything is written through VirtualPpu.writeTable (the same memory and revisions as
+// VirtualPpu.write, for all eight tables), so snapshots and hashes see exactly what direct
+// writes would produce. VirtualPpu.write stays available for raw data.
 import { VirtualPpu } from './VirtualPpu.js';
 
 const TILE_COLUMNS = 64;
@@ -40,24 +44,43 @@ function checkSize(n: number, what: string): void {
   if (!Number.isInteger(n) || n < 0) throw new RangeError(`${what} ${n}`);
 }
 
-class TileLayer {
-  constructor(readonly ppu: VirtualPpu) {}
+type TileCell = { table: number; offset: number };
 
-  // The logical PPU address (0x2000-0x2FBF) of the tile at plane coordinates (x, y).
-  addressOf(x: number, y: number): number {
-    const px = wrapIndex(x, TILE_COLUMNS),
+class TileLayer {
+  // Plane size in tiles: 64x60, or 128x60 with a 1024-wide plane.
+  readonly columns: number;
+  readonly rows = TILE_ROWS;
+  constructor(readonly ppu: VirtualPpu) {
+    this.columns = ppu.planeWidth / 8;
+  }
+
+  // Nametable and byte offset of the tile at plane coordinates (x, y), wrapped.
+  private cell(x: number, y: number): TileCell {
+    const px = wrapIndex(x, this.columns),
       py = wrapIndex(y, TILE_ROWS);
-    const table = (py >= TABLE_ROWS ? 2 : 0) + (px >= TABLE_COLUMNS ? 1 : 0);
-    return 0x2000 + table * 1024 + (py % TABLE_ROWS) * TABLE_COLUMNS + (px % TABLE_COLUMNS);
+    return {
+      table: this.ppu.tableAt(px, py),
+      offset: (py % TABLE_ROWS) * TABLE_COLUMNS + (px % TABLE_COLUMNS),
+    };
+  }
+
+  // The logical PPU address (0x2000-0x2FBF) of the tile at plane coordinates (x, y). Tiles
+  // in tables 4-7 (the right half of a 1024-wide plane) have none and throw.
+  addressOf(x: number, y: number): number {
+    const { table, offset } = this.cell(x, y);
+    if (table > 3) throw new RangeError(`tile (${x}, ${y}) is in nametable ${table}: no address`);
+    return 0x2000 + table * 1024 + offset;
   }
 
   get(x: number, y: number): number {
-    return this.ppu.read(this.addressOf(x, y));
+    const { table, offset } = this.cell(x, y);
+    return this.ppu.readTable(table, offset);
   }
 
   set(x: number, y: number, tile: number): void {
     checkTile(tile);
-    this.ppu.write(this.addressOf(x, y), tile);
+    const { table, offset } = this.cell(x, y);
+    this.ppu.writeTable(table, offset, tile);
   }
 
   // Tiles left to right from (x, y), wrapping across nametables and around the plane.
@@ -65,10 +88,11 @@ class TileLayer {
     for (let i = 0; i < tiles.length; i++) checkTile(tiles[i]!);
     let i = 0;
     while (i < tiles.length) {
-      const px = wrapIndex(x + i, TILE_COLUMNS);
+      const px = wrapIndex(x + i, this.columns);
       // One write per run that stays inside one nametable row.
       const run = Math.min(tiles.length - i, TABLE_COLUMNS - (px % TABLE_COLUMNS));
-      this.ppu.write(this.addressOf(px, y), slice(tiles, i, run));
+      const { table, offset } = this.cell(px, y);
+      this.ppu.writeTable(table, offset, slice(tiles, i, run));
       i += run;
     }
   }
@@ -80,7 +104,8 @@ class TileLayer {
     while (i < tiles.length) {
       const py = wrapIndex(y + i, TILE_ROWS);
       const run = Math.min(tiles.length - i, TABLE_ROWS - (py % TABLE_ROWS));
-      this.ppu.write(this.addressOf(x, py), slice(tiles, i, run), 32);
+      const { table, offset } = this.cell(x, py);
+      this.ppu.writeTable(table, offset, slice(tiles, i, run), 32);
       i += run;
     }
   }
@@ -119,14 +144,15 @@ class TileLayer {
 
   // The palette (0-3) of the quadrant holding tile (x, y).
   paletteAt(x: number, y: number): number {
-    const { address, shift } = attributeCell(this.addressOf(x, y));
-    return (this.ppu.read(address) >> shift) & 3;
+    const c = this.cell(x, y);
+    const { offset, shift } = attributeCell(c.offset);
+    return (this.ppu.readTable(c.table, offset) >> shift) & 3;
   }
 
   // Sets the palette of the 2x2-tile quadrant holding tile (x, y).
   setPalette(x: number, y: number, palette: number): void {
     checkPalette(palette);
-    this.writeQuadrant(this.addressOf(x, y), palette);
+    this.writeQuadrant(this.cell(x, y), palette);
   }
 
   // Sets the palette of every quadrant that has a tile in the rectangle.
@@ -139,12 +165,11 @@ class TileLayer {
     const x0 = Math.floor(x / 2) * 2,
       y0 = Math.floor(y / 2) * 2;
     for (let qy = y0; qy < y + height; qy += 2)
-      for (let qx = x0; qx < x + width; qx += 2)
-        this.writeQuadrant(this.addressOf(qx, qy), palette);
+      for (let qx = x0; qx < x + width; qx += 2) this.writeQuadrant(this.cell(qx, qy), palette);
   }
 
-  private writeQuadrant(tileAddress: number, palette: number): void {
-    const { address, shift, lastRow } = attributeCell(tileAddress);
+  private writeQuadrant(tile: TileCell, palette: number): void {
+    const { offset, shift, lastRow } = attributeCell(tile.offset);
     let mask = 3 << shift,
       bits = palette << shift;
     // The bottom half of a table's last attribute row has no tiles: keep it equal to the top.
@@ -152,19 +177,18 @@ class TileLayer {
       mask |= 3 << (shift + 4);
       bits |= palette << (shift + 4);
     }
-    const old = this.ppu.read(address);
+    const old = this.ppu.readTable(tile.table, offset);
     const value = (old & ~mask) | bits;
-    if (value !== old) this.ppu.write(address, value);
+    if (value !== old) this.ppu.writeTable(tile.table, offset, value);
   }
 }
 
-function attributeCell(tileAddress: number): { address: number; shift: number; lastRow: boolean } {
-  const base = tileAddress & ~1023,
-    offset = tileAddress & 1023;
-  const tx = offset % TABLE_COLUMNS,
-    ty = Math.floor(offset / TABLE_COLUMNS);
+// Attribute byte (offset in the same table) and bit shift for a tile's byte offset.
+function attributeCell(tileOffset: number): { offset: number; shift: number; lastRow: boolean } {
+  const tx = tileOffset % TABLE_COLUMNS,
+    ty = Math.floor(tileOffset / TABLE_COLUMNS);
   return {
-    address: base + ATTRIBUTE_OFFSET + (ty >> 2) * 8 + (tx >> 2),
+    offset: ATTRIBUTE_OFFSET + (ty >> 2) * 8 + (tx >> 2),
     shift: (tx & 2 ? 2 : 0) + (ty & 2 ? 4 : 0),
     lastRow: ty >= 28,
   };

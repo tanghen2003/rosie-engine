@@ -1,7 +1,7 @@
 import { GraphicPart, NesSpriteGraphics } from './GraphicsPrimitives.js';
 import { NesOamEntry } from './OamMemory.js';
 import { NesChrTileAtlas } from './ChrTileAtlas.js';
-import { PPU_HEIGHT, PPU_MAX_WIDTH } from './VirtualPpu.js';
+import { PPU_HEIGHT, PPU_MAX_HEIGHT, PPU_MAX_WIDTH } from './VirtualPpu.js';
 import { LruCache } from '@rosie-engine/core';
 // Runtime frame atlas from committed OAM parts; CHR is authoritative.
 // One byte encodes palette group/color and background priority.
@@ -304,14 +304,14 @@ async function loadDirectSheetBank(catalog: readonly DirectSheetSpec[], stage: n
 class SpriteRenderer {
   private readonly atlas = new NesChrTileAtlas();
   private readonly frames = new MetaspriteAtlas(this.atlas);
-  // Sized for the widest picture; a frame's width is bg.length / 240.
+  // Sized for the biggest picture; a frame is bg.length / height pixels wide.
   private readonly occupied = new Uint8Array(PPU_MAX_WIDTH);
   // Per-row buckets reused across frames to avoid per-frame allocation.
   private readonly rows: { group: unknown; active: NesOamEntry[] }[][] = Array.from(
-    { length: 240 },
+    { length: PPU_MAX_HEIGHT },
     () => [],
   );
-  private readonly scratch: NesOamEntry[][] = Array.from({ length: 240 }, () => []);
+  private readonly scratch: NesOamEntry[][] = Array.from({ length: PPU_MAX_HEIGHT }, () => []);
   private readonly touched: number[] = [];
   frameRows = 0;
   fallbackRows = 0;
@@ -333,10 +333,13 @@ class SpriteRenderer {
     bg: Uint8Array,
     out: Uint8ClampedArray,
     direct?: DirectSheetBank,
+    height = PPU_HEIGHT,
   ) {
-    const width = bg.length / PPU_HEIGHT;
+    const width = bg.length / height;
+    if (!Number.isInteger(height) || height < 1 || height > PPU_MAX_HEIGHT)
+      throw new RangeError(`height ${height}`);
     if (!Number.isInteger(width) || width < 1 || width > PPU_MAX_WIDTH)
-      throw new RangeError(`background is ${bg.length} pixels, not width x ${PPU_HEIGHT}`);
+      throw new RangeError(`background is ${bg.length} pixels, not width x ${height}`);
     for (const e of entries) this.atlas.prepare(graphics.chr, e.tile);
     const groups: { parts: NesOamEntry[]; frame?: IndexedFrame }[] = [];
     for (const e of entries) {
@@ -352,11 +355,11 @@ class SpriteRenderer {
     const rows = this.rows,
       scratch = this.scratch,
       touched = this.touched;
-    for (let y = 0; y < 240; y++) rows[y]!.length = 0;
+    for (let y = 0; y < height; y++) rows[y]!.length = 0;
     for (const group of groups) {
       touched.length = 0;
       for (const e of group.parts)
-        for (let y = Math.max(0, e.y + 1); y < Math.min(240, e.y + 9); y++) {
+        for (let y = Math.max(0, e.y + 1); y < Math.min(height, e.y + 9); y++) {
           const bucket = scratch[y]!;
           if (!bucket.length) touched.push(y);
           bucket.push(e);
@@ -383,7 +386,7 @@ class SpriteRenderer {
       out[off + 2] = c[2]!;
       out[off + 3] = 255;
     };
-    for (y = 0; y < 240; y++) {
+    for (y = 0; y < height; y++) {
       const row = rows[y]!;
       if (!row.length) continue;
       occupied.fill(0, 0, width);
@@ -456,8 +459,9 @@ function rasterAtlasOam(
   bg: Uint8Array,
   out: Uint8ClampedArray,
   direct?: DirectSheetBank,
+  height = PPU_HEIGHT,
 ) {
-  getSpriteRenderer(graphics).render(entries, graphics, bg, out, direct);
+  getSpriteRenderer(graphics).render(entries, graphics, bg, out, direct, height);
 }
 function rasterAtlasParts(
   parts: GraphicPart[],

@@ -22,25 +22,38 @@
 // Not modelled: windows, hi-res modes 5/6, offset-per-tile mode 2/4/6, interlace,
 // direct color, EXTBG, sprite range/time-over flags beyond counting.
 //
-// Wide picture (a ROSIE extension, not SNES hardware): `width` may be any integer from 256
-// (default) to 432, e.g. 398 for 16:9; the height stays 224. Backgrounds show more of their
-// tilemaps (use a 64-wide map, `mapSize` 1 or 3, so a 512-pixel plane is not repeated on
-// screen). Sprite X gains a tenth bit (`oamXHigh`) and becomes -512..511, so sprites reach
-// the right part of the picture and can still slide in from the left; at width 256 X is
-// nine bits (-256..255) as on hardware.
+// Bigger picture (a ROSIE extension, not SNES hardware): `width` may be any integer from
+// 256 (default) to 640 and `height` from 224 (default) to 360, e.g. 398x224 or 640x360 for
+// 16:9.
+// - Backgrounds show more of their tilemaps. Use a map wider than the picture so it is not
+//   repeated on screen: 64 entries (`mapSize` 1 or 3, 512 pixels with 8x8 tiles) up to
+//   width 432, `mapSize` 4 (128x64 entries, 1024x512 pixels; eight screens, 0x2000 words)
+//   or 16x16 tiles beyond.
+// - Sprites: on a wide picture X has eleven bits (`oamXHigh` holds bits 9-10) and is
+//   -1024..1023, so sprites reach the whole picture and still slide in from the left; on a
+//   tall one Y has nine (`oamYHigh`) and wraps at 512 instead of 256. At 256x224 X is nine
+//   bits (-256..255) and Y eight, as on hardware.
 
 const SNES_WIDTH = 256;
 const SNES_HEIGHT = 224;
 const SNES_MIN_WIDTH = 256;
-const SNES_MAX_WIDTH = 432;
+const SNES_MAX_WIDTH = 640;
+const SNES_MIN_HEIGHT = 224;
+const SNES_MAX_HEIGHT = 360;
 const VRAM_WORDS = 0x8000;
 // One NTSC frame (the SNES runs at about 60.0988 Hz, like the NES).
 const SNES_NTSC_FRAME_MS = 1000 / 60.0988;
 const SNES_PAL_FRAME_MS = 1000 / 50.007;
 
 type BgMode = 0 | 1 | 3 | 7;
-// Tilemap size in 32x32-entry screens: 0 = 32x32, 1 = 64x32, 2 = 32x64, 3 = 64x64.
-type MapSize = 0 | 1 | 2 | 3;
+// Tilemap size in 32x32-entry screens: 0 = 32x32, 1 = 64x32, 2 = 32x64, 3 = 64x64, and
+// (ROSIE extension, for wide pictures) 4 = 128x64. Screens are stored row by row.
+type MapSize = 0 | 1 | 2 | 3 | 4;
+// Map size in entries (columns, rows).
+function mapEntries(size: MapSize): [number, number] {
+  if (size === 4) return [128, 64];
+  return [size & 1 ? 64 : 32, size & 2 ? 64 : 32];
+}
 
 type BgLayer = {
   // Word address of the tilemap (a multiple of 0x400) and of the tile data (of 0x1000).
@@ -103,8 +116,8 @@ type Mode7Regs = {
   flipY: boolean;
 };
 
-// A sprite as games think of it. x is -256..255 (wraps; -512..511 on a wide picture),
-// y 0..255 (top line, wraps).
+// A sprite as games think of it. x is -256..255 (wraps; -1024..1023 on a wide picture),
+// y 0..255 (top line, wraps; 0..511 on a tall picture, so -8 is 504).
 type SnesSprite = {
   x: number;
   y: number;
@@ -142,11 +155,13 @@ type SnesPpuSnapshot = {
   mosaicSize: number;
   mode7: Mode7Regs;
   hdma: HdmaWrite[];
-  // Only present for a wide picture; missing means 256 and no tenth X bits.
+  // Only present for a bigger picture; missing means 256x224 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
+  height?: number;
+  oamYHigh?: number[];
 };
-type VirtualSnesPpuOptions = { width?: number };
+type VirtualSnesPpuOptions = { width?: number; height?: number };
 
 function newLayer(): BgLayer {
   return {
@@ -161,12 +176,20 @@ function newLayer(): BgLayer {
 }
 
 // Unused sprites sit at x = -256, y = 224: outside the picture for every size and wrap.
-// On a wide picture their tenth X bit is set too, so they stay at -256 and not +256.
-function hideAll(oam: Uint8Array, xHigh: Uint8Array, wide: boolean) {
+// On a wide picture their extra X bits are set too, so they stay at -256 and not +1792; on
+// a tall one Y is read as 480 (-32), still hidden by X.
+function hideAll(
+  oam: Uint8Array,
+  xHigh: Uint8Array,
+  yHigh: Uint8Array,
+  wide: boolean,
+  tall: boolean,
+) {
   oam.fill(0);
   for (let i = 0; i < 128; i++) oam[i * 4 + 1] = 0xe0;
   oam.fill(0x55, 512);
-  xHigh.fill(wide ? 1 : 0);
+  xHigh.fill(wide ? 3 : 0);
+  yHigh.fill(tall ? 1 : 0);
 }
 
 function checkInt(v: number, lo: number, hi: number, what: string) {
@@ -177,10 +200,13 @@ class VirtualSnesPpu {
   readonly vram = new Uint16Array(VRAM_WORDS);
   readonly cgram = new Uint16Array(256);
   readonly oam = new Uint8Array(544);
-  // Tenth bit of each sprite's X (0 or 1), used only on a wide picture.
+  // Bits 9-10 of each sprite's X (0..3), used only on a wide picture.
   readonly oamXHigh = new Uint8Array(128);
-  // Picture width in pixels; the height is always SNES_HEIGHT.
+  // Bit 8 of each sprite's Y (0 or 1), used only on a tall picture.
+  readonly oamYHigh = new Uint8Array(128);
+  // Picture size in pixels.
   readonly width: number;
+  readonly height: number;
   mode: BgMode = 1;
   // Mode 1 only: BG3 tiles with the priority bit go in front of everything.
   bg3Priority = false;
@@ -214,26 +240,41 @@ class VirtualSnesPpu {
   readonly revisions = { vram: 0, cgram: 0, oam: 0 };
 
   constructor(options: VirtualSnesPpuOptions = {}) {
-    const width = options.width ?? SNES_WIDTH;
+    const width = options.width ?? SNES_WIDTH,
+      height = options.height ?? SNES_HEIGHT;
     if (!Number.isInteger(width) || width < SNES_MIN_WIDTH || width > SNES_MAX_WIDTH)
       throw new RangeError(
         `SNES PPU width ${width}: must be an integer in ${SNES_MIN_WIDTH}..${SNES_MAX_WIDTH}`,
       );
+    if (!Number.isInteger(height) || height < SNES_MIN_HEIGHT || height > SNES_MAX_HEIGHT)
+      throw new RangeError(
+        `SNES PPU height ${height}: must be an integer in ${SNES_MIN_HEIGHT}..${SNES_MAX_HEIGHT}`,
+      );
     this.width = width;
-    hideAll(this.oam, this.oamXHigh, this.wide);
+    this.height = height;
+    hideAll(this.oam, this.oamXHigh, this.oamYHigh, this.wide, this.tall);
   }
 
+  // Wider than 256 / taller than 224: sprite X / Y have extra bits.
   get wide(): boolean {
     return this.width !== SNES_WIDTH;
   }
+  get tall(): boolean {
+    return this.height !== SNES_HEIGHT;
+  }
 
-  // Screen X of sprite `index` (0..127): -256..255, or -512..511 on a wide picture.
+  // Screen X of sprite `index` (0..127): -256..255, or -1024..1023 on a wide picture.
   spriteX(index: number): number {
     const hi = (this.oam[512 + (index >> 2)]! >> ((index & 3) * 2)) & 1;
     const x9 = this.oam[index * 4]! | (hi << 8);
     if (!this.wide) return x9 >= 256 ? x9 - 512 : x9;
-    const x10 = x9 | (this.oamXHigh[index]! << 9);
-    return x10 >= 512 ? x10 - 1024 : x10;
+    const x11 = x9 | (this.oamXHigh[index]! << 9);
+    return x11 >= 1024 ? x11 - 2048 : x11;
+  }
+
+  // Top line of sprite `index`: 0..255, or 0..511 on a tall picture (both wrap).
+  spriteY(index: number): number {
+    return this.oam[index * 4 + 1]! | (this.oamYHigh[index]! << 8);
   }
 
   writeVram(address: number, words: ArrayLike<number>): void {
@@ -259,13 +300,10 @@ class VirtualSnesPpu {
   // Tilemap cell of a layer (tile column/row in entries, wrapping in the map's size).
   mapAddress(layer: number, column: number, row: number): number {
     const l = this.bg[layer]!;
-    const wide = l.mapSize & 1,
-      tall = l.mapSize & 2;
-    const cx = column & (wide ? 63 : 31),
-      cy = row & (tall ? 63 : 31);
-    let screen = 0;
-    if (wide) screen += cx >> 5;
-    if (tall) screen += (cy >> 5) * (wide ? 2 : 1);
+    const [columns, rows] = mapEntries(l.mapSize);
+    const cx = column & (columns - 1),
+      cy = row & (rows - 1);
+    const screen = (cy >> 5) * (columns >> 5) + (cx >> 5);
     return (l.tilemap + screen * 0x400 + (cy & 31) * 32 + (cx & 31)) & 0x7fff;
   }
 
@@ -278,23 +316,28 @@ class VirtualSnesPpu {
   setOamBytes(bytes: ArrayLike<number>): void {
     if (bytes.length !== 544) throw new RangeError('OAM image must be 544 bytes');
     for (let i = 0; i < 544; i++) this.oam[i] = bytes[i]! & 0xff;
-    // The image holds nine X bits: on a wide picture, sign-extend them so every sprite
-    // keeps the position it would have at width 256.
-    for (let i = 0; i < 128; i++)
-      this.oamXHigh[i] = this.wide ? (this.oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 1 : 0;
+    // The image holds nine X bits and eight Y bits. On a bigger picture every sprite keeps
+    // the place it would have at 256x224: X is sign-extended, and Y 224..255 (above the
+    // top, wrapping in) becomes 480..511.
+    for (let i = 0; i < 128; i++) {
+      const bit8 = (this.oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 1;
+      this.oamXHigh[i] = this.wide && bit8 ? 3 : 0;
+      this.oamYHigh[i] = this.tall && this.oam[i * 4 + 1]! >= SNES_HEIGHT ? 1 : 0;
+    }
     this.revisions.oam++;
   }
 
   // OAM from sprites (first 128 used); the rest are moved below the picture.
   setSprites(sprites: readonly SnesSprite[]): void {
     const oam = this.oam,
-      wide = this.wide;
-    hideAll(oam, this.oamXHigh, wide);
+      wide = this.wide,
+      tall = this.tall;
+    hideAll(oam, this.oamXHigh, this.oamYHigh, wide, tall);
     const n = Math.min(128, sprites.length);
     for (let i = 0; i < n; i++) {
       const s = sprites[i]!;
       const tile = s.tile & 0x1ff,
-        x = s.x & (wide ? 0x3ff : 0x1ff);
+        x = s.x & (wide ? 0x7ff : 0x1ff);
       const palette = (s.palette ?? 0) & 7,
         priority = (s.priority ?? 2) & 3;
       oam[i * 4] = x & 0xff;
@@ -307,6 +350,7 @@ class VirtualSnesPpu {
         (s.hflip ? 0x40 : 0) |
         (s.vflip ? 0x80 : 0);
       this.oamXHigh[i] = wide ? x >> 9 : 0;
+      this.oamYHigh[i] = tall ? (s.y >> 8) & 1 : 0;
       const hi = ((x >> 8) & 1) | (s.large ? 2 : 0),
         shift = (i & 3) * 2;
       oam[512 + (i >> 2)] = (oam[512 + (i >> 2)]! & ~(3 << shift)) | (hi << shift);
@@ -322,7 +366,7 @@ class VirtualSnesPpu {
     const attr = o[index * 4 + 3]!;
     return {
       x: this.spriteX(index),
-      y: o[index * 4 + 1]!,
+      y: this.spriteY(index),
       tile: o[index * 4 + 2]! | ((attr & 1) << 8),
       palette: (attr >> 1) & 7,
       priority: (attr >> 4) & 3,
@@ -346,8 +390,8 @@ class VirtualSnesPpu {
   setHdma(writes: readonly HdmaWrite[]): void {
     let last = 0;
     const next = writes.map((w) => {
-      if (!Number.isInteger(w.line) || w.line < last || w.line >= SNES_HEIGHT)
-        throw new RangeError('HDMA lines must be non-decreasing within 0..223');
+      if (!Number.isInteger(w.line) || w.line < last || w.line >= this.height)
+        throw new RangeError(`HDMA lines must be non-decreasing within 0..${this.height - 1}`);
       last = w.line;
       if (w.target === 'cgram') checkInt(w.index, 0, 255, 'CGRAM index');
       if (w.target === 'brightness') checkInt(w.value, 0, 15, 'brightness');
@@ -375,10 +419,14 @@ class VirtualSnesPpu {
       mode7: { ...this.mode7 },
       hdma: this.hdmaWrites.map((w) => ({ ...w })),
     };
-    // Left out at width 256 so default snapshots (and their hashes) stay as they were.
+    // Left out at 256x224 so default snapshots (and their hashes) stay as they were.
     if (this.wide) {
       s.width = this.width;
       s.oamXHigh = Array.from(this.oamXHigh);
+    }
+    if (this.tall) {
+      s.height = this.height;
+      s.oamYHigh = Array.from(this.oamYHigh);
     }
     return s;
   }
@@ -386,15 +434,21 @@ class VirtualSnesPpu {
   restore(s: SnesPpuSnapshot): void {
     if (s.vram.length !== VRAM_WORDS || s.cgram.length !== 256 || s.oam.length !== 544)
       throw new RangeError('invalid SNES PPU snapshot');
-    if ((s.width ?? SNES_WIDTH) !== this.width)
+    const width = s.width ?? SNES_WIDTH,
+      height = s.height ?? SNES_HEIGHT;
+    if (width !== this.width || height !== this.height)
       throw new RangeError(
-        `SNES PPU snapshot is ${s.width ?? SNES_WIDTH} wide, this PPU ${this.width}`,
+        `SNES PPU snapshot is ${width}x${height}, this PPU ${this.width}x${this.height}`,
       );
-    if (this.wide && s.oamXHigh?.length !== 128) throw new RangeError('invalid SNES PPU snapshot');
+    if ((this.wide && s.oamXHigh?.length !== 128) || (this.tall && s.oamYHigh?.length !== 128))
+      throw new RangeError('invalid SNES PPU snapshot');
     this.vram.set(s.vram);
     this.cgram.set(s.cgram);
     this.oam.set(s.oam);
-    for (let i = 0; i < 128; i++) this.oamXHigh[i] = (s.oamXHigh?.[i] ?? 0) & 1;
+    for (let i = 0; i < 128; i++) {
+      this.oamXHigh[i] = (s.oamXHigh?.[i] ?? 0) & 3;
+      this.oamYHigh[i] = (s.oamYHigh?.[i] ?? 0) & 1;
+    }
     this.mode = s.mode;
     this.bg3Priority = s.bg3Priority;
     s.bg.forEach((l, i) => Object.assign(this.bg[i]!, l));
@@ -419,11 +473,14 @@ export {
   SNES_HEIGHT,
   SNES_MIN_WIDTH,
   SNES_MAX_WIDTH,
+  SNES_MIN_HEIGHT,
+  SNES_MAX_HEIGHT,
   SNES_NTSC_FRAME_MS,
   SNES_PAL_FRAME_MS,
   VRAM_WORDS,
   BgMode,
   MapSize,
+  mapEntries,
   BgLayer,
   OBJ_SIZES,
   ObjSizeSelect,

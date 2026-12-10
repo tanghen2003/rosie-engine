@@ -27,11 +27,13 @@ interface NesSheetRenderer {
     h: number,
     out: Uint8ClampedArray,
   ): void;
+  // `bg` and `out` cover the picture: width x height (height 240 unless given).
   objects(
     entries: readonly NesOamEntry[],
     graphics: NesSpriteGraphics,
     bg: Uint8Array,
     out: Uint8ClampedArray,
+    height?: number,
   ): void;
 }
 class SheetRenderer implements NesSheetRenderer {
@@ -67,8 +69,9 @@ class SheetRenderer implements NesSheetRenderer {
     g: NesSpriteGraphics,
     bg: Uint8Array,
     out: Uint8ClampedArray,
+    height?: number,
   ) {
-    rasterAtlasOam(entries, g, bg, out, this.bank);
+    rasterAtlasOam(entries, g, bg, out, this.bank, height);
   }
 }
 export { NesSheetRenderer, SheetRenderer, SheetStats, StagePixelReader };

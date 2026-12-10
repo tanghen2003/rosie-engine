@@ -54,9 +54,9 @@ function frame(c, options = {}) {
 }
 
 // Width validation ----------------------------------------------------------------
-eq([SNES_MIN_WIDTH, SNES_MAX_WIDTH], [256, 432]);
+eq([SNES_MIN_WIDTH, SNES_MAX_WIDTH], [256, 640]);
 eq([new VirtualSnesPpu().width, new VirtualSnesPpu().wide], [256, false]);
-for (const w of [255, 433, 300.5, NaN])
+for (const w of [255, 641, 300.5, NaN])
   throws(() => new VirtualSnesPpu({ width: w }), `width ${w} refused`);
 eq(new SnesConsole({ width: 398 }).ppu.width, 398);
 

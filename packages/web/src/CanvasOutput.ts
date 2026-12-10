@@ -52,6 +52,34 @@ function pictureWidthFor(
   return Math.min(hi, Math.max(lo, ideal));
 }
 
+// Picture size that fills a display area at a fixed pixel scale, for consoles with a
+// configurable width and height: every picture pixel becomes `scale` x `scale` display
+// pixels, so a bigger display shows more of the world rather than bigger pixels. Each
+// side is floor(display / scale), clamped to its [min, max].
+type PictureSizeLimits = {
+  minWidth: number;
+  maxWidth: number;
+  minHeight: number;
+  maxHeight: number;
+};
+function pictureSizeFor(
+  displayWidth: number,
+  displayHeight: number,
+  scale: number,
+  limits: PictureSizeLimits,
+): { width: number; height: number } {
+  if (!(displayWidth > 0) || !(displayHeight > 0) || !(scale > 0))
+    throw new RangeError('display size and scale must be positive');
+  if (limits.minWidth > limits.maxWidth || limits.minHeight > limits.maxHeight)
+    throw new RangeError('min above max');
+  const fit = (n: number, lo: number, hi: number) =>
+    Math.min(Math.floor(hi), Math.max(Math.ceil(lo), Math.floor(n / scale)));
+  return {
+    width: fit(displayWidth, limits.minWidth, limits.maxWidth),
+    height: fit(displayHeight, limits.minHeight, limits.maxHeight),
+  };
+}
+
 /** @deprecated Use ConsoleCanvas, which draws any console. */
 class NesCanvas extends ConsoleCanvas {}
 
@@ -83,6 +111,8 @@ export {
   fitCanvas,
   pictureWidthFor,
   PictureWidthOptions,
+  pictureSizeFor,
+  PictureSizeLimits,
   NesCanvas,
   FrameLoop,
   runFrameLoop,
