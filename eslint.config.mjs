@@ -1,0 +1,107 @@
+import tseslint from 'typescript-eslint';
+// Built entry: `npm run lint` builds first.
+import { DETERMINISM_RULES } from '@rosie-engine/core/lint';
+
+const gameCode = {
+  group: ['**/games/**'],
+  message: 'Engine packages must not import game code.',
+};
+
+export default tseslint.config(
+  { ignores: ['**/dist/**', 'node_modules/**', 'coverage/**', 'out/**'] },
+  ...tseslint.configs.recommended,
+  {
+    files: ['packages/*/src/**/*.ts'],
+    rules: {
+      'no-empty': ['error', { allowEmptyCatch: true }],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            gameCode,
+            {
+              group: ['../../*'],
+              message:
+                'Relative imports must stay inside the package; import other packages by name.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['packages/core/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{ name: '@rosie-engine/nes', message: 'core must not depend on nes.' }],
+          patterns: [
+            gameCode,
+            { group: ['../../*'], message: 'Relative imports must stay inside the package.' },
+          ],
+        },
+      ],
+    },
+  },
+  // Lumen Spire layers: content ← sim ← present ← host (also checked by test/layers.test.mjs).
+  {
+    files: ['games/lumen-spire/src/content/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['../*', '@rosie-engine/*'], message: 'content is data: no imports.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['games/lumen-spire/src/sim/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../present/*', '../host/*', '../game.js', '../index.js'],
+              message: 'sim must not depend on present or host.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['games/lumen-spire/src/present/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../host/*', '../game.js', '../index.js'],
+              message: 'present must not depend on host.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Determinism: simulation code must give the same result in every engine. The engine's
+  // own core and nes code follows the same rules, except two host-side modules: ReplaySession
+  // reads the wall clock on purpose (to spread verification work across frames), and
+  // SpriteAtlas creates canvases to draw sprite sheets.
+  {
+    files: [
+      'packages/core/src/**/*.ts',
+      'packages/nes/src/**/*.ts',
+      'games/lumen-spire/src/sim/**/*.ts',
+      'games/lumen-spire/src/game.ts',
+    ],
+    ignores: ['packages/core/src/ReplaySession.ts', 'packages/nes/src/SpriteAtlas.ts'],
+    rules: DETERMINISM_RULES,
+  },
+);

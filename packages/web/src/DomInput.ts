@@ -1,0 +1,132 @@
+// Browser input → an InputMapper: keyboard codes, on-screen touch buttons and the first
+// gamepad. Ids given to the mapper:
+//   keyboard   the KeyboardEvent.code ('Space', 'ArrowLeft', ...)
+//   touch      `touch-<name>` for an element with data-touch="<name>"
+//   gamepad    the keys of the gamepad map ('pad-left', ...), see STANDARD_GAMEPAD
+// Bind those ids to buttons in the mapper; ids without a binding are ignored there.
+import { InputMapper } from '@rosie-engine/core';
+
+type GamepadLike = { buttons: readonly { pressed: boolean }[]; axes: readonly number[] };
+type GamepadMap = Readonly<Record<string, (pad: GamepadLike) => boolean>>;
+
+const btn = (i: number) => (p: GamepadLike) => !!p.buttons[i]?.pressed;
+// The W3C "standard" gamepad layout: d-pad or left stick, A/B faces, Select/Start.
+const STANDARD_GAMEPAD: GamepadMap = {
+  'pad-left': (p) => btn(14)(p) || (p.axes[0] ?? 0) < -0.5,
+  'pad-right': (p) => btn(15)(p) || (p.axes[0] ?? 0) > 0.5,
+  'pad-up': (p) => btn(12)(p) || (p.axes[1] ?? 0) < -0.5,
+  'pad-down': (p) => btn(13)(p) || (p.axes[1] ?? 0) > 0.5,
+  'pad-a': btn(0),
+  'pad-b': btn(1),
+  'pad-select': btn(8),
+  'pad-start': btn(9),
+};
+
+type Listenable = {
+  addEventListener(type: string, fn: (e: Event) => void, opts?: unknown): void;
+  removeEventListener(type: string, fn: (e: Event) => void): void;
+};
+type TouchButton = Listenable & { dataset: DOMStringMap; setPointerCapture?(id: number): void };
+
+type DomInputOptions = {
+  // Key codes the game uses: their default action is prevented and repeats ignored.
+  keys: readonly string[];
+  touchButtons?: Iterable<TouchButton>;
+  gamepad?: GamepadMap;
+  // Event source for keys and focus loss (default: globalThis, i.e. window).
+  target?: Listenable;
+  getGamepads?: () => readonly (GamepadLike | null)[];
+  // A user gesture happened (unlock audio here).
+  onGesture?: () => void;
+  // Any other key; return true to prevent its default action.
+  onOtherKey?: (code: string) => boolean;
+};
+
+type DomInput = { poll(): void; flush(): void; dispose(): void };
+
+function bindInput(mapper: InputMapper, o: DomInputOptions): DomInput {
+  const target = o.target ?? (globalThis as unknown as Listenable);
+  const keys = new Set(o.keys);
+  const off: (() => void)[] = [];
+  const on = (t: Listenable, type: string, fn: (e: Event) => void) => {
+    t.addEventListener(type, fn);
+    off.push(() => t.removeEventListener(type, fn));
+  };
+  on(target, 'keydown', (e) => {
+    const k = e as KeyboardEvent;
+    if (!keys.has(k.code)) {
+      if (o.onOtherKey?.(k.code)) k.preventDefault();
+      return;
+    }
+    k.preventDefault();
+    o.onGesture?.();
+    if (!k.repeat) mapper.press(k.code);
+  });
+  on(target, 'keyup', (e) => {
+    const code = (e as KeyboardEvent).code;
+    if (keys.has(code)) mapper.release(code);
+  });
+  // Browsers send no key-up to a page that lost focus.
+  on(target, 'blur', () => releaseAll());
+  // Pointers down on each touch id: a button is held until its last finger lifts.
+  const touching = new Map<string, Set<number>>();
+  for (const b of o.touchButtons ?? []) {
+    const id = `touch-${b.dataset.touch ?? ''}`;
+    const fingers = touching.get(id) ?? new Set<number>();
+    touching.set(id, fingers);
+    on(b, 'pointerdown', (e) => {
+      e.preventDefault();
+      o.onGesture?.();
+      const pointer = (e as PointerEvent).pointerId;
+      fingers.add(pointer);
+      mapper.press(id);
+      // Capture keeps the release on this button when the finger slides off. It is best
+      // effort: it throws if the pointer is already gone, which must not lose the press.
+      try {
+        b.setPointerCapture?.(pointer);
+      } catch {
+        /* the press still counts */
+      }
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      on(b, type, (e) => {
+        fingers.delete((e as PointerEvent).pointerId);
+        if (!fingers.size) mapper.release(id);
+      });
+  }
+  const releaseAll = () => {
+    for (const fingers of touching.values()) fingers.clear();
+    mapper.releaseAll();
+  };
+  const pads = o.getGamepads ?? (() => globalThis.navigator?.getGamepads?.() ?? []);
+  const map = o.gamepad ?? {};
+  return {
+    // Reads the gamepad; call once per animation frame, before the game samples input.
+    poll() {
+      const pad = [...pads()].find((p): p is GamepadLike => !!p);
+      // An unplugged pad sends no release: let go of everything it was holding.
+      for (const [id, pressed] of Object.entries(map)) {
+        if (pad && pressed(pad)) mapper.press(id);
+        else mapper.release(id);
+      }
+    },
+    // Releases everything and drops pending changes (e.g. after a replay).
+    flush() {
+      releaseAll();
+      mapper.sampleFrame();
+    },
+    dispose() {
+      for (const f of off.splice(0)) f();
+    },
+  };
+}
+
+export {
+  GamepadLike,
+  GamepadMap,
+  STANDARD_GAMEPAD,
+  TouchButton,
+  DomInputOptions,
+  DomInput,
+  bindInput,
+};

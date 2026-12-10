@@ -1,0 +1,222 @@
+# ROSIE — Retro Online Sprite Interactive Engine
+
+`@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/web`. Rosie for short; called
+retro-engine (`@retro-engine/*`) before 0.13.0.
+
+A small engine for deterministic, NES-style browser games. A game is a pure step function
+plus a presenter that writes to a virtual console. The engine runs it in real time, records
+every frame's input, and can prove a session replays identically. Nothing here contains game
+code or game data. The engine tests use synthetic data only.
+
+Current version: **0.13.0**
+
+License: the engine packages (`packages/core`, `packages/nes`, `packages/web`) are MIT; see
+the `LICENSE` file in each. The example game in `games/lumen-spire` is not covered by it. `CHANGELOG.md` lists every change and migration note.
+
+```sh
+npm install        # links the workspace packages
+npm test           # tsc -b, engine suites, then the example game's suites
+npm run check      # lint + test + format check
+npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
+npm run bench      # synthetic benchmark (Node)
+npm run build:game # example game → games/lumen-spire/dist-web/index.html
+```
+
+## Layout
+
+```
+package.json            npm workspaces: packages/core, packages/nes, packages/web, games/lumen-spire
+tsconfig.base.json      shared strict compiler options
+tsconfig.json           solution file: project references (tsc -b)
+packages/
+  core/                 @rosie-engine/core — no dependencies
+  nes/                  @rosie-engine/nes  — depends on core
+  web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
+games/lumen-spire/      example game built on the engine (see its README)
+tests/                  engine suites; import only by package name
+bench/                  benchmark; imports only by package name
+```
+
+Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
+ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
+line like the source. Published sizes: core 22 kB, nes 25 kB, web 6 kB (packed).
+
+Rules, each enforced by a check:
+
+| Rule                                                                        | Enforced by                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; `nes` imports only core; `web` imports only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                                  | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is exported from its `index.ts`                           | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                        | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                                 | all imports are by package name                                          |
+
+## How a game uses the engine
+
+```ts
+import { GameModule, FrameInput, ReplaySession } from '@rosie-engine/core';
+import { NesConsole } from '@rosie-engine/nes';
+
+// 1. The game: pure rules plus a presenter. State must be plain data (stateHash checks it).
+const MyGame: GameModule<State, GameEvent, NesConsole, FrameInput> = {
+  init: (seed) => ...,                       // seed → state
+  step: (state, input) => events,            // one frame; no clock, DOM or Math.random
+  present: (state, events, console) => ...,  // state → console.ppu / console.apu
+  snapshot: (state) => plainData,
+  restore: (data) => state,
+};
+
+// 2. The host: @rosie-engine/web supplies input, audio, canvas and the frame loop;
+//    ReplaySession runs the game in real time with replay tools.
+```
+
+`games/lumen-spire/src/host/main.ts` is a complete host in about 150 lines.
+
+### Determinism rules
+
+A run must replay identically on any machine and in any browser (replays, Verify, golden
+tapes, and later networking all depend on it). In `init`, `step`, `snapshot`, `restore` and
+everything they call:
+
+- No `Math.random`: keep a generator in the state, seeded from the run's start.
+- No clocks, timers, DOM, storage or network (`Date`, `performance`, `setTimeout`, ...).
+- No `Math.sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow`, `**`, `cbrt` or `hypot`: the
+  language lets each engine approximate them, so results can differ between browsers.
+  Use `fixedSin`, `fixedCos`, `fixedAtan2`, `fixedVector` and `isqrt` (integers; angles
+  in 4096 units per turn, results in 16.16 fixed point). `+ - * /`, `Math.floor`, `round`,
+  `abs`, `min`, `max`, `sqrt` and integer operations are exact and allowed.
+- State is plain data (`stateHash` refuses anything else).
+
+`DETERMINISM_RULES` from `@rosie-engine/core/lint` turns these into ESLint errors:
+
+```js
+// eslint.config.mjs
+import { DETERMINISM_RULES } from '@rosie-engine/core/lint';
+export default [{ files: ['src/sim/**/*.ts'], rules: DETERMINISM_RULES }];
+```
+
+Verify still catches what lint cannot (for example a bug that reads uninitialised data).
+
+## Packages
+
+### `@rosie-engine/core`: game loop, replay, data structures
+
+| Area             | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Running a game   | `GameHarness` (the `GameModule` interface: optional async `prepare`, `init` from a start that is any plain data, optional `restore` (without it, restoring re-simulates the tape); a harness that steps, presents, records the tape and snapshots; `GameHarness.create`, `prepareGame`; `RealtimeDriver` for wall-clock frames, with `onFrame` and `attach`; `replayHashes`, `firstDivergence`), `FixedFrameClock`, `FrameScheduler`, `CycleBudget`                                                                                                                                                                               |
+| Replay & testing | `ReplaySession` (live session with per-frame hashes (`hashAt`), run snapshots, `verify()` and incremental `startVerify()`, watching the last run at 1-8x, `playTape()` for loaded tapes), `TapeFile` (`encodeTape` / `decodeTape`: versioned, run-length encoded tapes for `FrameInput` (v2) or any plain-data input and start (v3, with validators); old formats still read), `BehaviorRecorder` (`recordBehavior`, `firstBehaviorDifference`, `fnv32`), `StateHash` (canonical hash of plain data; rejects anything that would not survive a snapshot), `CompactLog` (`InputLog`, `HashLog`: per-frame records in typed arrays) |
+| Input            | `FrameInput` (held buttons, in-frame edges and host commands: lossless, so a press-and-release within one frame survives), `InputMapper` (physical ids → buttons, `sampleFrame()`), `buttonSet` (read input by name: `held`, `pressed`, `released`, `axis`; `NES_PAD` in nes), `HeldInput`                                                                                                                                                                                                                                                                                                                                        |
+| Objects & state  | `ObjectTable` (typed-array table, one array per field), `SlotPool`, `BoundedEventQueue`, `LruCache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Motion & display | `Animation`; retro: `ScrollCamera`, `MaskedTileLookup`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Audio logic      | `AudioSink` (the playback interface any console's audio drives), `MusicLoop`; retro: `SoundArbiter` (one effect voice with priority and channel ownership)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+| Output | `RasterOutput` (a picture of any size as RGBA) and `SnapshottableOutput`: what a console offers hosts and the harness, so hosts draw any console the same way |
+
+**`@rosie-engine/core/retro`**: helpers that model retro hardware and original-game
+behaviour: `ScrollCamera` (fixed-point travel, 16-bit wrap), `CycleBudget` and
+`FrameScheduler` (slowdown and lag frames), `MaskedTileLookup`, `SoundArbiter`. The main
+entry re-exports them throughout 1.x; import them from `core/retro`. The main entry is
+planned to drop them in 2.0.
+
+### `@rosie-engine/nes`: virtual NES hardware
+
+| Area            | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Virtual console | `NesConsole` (video + audio + renderer as one output; `spriteLimit`), `VirtualPpu` (CHR, nametables with every mirroring mode, palette RAM, OAM, scroll, `setScrollSplits`), `TileLayer` (the background in tile coordinates on the 64x60 plane: `set`/`get`, `setRow`, `setColumn`, `fill`, `drawMap`, `drawBlock` metatiles, `setPalette`/`fillPalette`; wraps and packs attributes for you), `SpriteList` (sprites and metasprites by screen position and named flips), `setTile`/`tilePixel` (tile graphics drawn as text), `setPalettes` (palettes by name), `PpuRenderer`, `VirtualApu` (music and effect state; `AudioSync` sends changes to an `AudioSink`) |
+| Video helpers   | `NesNametableLayout`, `NametableMemory`, `NesVramQueue`, `NesChrRam`, `NesPaletteRam`, `ChrTileAtlas`, `SpriteAtlas`, `SheetRenderer`, `NesSpriteRaster`, `NesOamBuilder`, `OamMemory`, `GraphicsPrimitives`                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Timing & input  | `NesFrameClock` (NTSC/PAL constants and frame counters), `NesController` (button bits, default bindings)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Debug views     | `PpuDebugViews`: nametable plane, pattern tables, palette RAM, scroll segments, sprite boxes and sprites per line, as RGBA buffers and plain data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Testing         | `observeNesConsole`: one golden observation per frame (pixel hash, events, music, effect)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+Not modelled: sprite-0 hit, the sprite overflow flag, colour emphasis and greyscale,
+mid-scanline register changes, and mapper features (bank switching, IRQ). Splits are per
+scanline. The APU model holds commands, not waveforms.
+
+### `@rosie-engine/web`: browser host pieces
+
+| Module          | Purpose                                                                                                                                                                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ChipAudioSink` | An `AudioSink` on Web Audio: square, triangle, sawtooth, sine and noise voices; songs and effects are data from the game. It approximates NES sound but does not emulate the APU. Silent until `unlock()` is called from a user gesture |
+| `bindInput`     | Keyboard, on-screen touch buttons and the first gamepad → an `InputMapper`. It releases everything on focus loss or when a gamepad is unplugged. `STANDARD_GAMEPAD` maps the W3C standard layout                                        |
+| `ConsoleCanvas` | Draws any `RasterOutput` (`NesConsole`, or another console of any size) on a 2D canvas with one reused `ImageData`; `fitCanvas` sizes the canvas. `NesCanvas` is the deprecated old name                                                |
+| `runFrameLoop`  | `requestAnimationFrame` loop; one throwing frame is reported and the loop continues                                                                                                                                                     |
+
+## Where the line is
+
+The engine provides mechanisms. Each game supplies its own content and rules:
+
+- Game side: map and block formats, which rows to stream and when, scripted background
+  writes, palettes and the system palette RGB table, which CHR region is in use, sound ids and
+  what they mean, which events stop music, object behaviour, and HUD layout.
+- Engine side: hardware-like state and rendering, deterministic stepping, recording, hashing,
+  replay, and browser I/O.
+
+## Tests
+
+| Suite                                                                                                                                                                                      | Covers                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `extracted-modules`, `nes-video`, `oam-audio`                                                                                                                                              | core and nes modules with synthetic data                                                       |
+| `virtual-hardware`                                                                                                                                                                         | end-to-end: a made-up game runs 600 frames; replay, snapshot/restore and a `Math.random` catch |
+| `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                              |
+| `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                            |
+| `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                |
+| `clean-source`                                                                                                                                                                             | the layout rules above                                                                         |
+
+The example game adds sim, present, layer, golden-behaviour (16,000 frames) and
+snapshot-compatibility (a saved 0.9.1 snapshot) suites.
+
+`npm test` also compares the built API with `api/*.api.md` (see Stability).
+
+Measured (Node 20, `npm run bench`): a full-frame `PpuRenderer.render` with scrolling and 64
+sprites takes 0.32 ms, about 2% of a 60 Hz frame. A 30-minute session of the example game
+keeps about 1.8 MB of tape and hashes (`InputLog`, `HashLog`: about 13 bytes a frame), and
+re-verifying it takes about 2.5 s of work, which `startVerify()` spreads across frames.
+
+Measured in a desktop Chromium browser (example game, 1,644 animation frames of play on a
+120 Hz display): the whole animation-frame callback (input, step, present, render, canvas
+draw) takes 0.30 ms median, 1.7 ms at p95, 2.2 ms at p99 and 6.6 ms at most, with none over
+8 ms. The JS heap is 4.6 MB. This is one machine, measured by hand rather than in CI.
+
+Not verified: real touch phones, real gamepads (the web package is tested against fakes),
+and low-end devices.
+
+## Stability
+
+`api/core.api.md`, `api/core-retro.api.md`, `api/core-lint.api.md`, `api/nes.api.md` and `api/web.api.md` list every export with its
+declaration and one of three labels:
+
+- **stable**: kept compatible within a major version.
+- **experimental**: may change in a minor version; the CHANGELOG says how.
+- **deprecated**: kept for existing games, marked `@deprecated` with what to use instead.
+
+The reports are generated (`npm run api`) and checked by `npm test`, so an API change is
+always a reviewed diff. Snapshots carry a `version`; older ones keep restoring and newer
+ones are refused with a clear error.
+
+## Using it in another repository
+
+1. Copy `packages/core`, `packages/nes` and (for a browser host) `packages/web` into the
+   repository's `packages/`. Add them to the root `workspaces`, and add them as dependencies at
+   the same version.
+2. Add the packages as project references in the game's tsconfig so `tsc -b` builds them
+   first.
+3. Import by package name only. Bundlers resolve the workspace symlinks without alias config.
+4. Copy `tests/` too, so the engine suites and golden hashes keep running in CI.
+
+Updating: replace the `packages/*` folders with the newer copy, follow the CHANGELOG's
+migration notes, and run the game's regression and replay suites. Do not re-record replay
+tapes to make an update pass. `decodeTape` reads older tape formats.
+
+Instructions to hand to a game's developer (game-agnostic, with `<...>` placeholders):
+`docs/UPGRADE-0.1-to-0.6.md` and `docs/UPGRADE-0.6-to-0.13.md` (step-by-step upgrades),
+`docs/PILOT-core-api.md` (a test-only pilot of the core replay API for a game that drives
+its own loop and replay) and `docs/PILOT-round-2.md` (rerunning that pilot on a newer
+engine, against the first round's findings).
+
+## Next steps
+
+- Move the packages to their own repository and publish versioned releases. The example game
+  is the second consumer, so the API has been used by two games.
+- Browser measurements (frame time, memory) in CI.
+- On evidence from a game: sprite-0 hit and overflow, mid-scanline effects, APU waveform
+  synthesis, mapper IRQ, and running `step` in a Worker.

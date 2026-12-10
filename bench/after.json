@@ -1,0 +1,57 @@
+[
+  {
+    "name": "SpriteRenderer.render (64 entries)",
+    "usPerOp": 58.17,
+    "best": 56.56
+  },
+  {
+    "name": "SpriteRenderer.partsRGBA (4 parts)",
+    "usPerOp": 1.24,
+    "best": 1.22
+  },
+  {
+    "name": "rasterSpriteParts (4 parts)",
+    "usPerOp": 0.78,
+    "best": 0.77
+  },
+  {
+    "name": "NesNametableMemory.visibleIndices",
+    "usPerOp": 91.27,
+    "best": 90.71
+  },
+  {
+    "name": "buildOam (16 objects x 4 parts)",
+    "usPerOp": 0.71,
+    "best": 0.7
+  },
+  {
+    "name": "PpuRenderer.render (full frame, scrolled, 64 sprites)",
+    "usPerOp": 526.74,
+    "best": 525.24
+  },
+  {
+    "name": "stateHash (32-slot object table + small state)",
+    "usPerOp": 24.32,
+    "best": 23.37
+  },
+  {
+    "name": "DirectSheetBank.backgroundReader (256-tile guard scan)",
+    "usPerOp": 11.66,
+    "best": 11.5
+  },
+  {
+    "name": "DirectSheetBank.frame (4-tile guard check)",
+    "usPerOp": 0.56,
+    "best": 0.54
+  },
+  {
+    "name": "previous: 256-tile hex guard scan + fallback",
+    "usPerOp": 124.33,
+    "best": 122.82
+  },
+  {
+    "name": "previous: 4-tile hex guard check",
+    "usPerOp": 0.37,
+    "best": 0.36
+  }
+]

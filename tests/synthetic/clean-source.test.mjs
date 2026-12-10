@@ -1,0 +1,48 @@
+// Guards the engine packages against game-specific leakage and layering mistakes:
+// - no ROM address annotations such as $C0D7 in comments or code;
+// - relative imports stay inside their own package;
+// - the only package import allowed is core from nes (core imports no package);
+// - every source file is reachable from the package's public index.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = fileURLToPath(new URL('../../packages/', import.meta.url));
+// Packages each engine package may import (by entry point). web draws any console, so it
+// depends on core only.
+const allowed = {
+  core: [],
+  nes: ['@rosie-engine/core', '@rosie-engine/core/retro'],
+  web: ['@rosie-engine/core'],
+};
+// Entry files (package.json "exports"); every other module is exported from index.ts.
+const entries = { core: ['index.ts', 'retro.ts', 'lint.ts'], nes: ['index.ts'], web: ['index.ts'] };
+const problems = [];
+let count = 0;
+for (const pkg of Object.keys(allowed)) {
+  const src = path.join(root, pkg, 'src');
+  const files = readdirSync(src, { recursive: true })
+    .map((f) => String(f).replaceAll('\\', '/'))
+    .filter((f) => f.endsWith('.ts'));
+  count += files.length;
+  const index = readFileSync(path.join(src, 'index.ts'), 'utf8');
+  for (const f of files) {
+    const text = readFileSync(path.join(src, f), 'utf8');
+    if (/\$[0-9A-Fa-f]{4}\b/.test(text)) problems.push(`${pkg}/${f}: ROM address annotation`);
+    if (!entries[pkg].includes(f) && !index.includes(`'./${f.replace(/\.ts$/, '.js')}'`))
+      problems.push(`${pkg}/${f}: not exported from index.ts`);
+    // Imports in code only: comments may show usage examples.
+    const code = text.replace(/^\s*\/\/.*$/gm, '');
+    for (const m of code.matchAll(/(?:from|import\()\s*'([^']+)'/g)) {
+      const spec = m[1];
+      if (spec.startsWith('.')) {
+        const target = path.posix.normalize(path.posix.join(path.posix.dirname(f), spec));
+        if (target.startsWith('..'))
+          problems.push(`${pkg}/${f}: relative import leaves the package (${spec})`);
+      } else if (!allowed[pkg].includes(spec)) problems.push(`${pkg}/${f}: imports ${spec}`);
+    }
+  }
+}
+assert.deepEqual(problems, []);
+console.log(`PASS clean engine packages (${count} files)`);

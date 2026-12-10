@@ -1,0 +1,12 @@
+{
+  "name": "lumen-spire",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An original NES-style climbing game built on @rosie-engine/core and @rosie-engine/nes.",
+  "dependencies": {
+    "@rosie-engine/core": "0.13.0",
+    "@rosie-engine/nes": "0.13.0",
+    "@rosie-engine/web": "0.13.0"
+  }
+}

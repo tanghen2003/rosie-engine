@@ -1,0 +1,467 @@
+# Changelog
+
+All packages share a version number. 0.x releases may break the API in minor versions;
+breaking changes are listed under **Breaking**.
+
+## 0.13.0
+
+The engine is named **ROSIE** (Retro Online Sprite Interactive Engine), Rosie for short.
+Only names change: the code, its behaviour, tapes and snapshots are identical to 0.12.0.
+
+**Breaking**
+
+- Packages renamed: `@retro-engine/core` → `@rosie-engine/core`, `@retro-engine/nes` →
+  `@rosie-engine/nes`, `@retro-engine/web` → `@rosie-engine/web`, including the
+  `@rosie-engine/core/retro` and `@rosie-engine/core/lint` entry points. Migration: replace
+  the scope in dependencies and imports (`docs/UPGRADE-0.6-to-0.13.md`, step 1.2).
+
+**Unchanged on purpose**
+
+- The tape file format id stays `retro-engine-tape`: it names a file format, and every tape
+  recorded so far carries it. Tapes written by 0.13.0 are byte for byte those of 0.12.0.
+
+**Changed**
+
+- README, LICENSE holders ("ROSIE contributors"), the API reports and the docs use the new
+  name. `docs/UPGRADE-0.6-to-0.12.md` is now `docs/UPGRADE-0.6-to-0.13.md`, with the rename
+  as step 1.2.
+- Lumen Spire: imports renamed; state over 6,000 frames and golden output identical.
+
+## 0.12.0
+
+Determinism across machines and browsers, made a written rule with tools. It matters for
+replays shared between players, server-side verification and networking, and costs
+nothing to adopt now. Neither game used a function this release rules out.
+
+**Added**
+
+- `fixedSin`, `fixedCos`, `fixedAtan2`, `fixedVector`, `isqrt`, `wrapAngle`, `ANGLE_UNITS`
+  (4096 per turn) and `FIXED_ONE` (65536): integer math that gives the same result in
+  every JavaScript engine. The tables are built with `+ - * /` only, which IEEE 754 makes
+  exact; a test pins their hashes. Accuracy: sin within one 16.16 unit, atan2 within one
+  angle unit. No function returns -0.
+- `@retro-engine/core/lint`: `DETERMINISM_RULES`, ESLint rules (plain data, no
+  dependencies) for simulation code. They flag `Math.random`; clocks, timers, DOM, storage
+  and network globals; and the Math functions engines may approximate (`sin` ... `pow`,
+  `cbrt`, `hypot`) plus the `**` operator. Exact functions (`floor`, `round`, `abs`, `min`,
+  `max`, `sqrt`, `imul`, ...) stay allowed.
+- README: Determinism rules.
+- `docs/UPGRADE-0.6-to-0.13.md` (0.12.0 shipped it as `UPGRADE-0.6-to-0.12.md`) and `docs/PILOT-round-2.md`: game-agnostic instructions to
+  upgrade from 0.6.0 and to rerun the core API pilot.
+- API report `api/core-lint.api.md`.
+
+**Changed**
+
+- The engine's own core and nes code, and Lumen Spire's simulation, are linted with these
+  rules (except ReplaySession, which reads the wall clock to spread verification work, and
+  SpriteAtlas, which creates canvases). `npm run lint` builds first, as the config imports
+  the built rules.
+
+## 0.11.0
+
+The last API clean-up before 1.0: the browser package draws any console, and the
+retro-behaviour helpers have their own entry point. Lumen Spire needed one rename; the
+other game on the engine does not use the changed parts.
+
+**Added**
+
+- `RasterOutput` (core): an output's picture as `width`, `height` and `render()` (RGBA).
+  `NesConsole` implements it (`width` 256, `height` 240). `SnapshottableOutput` is exported.
+- `ConsoleCanvas` (web) draws any `RasterOutput`, of any size, and `fitCanvas` sizes a
+  canvas to it.
+- `@retro-engine/core/retro`: `CycleBudget`, `FrameScheduler`, `MaskedTileLookup`,
+  `ScrollCamera` and `SoundArbiter`, with their types and functions. They are the same
+  objects as the main entry's; the main entry keeps exporting them throughout 1.x and is
+  planned to drop them in 2.0. (TypeScript cannot mark only one of two export paths as
+  deprecated, so the main-entry path is not marked.)
+- API report `api/core-retro.api.md`.
+
+**Changed**
+
+- `AudioSink` is defined in core; nes re-exports it, so `import { AudioSink } from
+'@retro-engine/nes'` still works.
+- `@retro-engine/web` depends on core only, no longer on nes.
+- `SlotPool` errors describe the problem (`slot range 3..40 (capacity 32)`, `slot 1 is not
+allowed for owner hud`) instead of naming a game's terms. The error types are unchanged.
+
+**Deprecated**
+
+- `NesCanvas` → `ConsoleCanvas` (same behaviour; it is now a subclass).
+
+## 0.10.0
+
+The last 0.x release before 1.0: the API now has a reviewed report and stability labels,
+snapshots carry a version, and the one known trap in the visitors is removed. Every
+breaking change is here so that 1.0 can be API-stable.
+
+**Added**
+
+- API reports: `api/core.api.md`, `api/nes.api.md`, `api/web.api.md` list every export with
+  its declaration and stability (stable, experimental or deprecated). `npm test` fails when
+  the built API differs from them; `npm run api` rewrites them after a deliberate change.
+- Stability labels. Experimental (may change in a minor version): `ReplaySession`,
+  `BehaviorRecorder`, `Animation`, `LruCache`, `MusicLoop`, `SoundArbiter`,
+  `MaskedTileLookup`, `PpuDebugViews`, `NesObservation`, `SheetRenderer`, `SpriteAtlas`,
+  `ChrTileAtlas`, `NesSpriteRaster`. Everything else not deprecated is stable.
+- Snapshot versions: `HarnessSnapshot.version` (`HARNESS_SNAPSHOT_VERSION` = 1) and the
+  `NesConsole` snapshot's `version` (`CONSOLE_SNAPSHOT_VERSION` = 1). Snapshots without a
+  version (0.9.x and earlier) still restore; a snapshot from a newer engine is refused with
+  a RangeError naming both versions. `snapshotVersion(data, current, what)` does the check
+  for a game's own formats.
+- `STOP_VISIT` and the `VisitResult` type.
+
+**Deprecated** (still exported and working; the note says what to use instead)
+
+- `buildOam`, `OamObject`, `OAM_FLIP_X`, `OAM_FLIP_Y`, `OAM_BEHIND_BACKGROUND` → `SpriteList`.
+- `nametableBase`, `tileAddress`, `attributeAddress`, `attributeShift`, `attributePalette`,
+  `mergeAttribute`, `metatileWrites`, `NesNametableMemory`, `NTWrite`, `NesVramQueue`,
+  `MaskedWrite` → `TileLayer`.
+- `NesPaletteRam` → `setPalettes` and the other palette helpers.
+- `NesChrRam`, `chrTilePixel`, `spritePatternPixel` → `setTile`, `tilePixel`.
+
+**Breaking**
+
+- `ObjectTable.forEachActive`, `SlotPool.visit` and `SlotPool.visitOwner` stop only when the
+  visitor returns `STOP_VISIT`. Returning `false` now continues. In TypeScript a visitor
+  that returns a boolean is a type error, so every affected call site is reported by the
+  compiler. Migration: `return false` (meant as stop) → `return STOP_VISIT`; a visitor that
+  returned another call's boolean by accident → drop the `return`.
+- `visitSlotRange` (low level) keeps its old rule and also stops on `STOP_VISIT`.
+
+**Changed**
+
+- Lumen Spire: state over 6,000 frames and golden output identical to 0.9.1. A 0.9.1
+  snapshot is kept as a fixture and restores and continues identically.
+
+## 0.9.1
+
+Input by button name instead of by bit. The tape format does not change.
+
+**Added**
+
+- `buttonSet(layout)` (core): names the bits of a controller layout once and reads a
+  frame's input by name: `held`, `pressed`, `released` (a tap inside one frame counts as
+  both), `anyHeld`, `anyPressed`, `axis(input, negative, positive)`, `bit`, `mask`,
+  `namesOf`, and `bindings({ ArrowLeft: 'Left' })` for `InputMapper`. A plain number is
+  read as a held mask.
+- `NES_PAD` (nes): the standard controller as a button set, and the `NesButtonName` type.
+
+**Changed**
+
+- Lumen Spire reads input and binds keys by name. Its console state over 6,000 frames
+  (with presses, releases and in-frame taps) and its golden output are byte-identical.
+
+## 0.9.0
+
+Graphics, palettes and sound channels by name instead of by byte. Every helper also takes
+the byte form original data uses, so a game built from extracted tables can adopt it
+without converting that data.
+
+**Added**
+
+- `SpriteList`: a frame's sprites at screen positions (`y` is the first line covered; the
+  OAM's one-line offset is applied for you), at most 64, refusals counted in `dropped`,
+  optional `visible` line range, `commit(ppu)`. `addMeta(x, y, parts, options)` places a
+  character made of parts `{ dx, dy, tile, attr? }` around an anchor; flipping mirrors the
+  parts around the anchor (8x8 or 8x16) and toggles each part's own flip bits.
+- `spriteAttr` / `spriteOptions`: `{ palette, flipX, flipY, behind }` ⇄ the attribute
+  byte; `SPRITE_FLIP_X`, `SPRITE_FLIP_Y`, `SPRITE_BEHIND`.
+- Tile graphics: `encodeTile` (8 rows of `'0'`-`'3'`/`'.'` or numbers → 16 bytes),
+  `decodeTile`, `tilePixel(bytes, offset, x, y)` for tiles in any buffer, `setTile` /
+  `readTile` for the PPU's pattern tables.
+- Palettes: `setPalettes({ backdrop, background, sprites })`, `setBackdrop`,
+  `setBackgroundPalette`, `setSpritePalette`, `paletteIndex`, and
+  `writePaletteEntries(ppu, index, colors)` for 0-31 indices.
+- `TileLayer.drawBlock(x, y, tiles, palette?)`: metatiles, with one palette or one per
+  2x2 quadrant.
+- `channelMask(['pulse1', ...])` / `channelNames(mask)` and the `AudioChannel` type.
+
+**Changed**
+
+- Lumen Spire builds its sprites, tiles, palettes and effect channels with these. Its
+  console state over 6,000 frames and its golden output are byte-identical to 0.8.0.
+
+## 0.8.0
+
+From a test-only pilot that ran an existing, much larger game through the core replay API.
+Its determinism checks passed on every frame; four things in the API did not fit a game
+that was not written for it. All four are fixed here.
+
+**Added**
+
+- A run's start can be any plain data, not only a number: `GameModule`, `GameHarness`,
+  `InputTape`, `HarnessSnapshot`, `replayHashes`, `RealtimeDriver`, `ReplaySession`,
+  `recordBehavior` and `VerifyResult` take a `Start` type parameter (default `number`).
+  The field keeps its name, `seed`. `init` receives a copy, so it cannot change the
+  recorded start.
+- `GameModule.prepare?(start): Promise<void>` for asynchronous loading before the
+  synchronous `init`. `prepareGame(game, start)` runs it once per distinct start
+  (concurrent calls share one run; a failure is not cached), `isPrepared` reports it, and
+  `GameHarness.create` / `ReplaySession.create` prepare and construct. Constructing a
+  harness for an unprepared start throws.
+- `GameModule.restore` is optional. Without it, `GameHarness.restore` re-simulates the
+  snapshot's tape from its start, presenting every frame, and refuses the snapshot if the
+  result does not hash the same as its state. `GameHarness.replay(game, output, start,
+frames, inputAt)` builds a harness that way. `ReplaySession` records run starts as frame
+  numbers for such games and re-simulates to them when a run is watched.
+- Tape version 3 (`GENERIC_TAPE_VERSION`, `TapeFileV3`): any plain-data input and start,
+  run-length encoded by canonical equality. `encodeTape` writes it when the inputs are not
+  all `FrameInput` or the start is not an integer; `decodeTape(data, { input, start })`
+  reads it with the game's own validators.
+
+**Changed**
+
+- `encodeTape` still writes version 2 for `FrameInput` tapes with a number seed, byte for
+  byte as before. An object with `held` that is not a valid `FrameInput` is still refused.
+
+**Breaking**
+
+- Code that calls `game.restore` through the `GameModule` type must handle it being
+  optional (`game.restore?.(...)`). Games that implement it are unaffected.
+- A game that declares `prepare` must be prepared before `new GameHarness` /
+  `new ReplaySession` / `replayHashes`; use the `create` functions or `await prepareGame`.
+  Games without `prepare` are unaffected.
+
+**Docs**
+
+- `docs/PILOT-core-api.md` describes `prepare`, the start, optional `restore` and version 3
+  tapes, for running the pilot again.
+
+## 0.7.0
+
+A tile-coordinate API for the background, so a game no longer computes nametable addresses
+and attribute bits.
+
+**Added**
+
+- `@retro-engine/nes`: `TileLayer` over a `VirtualPpu`. The four logical nametables are one
+  64x60-tile plane (`TILE_COLUMNS`, `TILE_ROWS`), the same plane the scroll addresses.
+  `set` / `get`, `setRow` and `setColumn` (crossing nametables, one write per run),
+  `fill`, `drawMap`, `addressOf`; palettes per 2x2-tile quadrant with `setPalette`,
+  `fillPalette` and `paletteAt`. Coordinates wrap, negative ones included. A table's last
+  attribute row has a bottom half with no tiles; it follows the half above, so a filled
+  table gets whole attribute bytes. All writes go through `VirtualPpu.write`: the bytes,
+  snapshots and hashes are the same as direct writes.
+
+**Example game**
+
+- Lumen Spire draws its tower, HUD, banners and darkness band with `TileLayer` instead of
+  nametable addresses. PPU state over 3,000 frames and all golden tapes are byte-identical.
+
+No breaking changes.
+
+## 0.6.0
+
+Lighter at run time and when published.
+
+**Breaking**
+
+- `ReplaySession.hashes` (a `string[]`) is removed. Use `hashAt(index)`, `hashCount` and
+  `lastHash`. Hashes are stored as two 32-bit words each.
+- Packages no longer ship `src/` or source maps (`sourceMap` and `declarationMap` are off).
+  The `dist/` JavaScript is unminified ES2020 and reads almost line for line like the source.
+
+**Changed**
+
+- `GameHarness` records its input tape in an `InputLog`: about 5 bytes a frame for numbers
+  and `{ held }` frames, with other frames kept as copies. Reads return copies equal to what
+  was recorded, as before.
+- `ReplaySession` snapshots a run start without the tape (`snapshot({ tape: false })`); it
+  used to copy the whole tape at every run start, which took longer as a session grew.
+
+**Added**
+
+- `@retro-engine/core`: `InputLog`, `HashLog`; `GameHarness.snapshot({ tape: false })`
+  (`HarnessSnapshot.tapeStart`), `GameHarness.tapeBytes`, `ReplaySession.recordBytes`.
+
+**Measured**
+
+- Records for a 30-minute session of the example game: 17 MB → 1.8 MB.
+- Published packages (packed): core 54 → 22 kB, nes 66 → 25 kB, web 14 → 6 kB.
+
+**Migration**
+
+- `session.hashes[i]` → `session.hashAt(i)`; `session.hashes.length` → `session.hashCount`;
+  the last one → `session.lastHash`.
+
+## 0.5.0
+
+Tools for showing what the engine does, built for the example game's "Inside the engine"
+panel and usable by any game's debug view.
+
+**Added**
+
+- `@retro-engine/nes`: `PpuDebugViews`: `drawNametables` (the 512x480 scroll plane as
+  RGBA), `drawPatternTable` (a CHR table in any of the 8 palettes), `paletteColors`,
+  `scrollSegments` (which part of the plane each band of scanlines shows), `spriteBoxes`,
+  `spritesPerLine`, plus `PLANE_WIDTH`, `PLANE_HEIGHT` and `SPRITE_LINE_LIMIT`. They read the
+  PPU only.
+- `@retro-engine/core`: `ReplaySession.replaySpeed` (1-8x; it can change during a replay),
+  `playTape(tape, hashes?)` (plays any tape from its seed, e.g. one loaded from a file, and
+  compares hashes when given) and `activeHarness` (the replay's harness while one runs).
+
+**Changed**
+
+- `ReplayResult` gains `compared` (frames that had a hash to compare) and `finalHash`.
+  Existing fields are unchanged.
+
+No breaking changes.
+
+## 0.4.4
+
+**Fixed**
+
+- `ChipAudioSink`: when the music scheduler ran late (a background tab throttles timers to
+  about once a second; a long stall in the foreground does the same), every missed step was
+  played at once, about nine notes at the same instant after a 1 s gap. Missed steps are now
+  skipped, and the song stays on the clock. A step up to 20 ms late still plays.
+- `ChipAudioSink`: the audio context kept running in a hidden tab while the game loop had
+  stopped. It is now suspended while the page is hidden and resumed when it is shown
+  (`pauseWhenHidden`, default true; `page` to inject the document).
+- `ReplaySession.startReplay()` copied the whole input tape: about 76 ms for an hour of play.
+  It now reads one frame at a time through `GameHarness.inputAt`, about 0.1 ms.
+
+**Example game**
+
+- Verify progress is shown on the button instead of the `aria-live` result, which made
+  screen readers announce every frame's update.
+
+No breaking changes.
+
+## 0.4.3
+
+**Packaging**
+
+- The three packages are MIT licensed (`LICENSE` in each package, `"license": "MIT"`).
+- `"private": true` on each package until there is a decision to publish to npm; remove it
+  then. `"engines": { "node": ">=20" }`, the version the suites run on.
+
+No code changes.
+
+## 0.4.2
+
+**Fixed**
+
+- `decodeTape` reinterpreted malformed fields instead of refusing them: a commands string
+  became one command per character, and an edge direction other than 0/1 became "up". Both
+  now throw `RangeError`.
+- `decodeTape` had no length limit: one run entry such as `[1e9, 0]` allocated a billion
+  frames. Tapes longer than `maxFrames` (option; default `DEFAULT_MAX_TAPE_FRAMES`,
+  10,000,000 frames, about 46 hours at 60 Hz) are refused before allocating.
+- `validateFrameInput` accepted non-array `edges` / `commands` (a string was iterated by
+  character). It now requires arrays.
+- `bindInput`: lifting one of two fingers on the same touch button released it. A touch
+  button is now held until its last pointer lifts. Focus loss and `flush()` forget every
+  pointer.
+- `bindInput`: when `setPointerCapture` threw (the pointer was already gone), the press was
+  lost. Capture is now best effort and the press always counts.
+
+No breaking changes for valid input. Code that passed malformed frames to
+`validateFrameInput` now gets a `RangeError`.
+
+## 0.4.1
+
+**Fixed**
+
+- `bindInput`: unplugging a gamepad while a button is held left that button pressed. A poll
+  that finds no gamepad now releases every gamepad id.
+- `ChipAudioSink.unlock()` threw when `AudioContext.resume()` returned no Promise (some
+  implementations do), losing the key press that triggered it.
+
+**Added**
+
+- `ReplaySession.startVerify()` returns a `VerifyJob`: verification in time slices
+  (`job.step(maxMs)`), so a long session can be checked without freezing the page. It covers
+  the frames recorded when it starts, and stops at the first divergence. `verify()` is now
+  `startVerify().step(Infinity)`, so its results are unchanged.
+- `GameHarness.inputAt(index)`: one recorded input, without copying the whole tape.
+
+**Docs**
+
+- README rewritten as the current architecture and API overview; history stays here.
+
+No breaking changes.
+
+## 0.4.0
+
+Generic pieces that both games had to write themselves: Lumen Spire's browser host and
+golden test, and the game workspace's open requests for a Web Audio sink and a
+cross-version replay format.
+
+**Added**
+
+- `@retro-engine/core`: `encodeTape` / `decodeTape` — versioned, run-length encoded input
+  tapes (`TAPE_FORMAT`, `TAPE_VERSION` = 2). `decodeTape` also reads version 1 (held-mask
+  number tapes, converted with `framesFromHeldMasks`) and raw `FrameInput` tapes.
+- `@retro-engine/core`: `recordBehavior`, `firstBehaviorDifference`, `fnv32` — record one
+  observation string per frame for golden tests that do not depend on the state's shape.
+- `@retro-engine/core`: `ReplaySession` — live session on `RealtimeDriver` with per-frame
+  state hashes, run snapshots, `verify()` and watching the last run.
+- `@retro-engine/nes`: `observeNesConsole` — a standard observation: rendered frame hash,
+  event names, music and sound effect.
+- New package `@retro-engine/web` (depends on core and nes): `ChipAudioSink` (Web Audio
+  `AudioSink`; songs and sound effects are data), `bindInput` (keyboard, touch buttons,
+  gamepad → `InputMapper`; `STANDARD_GAMEPAD`), `NesCanvas`, `runFrameLoop`.
+
+No breaking changes. All three packages share version 0.4.0.
+
+## 0.3.0
+
+Found while building the example game (`games/lumen-spire`): a host that records a state
+hash per frame, or switches to a restored harness for a replay, could not use
+`RealtimeDriver` and had to re-implement it on `FixedFrameClock`.
+
+**Added**
+
+- `@retro-engine/core`: `RealtimeDriver` takes an optional fourth argument, `onFrame(events,
+harness)`, called after every logic frame. Type `FrameCallback`.
+- `@retro-engine/core`: `RealtimeDriver.attach(harness)` switches the driven harness and
+  restarts timing, so time spent elsewhere does not run as a burst of frames;
+  `RealtimeDriver.current` returns the harness being driven.
+
+No breaking changes.
+
+## 0.2.0
+
+Requested by the game workspace integration (`docs/workspace/ENGINE_REQUIREMENTS.md` and
+`docs/ENGINE_STAGE_A_REQUIREMENTS.md` on the game side).
+
+**Breaking**
+
+- `@retro-engine/nes`: removed the deprecated aliases `SpriteAtlas` (use `NesChrTileAtlas`),
+  `NativeOamEntry` (use `NesOamEntry`) and `NativeOamBuffer` (use `NesOamBuffer`).
+
+**Added**
+
+- `@retro-engine/core`: `FrameInput` — lossless per-frame input record: `held` (same meaning as
+  the old mask), ordered `edges` (keeps taps shorter than a frame), ordered `commands`.
+  Helpers: `validateFrameInput`, `frameEdgeMasks`, `framesFromHeldMasks` (exact conversion
+  of version-1 mask tapes), `heldMasks`.
+- `@retro-engine/core`: `InputMapper.sampleFrame()` and `InputMapper.command()`; the mapper
+  records button changes (not raw key changes) in order, including from `releaseAll` and
+  `rebind`.
+- `@retro-engine/core`: `GameModule`, `GameHarness`, `InputTape`, `HarnessSnapshot`,
+  `replayHashes` and `RealtimeDriver` take an `Input` type parameter (default `number`, so
+  existing code is unchanged). Recorded inputs are copied, so later mutation by the caller
+  cannot alter a tape.
+- `@retro-engine/nes`: `VirtualPpu.setScrollSplits()`, `scrollSplits`, `scrollAt()` — per-scanline
+  scroll as plain PPU state, included in PPU snapshots. The renderer uses them by default.
+- `@retro-engine/nes`: `NesConsole.spriteLimit`, included in console snapshots.
+
+**Compatibility**
+
+- Snapshots from 0.1.0 restore: missing `scrollSplits` means none, missing `spriteLimit`
+  means `true`.
+- `renderOptions.scanlineScroll` (callback) still works and still overrides splits for a line,
+  but it is not snapshotted; state that must survive restore belongs in `setScrollSplits`.
+- `NesConsole.renderOptions` no longer accepts `spriteLimit`; set `NesConsole.spriteLimit`.
+
+**Not changed**
+
+- Audio: the `AudioSink` protocol is unchanged. A Web Audio `AudioSink` stays host-owned for
+  now; it needs a real browser to verify.
+
+## 0.1.0
+
+First packaged release: modules extracted from the game project, optimization pass and
+stage A (virtual hardware, harness).
