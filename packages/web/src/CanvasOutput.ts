@@ -32,7 +32,7 @@ function fitCanvas(canvas: { width: number; height: number }, output: RasterOutp
 
 // Picture width that matches a display's aspect ratio at a fixed picture height, for
 // consoles with a configurable width (e.g. NesConsole's `width` option). Rounds to the
-// nearest multiple of `step` (default 8) and clamps to [min, max]. Pass the area the game
+// nearest multiple of `step` (default 1, any integer) and clamps to [min, max]. Pass the area the game
 // will fill, e.g. window.innerWidth and window.innerHeight.
 type PictureWidthOptions = { min: number; max: number; step?: number };
 function pictureWidthFor(
@@ -41,7 +41,7 @@ function pictureWidthFor(
   pictureHeight: number,
   options: PictureWidthOptions,
 ): number {
-  const step = options.step ?? 8;
+  const step = options.step ?? 1;
   if (!(displayWidth > 0) || !(displayHeight > 0) || !(pictureHeight > 0))
     throw new RangeError('display and picture sizes must be positive');
   if (!Number.isInteger(step) || step < 1) throw new RangeError(`step ${step}`);

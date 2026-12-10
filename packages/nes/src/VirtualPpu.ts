@@ -11,8 +11,9 @@
 //   0x3F00-0x3FFF  palette RAM (32 entries, repeating); entries 0x10/0x14/0x18/0x1C
 //                  are the same cells as 0x00/0x04/0x08/0x0C, as on hardware
 //
-// Wide picture (an ROSIE extension, not NES hardware): `width` may be 256 (default) to 432,
-// a multiple of 8; the height stays 240. The picture then shows more of the 512x480 scroll
+// Wide picture (an ROSIE extension, not NES hardware): `width` may be any integer from 256
+// (default) to 432, e.g. 427 for 16:9; the height stays 240. A width that is not a multiple
+// of 8 shows part of the rightmost tile column, as a scrolled picture does. The picture then shows more of the 512x480 scroll
 // plane, which still leaves at least 80 columns off screen to stream new tiles into. Sprite
 // X gains a ninth bit (`oamXHigh`), so sprites reach 0..511; at width 256 X is one byte and
 // wraps as on hardware.
@@ -107,9 +108,9 @@ class VirtualPpu {
 
   constructor(mirroring: NesMirroring = 'vertical', options: VirtualPpuOptions = {}) {
     const width = options.width ?? PPU_WIDTH;
-    if (!Number.isInteger(width) || width % 8 || width < PPU_MIN_WIDTH || width > PPU_MAX_WIDTH)
+    if (!Number.isInteger(width) || width < PPU_MIN_WIDTH || width > PPU_MAX_WIDTH)
       throw new RangeError(
-        `PPU width ${width}: must be a multiple of 8 in ${PPU_MIN_WIDTH}..${PPU_MAX_WIDTH}`,
+        `PPU width ${width}: must be an integer in ${PPU_MIN_WIDTH}..${PPU_MAX_WIDTH}`,
       );
     this.width = width;
     this.mirroring = mirroring;

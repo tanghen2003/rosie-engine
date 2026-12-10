@@ -44,8 +44,12 @@ function render(ppu, options = {}) {
 // Width validation --------------------------------------------------------------
 eq([PPU_MIN_WIDTH, PPU_MAX_WIDTH], [256, 432]);
 eq(new VirtualPpu().width, 256, 'default width');
-for (const w of [248, 440, 300, 256.5, NaN])
+for (const w of [255, 433, 256.5, NaN])
   throws(() => new VirtualPpu('vertical', { width: w }), `width ${w} refused`);
+eq(
+  [300, 427].map((width) => new VirtualPpu('vertical', { width }).width),
+  [300, 427],
+);
 eq(new VirtualPpu('vertical', { width: 432 }).width, 432);
 
 // Background shows more of the scroll plane -------------------------------------
@@ -63,6 +67,18 @@ eq(new VirtualPpu('vertical', { width: 432 }).width, 432);
   ppu.setScroll(400, 0);
   f = render(ppu);
   eq([f.at(112, 0), f.at(111, 0)], [0x11, 0x0f], 'view wraps around the 512 plane');
+}
+
+// A width that is not a multiple of 8 shows part of the last tile column -------------
+{
+  const ppu = scene(427);
+  ppu.write(0x2400 + 21, 1); // plane x 424..431
+  ppu.setOamEntries([{ x: 423, y: 9, tile: 2, attr: 0, slot: 0 }]);
+  const f = render(ppu);
+  eq([f.at(423, 0), f.at(424, 0), f.at(426, 0)], [0x0f, 0x11, 0x11], 'partial tile drawn');
+  eq([f.at(422, 10), f.at(423, 10), f.at(426, 10)], [0x0f, 0x2a, 0x2a], 'sprite clipped');
+  const nes = new NesConsole(system, 'vertical', { width: 427 });
+  eq([nes.width, nes.render().length], [427, 427 * 240 * 4]);
 }
 
 // Sprite X keeps nine bits on a wide picture -----------------------------------
@@ -167,14 +183,15 @@ eq(new VirtualPpu('vertical', { width: 432 }).width, 432);
 // pictureWidthFor -----------------------------------------------------------------
 {
   const o = { min: PPU_MIN_WIDTH, max: PPU_MAX_WIDTH };
-  eq(pictureWidthFor(1920, 1080, 240, o), 424, '16:9 (426.7 rounds to 424)');
+  eq(pictureWidthFor(1920, 1080, 240, o), 427, '16:9 (426.7 rounds to 427)');
+  eq(pictureWidthFor(1920, 1080, 240, { ...o, step: 8 }), 424, 'step 8');
   eq(pictureWidthFor(2560, 1080, 240, o), 432, '21:9 is clamped to the max');
   eq(pictureWidthFor(1600, 1000, 240, o), 384, '16:10');
   eq(pictureWidthFor(1024, 768, 240, o), 320, '4:3');
   eq(pictureWidthFor(800, 1200, 240, o), 256, 'portrait clamps to the min');
   eq(pictureWidthFor(1000, 600, 240, { min: 256, max: 512, step: 16 }), 400);
   throws(() => pictureWidthFor(0, 600, 240, o));
-  throws(() => pictureWidthFor(800, 600, 240, { min: 260, max: 263 }));
+  throws(() => pictureWidthFor(800, 600, 240, { min: 260, max: 263, step: 8 }));
   throws(() => pictureWidthFor(800, 600, 240, { ...o, step: 0 }));
 }
 
