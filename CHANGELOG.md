@@ -17,6 +17,16 @@ breaking changes are listed under **Breaking**.
 - `AudioSync` and its input type `AudioCommandState` in `@rosie-engine/core`, so any
   console's command-model sound unit can drive an `AudioSink`.
 - `STANDARD_GAMEPAD` (web) also reports `pad-x`, `pad-y`, `pad-l` and `pad-r`.
+- Analog input. `FrameInput` has an optional `axes` (integers `AXIS_MIN`..`AXIS_MAX`,
+  -128..127; absent means all centered), read with `frameAxis(input, index)`.
+  `InputMapper.setAxis(index, value)` and `InputMapper.axes`; `releaseAll` centers the axes.
+  In web, `bindInput` takes `axes` (a `GamepadAxisMap`) and `deadZone`; `STANDARD_AXES` reads
+  both sticks and both triggers in `STANDARD_AXIS` order, and `quantizeAxis` does the dead
+  zone and rounding. Tests: `tests/synthetic/analog-input.test.mjs`.
+- Tape version 4 (`AXIS_TAPE_VERSION`): version 2 plus axes. `encodeTape` writes it only
+  when some frame has a non-zero axis, so button-only tapes are still version 2 and existing
+  tapes, goldens and hashes are unchanged. Readers older than 0.14.0 refuse version 4 instead
+  of dropping the axes. `EncodedFrame` and `TapeFileV2['version']` widen to match.
 - `games/saltwind-saga`: an original SNES-style JRPG demo (village, field, shrine, speed
   gauge battles, a boss and an ending), with a bot that plays it to the end in its tests.
 

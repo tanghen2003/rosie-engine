@@ -4,9 +4,14 @@
 //   touch      `touch-<name>` for an element with data-touch="<name>"
 //   gamepad    the keys of the gamepad map ('pad-left', ...), see STANDARD_GAMEPAD
 // Bind those ids to buttons in the mapper; ids without a binding are ignored there.
-import { InputMapper } from '@rosie-engine/core';
+// Analog sticks and triggers (the `axes` option, see STANDARD_AXES) go to the mapper's
+// setAxis after a dead zone and quantizing to AXIS_MIN..AXIS_MAX, so tapes hold integers.
+import { AXIS_MAX, AXIS_MIN, InputMapper } from '@rosie-engine/core';
 
-type GamepadLike = { buttons: readonly { pressed: boolean }[]; axes: readonly number[] };
+type GamepadLike = {
+  buttons: readonly { pressed: boolean; value?: number }[];
+  axes: readonly number[];
+};
 type GamepadMap = Readonly<Record<string, (pad: GamepadLike) => boolean>>;
 
 const btn = (i: number) => (p: GamepadLike) => !!p.buttons[i]?.pressed;
@@ -27,6 +32,46 @@ const STANDARD_GAMEPAD: GamepadMap = {
   'pad-start': btn(9),
 };
 
+// Frame axis i is read by the i-th function, as -1..1 (a stick) or 0..1 (a trigger).
+type GamepadAxisMap = readonly ((pad: GamepadLike) => number)[];
+
+// Frame axis indexes of STANDARD_AXES. Sticks are -1 left/up to +1 right/down, as browsers
+// report them; triggers 0 (released) to 1 (fully pulled), so 0..AXIS_MAX once quantized.
+const STANDARD_AXIS = {
+  LeftX: 0,
+  LeftY: 1,
+  RightX: 2,
+  RightY: 3,
+  LeftTrigger: 4,
+  RightTrigger: 5,
+} as const;
+const stick = (i: number) => (p: GamepadLike) => p.axes[i] ?? 0;
+const trigger = (i: number) => (p: GamepadLike) =>
+  p.buttons[i]?.value ?? (p.buttons[i]?.pressed ? 1 : 0);
+const STANDARD_AXES: GamepadAxisMap = [
+  stick(0),
+  stick(1),
+  stick(2),
+  stick(3),
+  trigger(6),
+  trigger(7),
+];
+
+// Default dead zone: worn sticks rest a little off center.
+const DEFAULT_DEAD_ZONE = 0.15;
+
+// -1..1 → AXIS_MIN..AXIS_MAX. Values within `deadZone` of 0 are 0; the rest of the range is
+// stretched so the edge of the dead zone is 0 and full tilt is AXIS_MIN or AXIS_MAX.
+// Anything that is not a finite number (a broken driver) reads as 0.
+function quantizeAxis(value: number, deadZone = DEFAULT_DEAD_ZONE): number {
+  if (!(deadZone >= 0 && deadZone < 1)) throw new RangeError('dead zone');
+  if (!Number.isFinite(value)) return 0;
+  const mag = Math.min(1, Math.abs(value));
+  if (mag <= deadZone) return 0;
+  const scaled = (mag - deadZone) / (1 - deadZone);
+  return value < 0 ? Math.round(scaled * AXIS_MIN) || 0 : Math.round(scaled * AXIS_MAX);
+}
+
 type Listenable = {
   addEventListener(type: string, fn: (e: Event) => void, opts?: unknown): void;
   removeEventListener(type: string, fn: (e: Event) => void): void;
@@ -38,6 +83,10 @@ type DomInputOptions = {
   keys: readonly string[];
   touchButtons?: Iterable<TouchButton>;
   gamepad?: GamepadMap;
+  // Analog axes to record from the gamepad (frame axis i ← axes[i]); none by default.
+  axes?: GamepadAxisMap;
+  // Per-axis dead zone for `axes`, 0 to below 1 (default DEFAULT_DEAD_ZONE).
+  deadZone?: number;
   // Event source for keys and focus loss (default: globalThis, i.e. window).
   target?: Listenable;
   getGamepads?: () => readonly (GamepadLike | null)[];
@@ -105,6 +154,9 @@ function bindInput(mapper: InputMapper, o: DomInputOptions): DomInput {
   };
   const pads = o.getGamepads ?? (() => globalThis.navigator?.getGamepads?.() ?? []);
   const map = o.gamepad ?? {};
+  const axes = o.axes ?? [];
+  const deadZone = o.deadZone ?? DEFAULT_DEAD_ZONE;
+  quantizeAxis(0, deadZone); // refuse a bad dead zone now, not on the first poll
   return {
     // Reads the gamepad; call once per animation frame, before the game samples input.
     poll() {
@@ -114,6 +166,8 @@ function bindInput(mapper: InputMapper, o: DomInputOptions): DomInput {
         if (pad && pressed(pad)) mapper.press(id);
         else mapper.release(id);
       }
+      // Likewise, an unplugged pad centers its axes.
+      axes.forEach((read, i) => mapper.setAxis(i, pad ? quantizeAxis(read(pad), deadZone) : 0));
     },
     // Releases everything and drops pending changes (e.g. after a replay).
     flush() {
@@ -129,7 +183,12 @@ function bindInput(mapper: InputMapper, o: DomInputOptions): DomInput {
 export {
   GamepadLike,
   GamepadMap,
+  GamepadAxisMap,
   STANDARD_GAMEPAD,
+  STANDARD_AXIS,
+  STANDARD_AXES,
+  DEFAULT_DEAD_ZONE,
+  quantizeAxis,
   TouchButton,
   DomInputOptions,
   DomInput,

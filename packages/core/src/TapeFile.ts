@@ -8,6 +8,13 @@
 //   { h: held, e?: [button, down, ...], c?: [command, ...] }   one frame with changes
 // `down` is 1 or 0. A typical tape shrinks to a few percent of its JSON size.
 //
+// Version 4 is version 2 plus analog axes, written only when some frame has a non-zero axis
+// (so button-only tapes stay version 2 and older readers keep reading them):
+//   [count, held]                       `count` frames of { held } with every axis centered
+//   [count, held, [axis, ...]]          `count` frames of { held, axes }
+//   { h, e?, c?, a?: [axis, ...] }      one frame with changes
+// An empty `axes` array means the same as none and is not kept.
+//
 // Version 3 (written for any other tape: a game's own input type, or a start that is not a
 // number) holds any plain-data inputs and start, run-length encoded by equality:
 //   { format: 'retro-engine-tape', version: 3, seed: <plain data>, frames: [[count, input], ...] }
@@ -31,6 +38,7 @@ import { canonicalString } from './StateHash.js';
 const TAPE_FORMAT = 'retro-engine-tape';
 const TAPE_VERSION = 2;
 const GENERIC_TAPE_VERSION = 3;
+const AXIS_TAPE_VERSION = 4;
 const DEFAULT_MAX_TAPE_FRAMES = 10_000_000;
 type DecodeTapeOptions<Input = FrameInput, Start = number> = {
   maxFrames?: number;
@@ -40,8 +48,16 @@ type DecodeTapeOptions<Input = FrameInput, Start = number> = {
   start?: (value: unknown) => Start;
 };
 
-type EncodedFrame = [number, number] | { h: number; e?: number[]; c?: string[] };
-type TapeFileV2 = { format: typeof TAPE_FORMAT; version: 2; seed: number; frames: EncodedFrame[] };
+type EncodedFrame =
+  | [number, number]
+  | [number, number, number[]]
+  | { h: number; e?: number[]; c?: string[]; a?: number[] };
+type TapeFileV2 = {
+  format: typeof TAPE_FORMAT;
+  version: 2 | 4;
+  seed: number;
+  frames: EncodedFrame[];
+};
 type TapeFileV3<Input = unknown, Start = unknown> = {
   format: typeof TAPE_FORMAT;
   version: 3;
@@ -49,7 +65,7 @@ type TapeFileV3<Input = unknown, Start = unknown> = {
   frames: [number, Input][];
 };
 
-const isPlain = (f: FrameInput) => !f.edges?.length && !f.commands?.length;
+const isPlain = (f: FrameInput) => !f.edges?.length && !f.commands?.length; // axes may vary
 
 // Objects with `held` are FrameInput and are validated as such (as GameHarness does): a
 // malformed one is refused, not stored as a generic value.
@@ -59,21 +75,28 @@ const isFrameInput = (v: unknown): v is FrameInput => {
   return true;
 };
 
+const sameAxes = (a: readonly number[] | undefined, b: readonly number[] | undefined) =>
+  (a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((v, i) => v === b![i]);
+
 function encodeFrameTape(seed: number, inputs: readonly FrameInput[]): TapeFileV2 {
   const frames: EncodedFrame[] = [];
+  let analog = false;
   for (const f of inputs) {
     const last = frames[frames.length - 1];
+    const axes = f.axes?.length ? [...f.axes] : undefined;
+    if (axes) analog = true;
     if (isPlain(f)) {
-      if (Array.isArray(last) && last[1] === f.held) last[0]++;
-      else frames.push([1, f.held]);
+      if (Array.isArray(last) && last[1] === f.held && sameAxes(last[2], axes)) last[0]++;
+      else frames.push(axes ? [1, f.held, axes] : [1, f.held]);
       continue;
     }
     const entry: EncodedFrame = { h: f.held };
     if (f.edges?.length) entry.e = f.edges.flatMap((e) => [e.button, e.down ? 1 : 0]);
     if (f.commands?.length) entry.c = [...f.commands];
+    if (axes) entry.a = axes;
     frames.push(entry);
   }
-  return { format: TAPE_FORMAT, version: TAPE_VERSION, seed, frames };
+  return { format: TAPE_FORMAT, version: analog ? AXIS_TAPE_VERSION : TAPE_VERSION, seed, frames };
 }
 
 function encodeGenericTape<Input, Start>(
@@ -113,21 +136,29 @@ function encodeTape<Input, Start>(
   return encodeGenericTape(tape.seed, tape.inputs);
 }
 
-function decodeFrames(frames: unknown, maxFrames: number): FrameInput[] {
+// `analog`: a version-4 tape, whose frames may carry axes.
+function decodeFrames(frames: unknown, maxFrames: number, analog: boolean): FrameInput[] {
   if (!Array.isArray(frames)) throw new RangeError('tape frames');
   const out: FrameInput[] = [];
+  const axesOf = (a: unknown): number[] | undefined => {
+    if (a === undefined) return undefined;
+    if (!analog || !Array.isArray(a)) throw new RangeError('tape axes');
+    return a.length ? [...(a as number[])] : undefined;
+  };
   for (const entry of frames as unknown[]) {
     if (Array.isArray(entry)) {
       const [count, held] = entry as number[];
-      if (!Number.isInteger(count) || count! < 1 || entry.length !== 2)
+      if (!Number.isInteger(count) || count! < 1 || (entry.length !== 2 && entry.length !== 3))
         throw new RangeError('tape run');
+      const axes = axesOf(entry[2]);
       if (out.length + count! > maxFrames)
         throw new RangeError(`tape longer than ${maxFrames} frames`);
-      validateFrameInput({ held: held! });
-      for (let i = 0; i < count!; i++) out.push({ held: held! });
+      const frame = (): FrameInput => (axes ? { held: held!, axes: [...axes] } : { held: held! });
+      validateFrameInput(frame());
+      for (let i = 0; i < count!; i++) out.push(frame());
       continue;
     }
-    const { h, e, c } = (entry ?? {}) as { h: number; e?: number[]; c?: string[] };
+    const { h, e, c, a } = (entry ?? {}) as { h: number; e?: number[]; c?: string[]; a?: unknown };
     const f: FrameInput = { held: h };
     if (e !== undefined) {
       if (!Array.isArray(e) || e.length % 2) throw new RangeError('tape edges');
@@ -141,6 +172,8 @@ function decodeFrames(frames: unknown, maxFrames: number): FrameInput[] {
       if (!Array.isArray(c)) throw new RangeError('tape commands');
       f.commands = [...c];
     }
+    const axes = axesOf(a);
+    if (axes) f.axes = axes;
     if (out.length >= maxFrames) throw new RangeError(`tape longer than ${maxFrames} frames`);
     out.push(validateFrameInput(f));
   }
@@ -195,9 +228,10 @@ function decodeTape<Input, Start>(
   if (d.format === TAPE_FORMAT) {
     if (d.version === GENERIC_TAPE_VERSION)
       return { seed, inputs: decodeGenericFrames(d.frames, maxFrames, input) };
-    if (d.version !== TAPE_VERSION)
+    if (d.version !== TAPE_VERSION && d.version !== AXIS_TAPE_VERSION)
       throw new RangeError(`unsupported tape version ${String(d.version)}`);
-    return { seed, inputs: decodeFrames(d.frames, maxFrames).map((f) => input(f)) };
+    const analog = d.version === AXIS_TAPE_VERSION;
+    return { seed, inputs: decodeFrames(d.frames, maxFrames, analog).map((f) => input(f)) };
   }
   if (!Array.isArray(d.inputs)) throw new RangeError('tape inputs');
   if ((d.inputs as unknown[]).length > maxFrames)
@@ -215,6 +249,7 @@ export {
   TAPE_FORMAT,
   TAPE_VERSION,
   GENERIC_TAPE_VERSION,
+  AXIS_TAPE_VERSION,
   DEFAULT_MAX_TAPE_FRAMES,
   DecodeTapeOptions,
   EncodedFrame,
