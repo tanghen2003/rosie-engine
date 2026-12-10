@@ -7,6 +7,8 @@ import { SnesConsole } from '@rosie-engine/snes';
 import { SaltwindSaga, prepareConsole } from '../dist/index.js';
 import { MAPS, LEGEND } from '../dist/content/maps.js';
 import { METATILES } from '../dist/content/tiles.js';
+import { TEXT, ENEMIES, ITEMS, SKILLS, PARTY } from '../dist/content/data.js';
+import { layoutPages, DIALOG_WIDTH, DIALOG_LINES } from '../dist/sim/dialog.js';
 import { createBot } from './bot.mjs';
 
 let checks = 0;
@@ -31,6 +33,25 @@ for (const [id, m] of Object.entries(MAPS)) {
   for (const e of [...m.exits, ...m.npcs, ...m.chests])
     ok(e.y < m.rows.length && e.x < w, `${id}: inside`);
 }
+
+// Every message fits its window once wrapped, and wrapping keeps every word.
+for (const [id, pages] of Object.entries(TEXT)) {
+  const laid = layoutPages(pages);
+  for (const page of laid) {
+    const lines = page.split('\n');
+    ok(lines.length <= DIALOG_LINES && lines.every((l) => l.length <= DIALOG_WIDTH), `${id}: fits`);
+  }
+  eq(
+    laid.join(' ').split(/\s+/),
+    pages.join(' ').split(/\s+/).filter(Boolean),
+    `${id}: words kept`,
+  );
+}
+// Names shown in battle and menu windows fit their columns.
+for (const e of Object.values(ENEMIES)) ok(e.name.length <= 11, `${e.name} fits the enemy list`);
+for (const i of Object.values(ITEMS)) ok(i.name.length <= 10, `${i.name} fits the item menu`);
+for (const k of Object.values(SKILLS)) ok(k.name.length <= 9, `${k.name} fits the skill menu`);
+for (const m of Object.values(PARTY)) ok(m.name.length <= 4, `${m.name} fits the party window`);
 
 // 1. Play the whole game.
 const h = new GameHarness(SaltwindSaga, newConsole(), 0x5a17);

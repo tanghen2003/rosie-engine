@@ -68,7 +68,7 @@ function drawDialog(s: State, f: Frame) {
     f.window(23, 14, 8, d.choice.options.length + 2);
     d.choice.options.forEach((o, i) => f.print(25, 15 + i, o, i === d.choice!.cursor ? 2 : 0));
     f.print(24, 15 + d.choice.cursor, '>', 2);
-  } else if (done && (s.frame >> 4) & 1) f.print(28, 25, '>', 2);
+  } else if (done && (s.frame >> 4) & 1) f.print(29, 25, '>', 2);
 }
 
 function drawEnding(s: State, c: SnesConsole, f: Frame): HdmaWrite[] {

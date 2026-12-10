@@ -166,18 +166,18 @@ function drawBattle(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
   });
 
   // Windows: monsters on the left, party on the right; menus over the monster list.
-  f.window(0, 18, 11, 10);
+  f.window(0, 18, 13, 10);
   const names = new Map<string, number>();
   for (const e of b.enemies)
     if (e.hp > 0) names.set(ENEMIES[e.kind].name, (names.get(ENEMIES[e.kind].name) ?? 0) + 1);
   [...names].forEach(([name, n], row) =>
     f.print(1, 19 + row * 2, n > 1 ? `${name.split(' ')[1] ?? name} x${n}` : name, 0),
   );
-  f.window(11, 18, 21, 10);
+  f.window(13, 18, 19, 10);
   s.party.forEach((m, i) => {
     const y = 19 + i * 3;
     const lit = menu?.member === i;
-    f.print(12, y, PARTY[m.id].name, lit ? 2 : m.hp ? 0 : 1);
+    f.print(14, y, PARTY[m.id].name, lit ? 2 : m.hp ? 0 : 1);
     f.print(
       18,
       y,
@@ -196,7 +196,7 @@ function drawBattle(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
     const m = menu.member;
     if (menu.level === 'command' || menu.level === 'target') {
       const cmds = commandsOf(s, m);
-      f.window(0, 18, 11, 10);
+      f.window(0, 18, 13, 10);
       cmds.forEach((c, i) =>
         f.print(2, 19 + i, c, menu.level === 'command' || i === menu.command ? 0 : 1),
       );

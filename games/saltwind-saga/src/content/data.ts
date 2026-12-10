@@ -196,42 +196,40 @@ const START = {
   innCost: 10,
 };
 
-// Text. '\n' breaks a line; each array entry is one page of a message window (up to
-// four lines of 26 characters).
+// Text. Each array entry starts a new page of a message window; the sim word-wraps it
+// to the window (five lines of 26 characters), continuing on further pages if needed.
 const TEXT = {
   intro: [
-    'Brinehollow. For a hundred\nyears the tide bell rang\nhere every dusk, calling the\nfish home and the storms away.',
-    'Seven days ago, it fell\nsilent.',
+    'Brinehollow. For a hundred years the tide bell rang here every dusk, calling the fish home and the storms away.',
+    'Seven days ago, it fell silent.',
   ],
   elder: [
-    'ELDER OREN: Kael. The bell\nin the Sunken Belfry has\nstopped. Something coils\naround it, down in the dark.',
-    'Take Lyra and Bram. Follow\nthe coast road south, over\nthe river, to the sea cave\nin the eastern cliffs.',
-    "And Kael... rest at Tam's\nstall before you go. The\ncave does not forgive the\ntired.",
+    'ELDER OREN: Kael. The bell in the Sunken Belfry has stopped. Something coils around it, down in the dark.',
+    'Take Lyra and Bram. Follow the coast road south, over the river, to the sea cave in the eastern cliffs.',
+    "And Kael... rest at Tam's stall before you go. The cave does not forgive the tired.",
   ],
-  elderAfter: ['ELDER OREN: Listen... the\nbell sings again. The sea\nwill remember us now.'],
+  elderAfter: ['ELDER OREN: Listen... the bell sings again. The sea will remember us now.'],
   fisher: [
-    'MIRA: The nets come up\nempty every morning. Even\nthe gulls have turned\nstrange and pale.',
+    'MIRA: The nets come up empty every morning. Even the gulls have turned strange and pale.',
   ],
-  child: [
-    'PIP: I saw a jelly as big\nas a rowboat in the tall\ngrass! Grown-ups never\nbelieve me.',
-  ],
-  innAsk: ["TAM: Rest at the Driftwood\nInn? It's 10 gold a night."],
-  innYes: ['TAM: Sleep well. The tide\nwill wait for you.'],
-  innPoor: ["TAM: Ten gold, friend. The\nsea is generous; I can't\nafford to be."],
+  child: ['PIP: I saw a jelly as big as a rowboat in the tall grass! Grown-ups never believe me.'],
+  innAsk: ["TAM: Rest at the Driftwood Inn? It's 10 gold a night."],
+  innYes: ['TAM: Sleep well. The tide will wait for you.'],
+  innPoor: ["TAM: Ten gold, friend. The sea is generous; I can't afford to be."],
   innNo: ['TAM: Suit yourself.'],
-  signVillage: ['South: Saltwind Coast.\nMind the tall grass.'],
-  signCave: ['SUNKEN BELFRY\nThe tide keeps what it\ntakes. Turn back.'],
+  signVillage: ['South: Saltwind Coast. Mind the tall grass.'],
+  signCave: ['SUNKEN BELFRY The tide keeps what it takes. Turn back.'],
   door: ['The door is latched.'],
   locked: ['Nobody answers.'],
   chestEmpty: ['The chest is empty.'],
   bossIntro: [
-    'Something stirs around the\ncracked bronze bell...',
-    'BELLWYRM: Hsss... the bell\nis mine. Its song is mine.\nThe sea forgets you all.',
+    'Something stirs around the cracked bronze bell...',
+    'BELLWYRM: Hsss... the bell is mine. Its song is mine. The sea forgets you all.',
   ],
   ending: [
-    'The Bellwyrm sinks into the\nblack water. Lyra lays a\nhand on the cracked bronze.',
-    'Bram heaves the clapper.\nOne deep note rolls out\nacross the bay...',
-    'and far away, in\nBrinehollow, the nets begin\nto fill.',
+    'The Bellwyrm sinks into the black water. Lyra lays a hand on the cracked bronze.',
+    'Bram heaves the clapper. One deep note rolls out across the bay...',
+    'and far away, in Brinehollow, the nets begin to fill.',
   ],
   gameOver: ['The tide takes you...'],
 } as const;
