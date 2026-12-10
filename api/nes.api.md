@@ -750,6 +750,10 @@ declare function spritesPerLine(ppu: VirtualPpu): Uint8Array;
 ```ts
 declare class PpuRenderer {
     droppedSprites: number;
+    sprite0Hit: {
+        x: number;
+        y: number;
+    } | null;
     render(ppu: VirtualPpu, system: readonly Rgb[], out: Uint8ClampedArray, options?: PpuRenderOptions): void;
 }
 ```

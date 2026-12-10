@@ -3,7 +3,7 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
-## Unreleased (0.14.0)
+## 0.14.0
 
 **Added**
 
@@ -29,9 +29,50 @@ breaking changes are listed under **Breaking**.
   of dropping the axes. `EncodedFrame` and `TapeFileV2['version']` widen to match.
 - `games/saltwind-saga`: an original SNES-style JRPG demo (village, field, shrine, speed
   gauge battles, a boss and an ending), with a bot that plays it to the end in its tests.
+- Rewind and saved states. `GameHarness.rewindTo(snapshot)` goes back to an earlier frame
+  of the run in place and drops the later tape, so play continues on a new branch.
+  `ReplaySession` takes `rewind: { every, keep }` (a snapshot without tape every `every`
+  frames, at most `keep`), and has `rewind(frames)`, `rewindable`, `saveState()` and
+  `loadState(save)`. A load re-simulates the save's tape and refuses one that does not reach
+  its state. `InputLog.truncate` and `HashLog.truncate`. Tests:
+  `tests/synthetic/rewind.test.mjs`.
+- `RollbackSession` (core, experimental): rollback netplay for 2 to 8 players over any
+  transport. Input delay, prediction by repeating the last known input, rollback through
+  `rewindTo`, a wait when a peer is more than `maxRollback` frames behind, resending until
+  acknowledged (so lost, duplicated and reordered messages are fine), and state hash checks
+  with `onDesync`. Once all inputs are known, every peer's tape holds the real inputs.
+  Tests: `tests/synthetic/rollback.test.mjs` (simulated latency, jitter, loss).
+- web: `broadcastLink` (a BroadcastChannel link: two tabs can play a `RollbackSession`),
+  `SaveSlots` (named saves in localStorage that fail softly when storage is off or full),
+  and `DebugOverlay` (frame, hash, fps, work time, record size, rewind range and replay
+  progress over any game; a key toggles it; a dropped tape file goes to the host).
+  Tests: `tests/synthetic/web-host.test.mjs`.
+- `ChipAudioSink`: sampled instruments (`samples`: PCM with a loop and a root pitch, played
+  at any pitch with `ChipNote.sample`), `echo` (feedback delay with a low-pass on the whole
+  mix) and channel muting (`ChipNote.channel`; `setMutedChannels` now mutes those music
+  notes instead of doing nothing).
+- snes: windows. `ppu.window` holds two spans, per-layer window settings (enable, invert,
+  or/and/xor/xnor), main and sub screen masks and the color window (`clip` to black,
+  `prevent` math). HDMA `target: 'window'` moves a span per line. Snapshots include
+  windows only when set, so existing snapshots and hashes are unchanged.
+- snes: debug views (`drawSnesCgram`, `drawSnesTiles`, `drawSnesBgMap` (Mode 7 plane
+  included), `snesPaletteColors`, `snesSpriteBoxes`, `snesSpritesPerLine`) and
+  `observeSnesConsole` for golden tests. Tests: `tests/synthetic/snes-debug.test.mjs`.
+- nes: sprite-0 hit. `PpuRenderer.sprite0Hit` (also `console.renderer.sprite0Hit`) is
+  where sprite 0 first met the background in the last rendered frame. Tests:
+  `tests/synthetic/hardware-features.test.mjs` (with the SNES windows).
+- Saltwind Saga: golden behaviour (two bot tapes, 6,000 frames of pixels, events and
+  sound; `npm run golden:saltwind`) and an echo on its sound; its page has the debug
+  overlay (`` ` ``). Lumen Spire: R rewinds two seconds, F5 / F9 quick save and continue.
+- `spikes/poly-phase0`: the 3D plan's Phase 0 spike (software raster, not a package), with
+  its results in `spikes/poly-phase0/RESULTS.md`.
 
 **Changed**
 
+- `ReplaySession.harness` is a getter (it was a readonly field): `loadState` replaces the
+  live harness, so read it again after a load.
+- `ChipNote.wave` is optional (default `square`).
+- `package-lock.json` lists the snes package and Saltwind Saga, which it had missed.
 - `@rosie-engine/nes` re-exports `AudioSync` from core instead of defining it. Its
   behaviour is the same; `apply` now takes any `AudioCommandState` (a `VirtualApu` is one).
   Lumen Spire's golden output is unchanged.

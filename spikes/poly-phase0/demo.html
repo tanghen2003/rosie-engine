@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ROSIE poly · Phase 0 spike</title>
+<style>
+body{margin:0;background:#0b0f24;color:#dfe6ff;font:14px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}
+main{max-width:980px;padding:24px}
+canvas{width:min(960px,100%);aspect-ratio:4/3;height:auto;image-rendering:pixelated;display:block;background:#000}
+.row{display:flex;gap:12px;align-items:center;margin:12px 0}
+code{font:13px ui-monospace,monospace}
+</style>
+</head>
+<body>
+<main>
+<h1>Phase 0 spike: 32-bit era software raster</h1>
+<p>Integer vertices, affine textures, ordering table (no Z-buffer), 4×4 dithering to 15-bit color. 320×240 shown at 3×.</p>
+<canvas id="screen" width="320" height="240"></canvas>
+<div class="row">
+<label>Cubes <input id="cubes" type="range" min="3" max="300" value="3" oninput="this.nextElementSibling.textContent=this.value"><span>3</span></label>
+<button id="check">Check determinism</button>
+</div>
+<p id="info"><code>…</code></p>
+<p id="chain"></p>
+</main>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

@@ -21,6 +21,7 @@ export * from './MusicLoop.js';
 export * from './ObjectTable.js';
 export * from './Output.js';
 export * from './ReplaySession.js';
+export * from './RollbackSession.js';
 export * from './ScrollCamera.js';
 export * from './SlotPool.js';
 export * from './SnapshotVersion.js';

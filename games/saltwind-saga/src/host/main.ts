@@ -1,10 +1,18 @@
 // Browser entry: wires Saltwind Saga's controls, music and page to @rosie-engine/web and
 // core's ReplaySession. Everything generic comes from the engine.
-import { AudioSync, FrameInput, InputMapper, ReplaySession, VerifyJob } from '@rosie-engine/core';
+import {
+  AudioSync,
+  FrameInput,
+  InputMapper,
+  ReplaySession,
+  VerifyJob,
+  decodeTape,
+} from '@rosie-engine/core';
 import { LAYER, SNES_GAMEPAD, SNES_PAD, SnesConsole } from '@rosie-engine/snes';
 import {
   ChipAudioSink,
   ConsoleCanvas,
+  DebugOverlay,
   STANDARD_GAMEPAD,
   bindInput,
   pictureWidthFor,
@@ -50,7 +58,13 @@ const verifyBtn = $<HTMLButtonElement>('verify'),
   watchBtn = $<HTMLButtonElement>('watch'),
   muteBtn = $<HTMLButtonElement>('mute');
 
-const sink = new ChipAudioSink({ songs: SONGS, sfx: SFX, volume: 0.45 });
+// A short low-passed echo, as SNES games often had on their music.
+const sink = new ChipAudioSink({
+  songs: SONGS,
+  sfx: SFX,
+  volume: 0.45,
+  echo: { delay: 0.18, feedback: 0.3, mix: 0.22, lowpass: 2800 },
+});
 const toggleMute = () => {
   sink.setMuted(!sink.muted);
   muteBtn.textContent = sink.muted ? 'Sound off' : 'Sound on';
@@ -180,9 +194,31 @@ for (const [id, bit] of LAYER_IDS)
     hidden = (e.target as HTMLInputElement).checked ? hidden & ~bit : hidden | bit;
   });
 
+// ` shows the engine's debug panel; a tape file dropped on the page plays (its start
+// must use this picture width's session: tapes keep only input).
+const overlay = new DebugOverlay({
+  session: () => session,
+  extra: () => [`scene ${session.activeHarness.state.scene}`],
+  onTapeDrop: (text, name) => {
+    try {
+      const tape = decodeTape(JSON.parse(text));
+      if (session.replaying) session.stopReplay();
+      if (session.playTape(tape)) {
+        resetAudio();
+        canvas.classList.add('replaying');
+        watchBtn.textContent = 'Stop replay';
+        result.textContent = `Playing ${name}: ${tape.inputs.length.toLocaleString()} frames.`;
+      }
+    } catch (e) {
+      result.textContent = `${name} is not a tape (${e instanceof Error ? e.message : String(e)}).`;
+    }
+  },
+});
+
 let lastStatus = 0;
 screen.draw(session.output);
 runFrameLoop((now) => {
+  const t0 = performance.now();
   input.poll();
   continueVerify();
   if (!session.pump(now)) return;
@@ -203,4 +239,5 @@ runFrameLoop((now) => {
       ? `Replay · frame ${r.frame.toLocaleString()} · hash ${r.hash}`
       : `Frame ${session.harness.frame.toLocaleString()} · mode ${p.mode} · ${p.hdma.length} HDMA writes · state hash ${session.lastHash ?? '—'}`;
   }
+  overlay.frame(now, performance.now() - t0);
 });

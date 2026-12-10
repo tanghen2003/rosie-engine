@@ -34,6 +34,7 @@ const EXPERIMENTAL = new Set([
   'MusicLoop',
   'SoundArbiter',
   'MaskedTileLookup',
+  'RollbackSession', // 0.14.0
   // nes
   'PpuDebugViews',
   'NesObservation',
@@ -45,11 +46,17 @@ const EXPERIMENTAL = new Set([
   'SnesColor',
   'SnesConsole',
   'SnesController',
+  'SnesDebugViews',
+  'SnesObservation',
   'SnesMode7',
   'SnesRenderer',
   'SnesTiles',
   'VirtualSnesAudio',
   'VirtualSnesPpu',
+  // web (new in 0.14.0)
+  'BroadcastLink',
+  'DebugOverlay',
+  'SaveSlots',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';

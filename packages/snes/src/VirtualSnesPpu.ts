@@ -19,7 +19,11 @@
 // the end of the frame, on top of the register values above, and persist across frames
 // until replaced, like the NES scroll splits. This is how SNES games did gradients,
 // parallax bands, wavy water and Mode 7 perspective.
-// Not modelled: windows, hi-res modes 5/6, offset-per-tile mode 2/4/6, interlace,
+// Windows: two horizontal spans (`windows`, per line through HDMA) that hide layers on
+// the main or sub screen (`window.main` / `window.sub`) and limit color math
+// (`window.color`): see WindowRegs. This is how SNES games did spotlights, iris wipes and
+// split-screen masks.
+// Not modelled: hi-res modes 5/6, offset-per-tile mode 2/4/6, interlace,
 // direct color, EXTBG, sprite range/time-over flags beyond counting.
 //
 // Bigger picture (a ROSIE extension, not SNES hardware): `width` may be any integer from
@@ -129,7 +133,60 @@ type SnesSprite = {
   large?: boolean;
 };
 
+// One window: pixels left..right (inclusive) are inside; left > right is an empty window.
+type WindowSpan = { left: number; right: number };
+// How a layer uses the windows: which ones apply (each optionally inverted) and how two
+// combine. A layer with neither window enabled is never masked.
+type WindowLogic = 'or' | 'and' | 'xor' | 'xnor';
+type LayerWindow = {
+  w1: boolean;
+  w1Invert: boolean;
+  w2: boolean;
+  w2Invert: boolean;
+  logic: WindowLogic;
+};
+// Where the color window forces black before math (`clip`) or turns math off (`prevent`).
+type ColorWindowMode = 'never' | 'outside' | 'inside' | 'always';
+type WindowRegs = {
+  // Window 1 and window 2.
+  spans: [WindowSpan, WindowSpan];
+  // BG1..BG4, OBJ, and the color window (index 5), in LAYER bit order.
+  layers: [LayerWindow, LayerWindow, LayerWindow, LayerWindow, LayerWindow, LayerWindow];
+  // LAYER bits (BG1..OBJ) hidden inside their window on the main / sub screen.
+  main: number;
+  sub: number;
+  clip: ColorWindowMode;
+  prevent: ColorWindowMode;
+};
+const newLayerWindow = (): LayerWindow => ({
+  w1: false,
+  w1Invert: false,
+  w2: false,
+  w2Invert: false,
+  logic: 'or',
+});
+const newWindowRegs = (): WindowRegs => ({
+  spans: [
+    { left: 1, right: 0 },
+    { left: 1, right: 0 },
+  ],
+  layers: [
+    newLayerWindow(),
+    newLayerWindow(),
+    newLayerWindow(),
+    newLayerWindow(),
+    newLayerWindow(),
+    newLayerWindow(),
+  ],
+  main: 0,
+  sub: 0,
+  clip: 'never',
+  prevent: 'never',
+});
+const DEFAULT_WINDOW = JSON.stringify(newWindowRegs());
+
 type HdmaWrite =
+  | { line: number; target: 'window'; window: 0 | 1; left: number; right: number }
   | { line: number; target: 'scroll'; bg: 0 | 1 | 2 | 3; x: number; y: number }
   | { line: number; target: 'fixedColor'; color: number }
   | { line: number; target: 'brightness'; value: number }
@@ -155,6 +212,8 @@ type SnesPpuSnapshot = {
   mosaicSize: number;
   mode7: Mode7Regs;
   hdma: HdmaWrite[];
+  // Only present when windows are set up (missing means all off).
+  window?: WindowRegs;
   // Only present for a bigger picture; missing means 256x224 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
@@ -235,6 +294,8 @@ class VirtualSnesPpu {
     flipX: false,
     flipY: false,
   };
+  // Windows (see WindowRegs); all off by default.
+  readonly window: WindowRegs = newWindowRegs();
   private hdmaWrites: HdmaWrite[] = [];
   // Bumped on every change to that memory; renderers and debug views may skip work.
   readonly revisions = { vram: 0, cgram: 0, oam: 0 };
@@ -395,6 +456,8 @@ class VirtualSnesPpu {
       last = w.line;
       if (w.target === 'cgram') checkInt(w.index, 0, 255, 'CGRAM index');
       if (w.target === 'brightness') checkInt(w.value, 0, 15, 'brightness');
+      if (w.target === 'window' && w.window !== 0 && w.window !== 1)
+        throw new RangeError(`window ${String(w.window)}`);
       return { ...w };
     });
     this.hdmaWrites = next;
@@ -419,7 +482,9 @@ class VirtualSnesPpu {
       mode7: { ...this.mode7 },
       hdma: this.hdmaWrites.map((w) => ({ ...w })),
     };
-    // Left out at 256x224 so default snapshots (and their hashes) stay as they were.
+    // Left out when unused so default snapshots (and their hashes) stay as they were.
+    if (JSON.stringify(this.window) !== DEFAULT_WINDOW) s.window = structuredClone(this.window);
+    // Left out at 256x224 for the same reason.
     if (this.wide) {
       s.width = this.width;
       s.oamXHigh = Array.from(this.oamXHigh);
@@ -461,6 +526,15 @@ class VirtualSnesPpu {
     this.forceBlank = s.forceBlank;
     this.mosaicSize = s.mosaicSize;
     Object.assign(this.mode7, s.mode7);
+    const win = structuredClone(s.window ?? newWindowRegs());
+    this.window.spans = win.spans;
+    this.window.layers = win.layers;
+    Object.assign(this.window, {
+      main: win.main,
+      sub: win.sub,
+      clip: win.clip,
+      prevent: win.prevent,
+    });
     this.setHdma(s.hdma);
     this.revisions.vram++;
     this.revisions.cgram++;
@@ -491,6 +565,11 @@ export {
   Mode7Regs,
   SnesSprite,
   HdmaWrite,
+  WindowSpan,
+  WindowLogic,
+  LayerWindow,
+  ColorWindowMode,
+  WindowRegs,
   SnesPpuSnapshot,
   VirtualSnesPpuOptions,
   VirtualSnesPpu,

@@ -8,7 +8,7 @@ plus a presenter that writes to a virtual console. The engine runs it in real ti
 every frame's input, and can prove a session replays identically. Nothing here contains game
 code or game data. The engine tests use synthetic data only.
 
-Current version: **0.13.0**
+Current version: **0.14.0**
 
 License: the engine packages (`packages/core`, `packages/nes`, `packages/snes`, `packages/web`) are MIT; see
 the `LICENSE` file in each. The example games in `games/lumen-spire` and `games/saltwind-saga` are not covered by it. `CHANGELOG.md` lists every change and migration note.
@@ -21,6 +21,9 @@ npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run build:game # example game → games/lumen-spire/dist-web/index.html
 npm run build:saltwind # SNES example → games/saltwind-saga/dist-web/index.html
+npm run build:wide-demo # wide picture demo → demos/wide-picture/dist-web/index.html
+npm run golden:game    # re-record Lumen Spire's golden behaviour (after a deliberate change)
+npm run golden:saltwind # the same for Saltwind Saga
 ```
 
 ## Layout
@@ -36,13 +39,15 @@ packages/
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
+demos/wide-picture/     wide and tall pictures on NES and SNES
+spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
 tests/                  engine suites; import only by package name
 bench/                  benchmark; imports only by package name
 ```
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
-line like the source. Published sizes: core 22 kB, nes 25 kB, web 6 kB (packed).
+line like the source. Published sizes (packed, 0.14.0): core 39 kB, nes 33 kB, snes 24 kB, web 12 kB.
 
 Rules, each enforced by a check:
 
@@ -106,8 +111,9 @@ Verify still catches what lint cannot (for example a bug that reads uninitialise
 
 | Area             | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Running a game   | `GameHarness` (the `GameModule` interface: optional async `prepare`, `init` from a start that is any plain data, optional `restore` (without it, restoring re-simulates the tape); a harness that steps, presents, records the tape and snapshots; `GameHarness.create`, `prepareGame`; `RealtimeDriver` for wall-clock frames, with `onFrame` and `attach`; `replayHashes`, `firstDivergence`), `FixedFrameClock`, `FrameScheduler`, `CycleBudget`                                                                                                                                                                               |
-| Replay & testing | `ReplaySession` (live session with per-frame hashes (`hashAt`), run snapshots, `verify()` and incremental `startVerify()`, watching the last run at 1-8x, `playTape()` for loaded tapes), `TapeFile` (`encodeTape` / `decodeTape`: versioned, run-length encoded tapes for `FrameInput` (v2) or any plain-data input and start (v3, with validators); old formats still read), `BehaviorRecorder` (`recordBehavior`, `firstBehaviorDifference`, `fnv32`), `StateHash` (canonical hash of plain data; rejects anything that would not survive a snapshot), `CompactLog` (`InputLog`, `HashLog`: per-frame records in typed arrays) |
+| Running a game   | `GameHarness` (the `GameModule` interface: optional async `prepare`, `init` from a start that is any plain data, optional `restore` (without it, restoring re-simulates the tape); a harness that steps, presents, records the tape and snapshots; `GameHarness.create`, `prepareGame`; `RealtimeDriver` for wall-clock frames, with `onFrame` and `attach`; `rewindTo` an earlier frame; `replayHashes`, `firstDivergence`), `FixedFrameClock`, `FrameScheduler`, `CycleBudget`                                                                                                                                                                               |
+| Replay & testing | `ReplaySession` (live session with per-frame hashes (`hashAt`), run snapshots, `verify()` and incremental `startVerify()`, watching the last run at 1-8x, `playTape()` for loaded tapes, `rewind(frames)`, `saveState()` / `loadState()`), `TapeFile` (`encodeTape` / `decodeTape`: versioned, run-length encoded tapes for `FrameInput` (v2) or any plain-data input and start (v3, with validators); old formats still read), `BehaviorRecorder` (`recordBehavior`, `firstBehaviorDifference`, `fnv32`), `StateHash` (canonical hash of plain data; rejects anything that would not survive a snapshot), `CompactLog` (`InputLog`, `HashLog`: per-frame records in typed arrays) |
+| Netplay          | `RollbackSession` (experimental): rollback netplay for 2-8 players over any transport: input delay, prediction, rollback, waiting for slow peers, resending until acknowledged, state hash checks (`onDesync`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Input            | `FrameInput` (held buttons, in-frame edges and host commands: lossless, so a press-and-release within one frame survives), `InputMapper` (physical ids → buttons, `sampleFrame()`), `buttonSet` (read input by name: `held`, `pressed`, `released`, `axis`; `NES_PAD` in nes), `HeldInput`                                                                                                                                                                                                                                                                                                                                        |
 | Objects & state  | `ObjectTable` (typed-array table, one array per field), `SlotPool`, `BoundedEventQueue`, `LruCache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Motion & display | `Animation`; retro: `ScrollCamera`, `MaskedTileLookup`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -131,7 +137,10 @@ planned to drop them in 2.0.
 | Debug views     | `PpuDebugViews`: nametable plane, pattern tables, palette RAM, scroll segments, sprite boxes and sprites per line, as RGBA buffers and plain data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Testing         | `observeNesConsole`: one golden observation per frame (pixel hash, events, music, effect)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
-Not modelled: sprite-0 hit, the sprite overflow flag, colour emphasis and greyscale,
+Sprite-0 hit is reported after each render (`renderer.sprite0Hit`: where sprite 0 first met the
+background), for ports that place a split there.
+
+Not modelled: the sprite overflow flag, colour emphasis and greyscale,
 mid-scanline register changes, and mapper features (bank switching, IRQ). Splits are per
 scanline. The APU model holds commands, not waveforms.
 
@@ -144,7 +153,13 @@ scanline. The APU model holds commands, not waveforms.
 | Mode 7          | `mode7Words` (pack the 128x128 plane), `mode7Matrix` (rotate and zoom), `mode7Perspective` (a perspective floor as one matrix per line through HDMA)                                                                                                                                                                                                 |
 | Sound & input   | `VirtualSnesAudio` (eight-voice command model; `AudioSync` from core plays it), `SNES_PAD`/`SNES_BUTTON` (12 buttons), `SNES_KEYBOARD`, `SNES_GAMEPAD`                                                                                                                                                                                               |
 
-Not modelled: windows, hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace,
+Windows: `ppu.window` holds two spans (moved per line through HDMA `target: 'window'`),
+per-layer settings (enable, invert, or/and/xor/xnor), main and sub screen masks, and the
+color window (`clip` to black, `prevent` math). Debug views: `drawSnesCgram`,
+`drawSnesTiles`, `drawSnesBgMap` (the Mode 7 plane too), `snesSpriteBoxes`,
+`snesSpritesPerLine`; `observeSnesConsole` makes golden observations like the NES one.
+
+Not modelled: hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace,
 direct color, EXTBG. HDMA writes are plain data that apply from their line onward. Like
 the NES APU, the sound unit holds commands, not waveforms.
 
@@ -152,10 +167,13 @@ the NES APU, the sound unit holds commands, not waveforms.
 
 | Module          | Purpose                                                                                                                                                                                                                                 |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ChipAudioSink` | An `AudioSink` on Web Audio: square, triangle, sawtooth, sine and noise voices; songs and effects are data from the game. It approximates NES sound but does not emulate the APU. Silent until `unlock()` is called from a user gesture |
+| `ChipAudioSink` | An `AudioSink` on Web Audio: square, triangle, sawtooth, sine and noise voices, sampled instruments (loop, any pitch), an optional echo, and music channels muted by the sound unit; songs and effects are data from the game. It approximates NES and SNES sound but emulates neither. Silent until `unlock()` is called from a user gesture |
 | `bindInput`     | Keyboard, on-screen touch buttons and the first gamepad → an `InputMapper`. It releases everything on focus loss or when a gamepad is unplugged. `STANDARD_GAMEPAD` maps the W3C standard layout                                        |
 | `ConsoleCanvas` | Draws any `RasterOutput` (`NesConsole`, or another console of any size) on a 2D canvas with one reused `ImageData`; `fitCanvas` sizes the canvas. `NesCanvas` is the deprecated old name                                                |
 | `runFrameLoop`  | `requestAnimationFrame` loop; one throwing frame is reported and the loop continues                                                                                                                                                     |
+| `SaveSlots`      | Named saves (e.g. `ReplaySession.saveState()`) in localStorage with their time; `save` returns false instead of throwing when storage is off or full                                                                                   |
+| `DebugOverlay`   | A panel over any game run by a `ReplaySession`: frame, hash, fps, work time, record size, rewind range, replay progress; a key toggles it and a dropped tape file goes to the host                                                     |
+| `broadcastLink`  | A BroadcastChannel link between tabs of one browser, enough to play a `RollbackSession` between two tabs                                                                                                                               |
 
 ## Where the line is
 
@@ -176,10 +194,14 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 | `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                              |
 | `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                            |
 | `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                |
+| `snes-video`, `snes-wide`, `snes-debug`, `hardware-features`                                                                                                                               | SNES video, wide pictures, debug views, windows; NES sprite-0 hit                              |
+| `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                     |
+| `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                             |
 | `clean-source`                                                                                                                                                                             | the layout rules above                                                                         |
 
-The example game adds sim, present, layer, golden-behaviour (16,000 frames) and
-snapshot-compatibility (a saved 0.9.1 snapshot) suites.
+The NES example game adds sim, present, layer, golden-behaviour (16,000 frames) and
+snapshot-compatibility (a saved 0.9.1 snapshot) suites. The SNES example adds a bot that
+plays to the ending and golden behaviour (6,000 frames).
 
 `npm test` also compares the built API with `api/*.api.md` (see Stability).
 

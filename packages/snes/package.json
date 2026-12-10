@@ -1,7 +1,7 @@
 {
   "name": "@rosie-engine/snes",
-  "version": "0.13.0",
-  "description": "Virtual SNES video/audio state, renderer (modes 0, 1, 3 and 7, color math, HDMA, mosaic) and SNES-specific helpers built on @rosie-engine/core.",
+  "version": "0.14.0",
+  "description": "Virtual SNES video/audio state, renderer (modes 0, 1, 3 and 7, color math, windows, HDMA, mosaic) and SNES-specific helpers built on @rosie-engine/core.",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -18,7 +18,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.13.0"
+    "@rosie-engine/core": "0.14.0"
   },
   "engines": {
     "node": ">=20"

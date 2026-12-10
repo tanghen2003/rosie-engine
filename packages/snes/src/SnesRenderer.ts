@@ -20,10 +20,17 @@
 // `spriteLimit` is true (the rest are counted in droppedSprites); false lifts the limits; a
 // number n allows n sprites and ceil(n * 34 / 32) slivers per line, e.g. more for a wide
 // picture.
+// Windows: per line, each pixel gets a bit per layer (BG1..BG4, OBJ, color window) that
+// says whether the layer's window combination covers it. Layers in window.main / sub are
+// not drawn there on that screen; the color window clips the main color to black and/or
+// turns math off as window.clip / prevent say.
 // Mode 7's flipX and flipY mirror the whole picture (255 - x / 255 - y at 256x224 is the
 // hardware's; on a taller picture flipY uses height - 1 - y).
 import {
   VirtualSnesPpu,
+  WindowRegs,
+  WindowSpan,
+  ColorWindowMode,
   SNES_WIDTH,
   SNES_MAX_WIDTH,
   mapEntries,
@@ -83,6 +90,10 @@ const LAYER_BPP: Record<BgMode, readonly number[]> = {
   7: [8, 0, 0, 0],
 };
 
+// Whether `mode` applies to a pixel inside (or outside) the color window.
+const inColorMode = (mode: ColorWindowMode, inside: boolean) =>
+  mode === 'always' || (mode === 'inside' ? inside : mode === 'outside' ? !inside : false);
+
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
 const OBJ = 4,
   BACK = 5;
@@ -106,6 +117,8 @@ class SnesRenderer {
   private readonly subDepth = new Int8Array(SNES_MAX_WIDTH);
   private readonly cgram = new Uint16Array(256);
   private readonly lineSprites = new Int16Array(128);
+  // Per pixel of the line: bit n = layer n (BG1..BG4, OBJ, color) is inside its window.
+  private readonly win = new Uint8Array(SNES_MAX_WIDTH);
   // Width of the frame being rendered.
   private w = SNES_WIDTH;
   // Sprites (or slivers) dropped by the per-line limits in the last frame.
@@ -138,6 +151,9 @@ class SnesRenderer {
         : undefined;
     const math = ppu.colorMath;
     const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
+    const winRegs = ppu.window;
+    const spans: [WindowSpan, WindowSpan] = [{ ...winRegs.spans[0] }, { ...winRegs.spans[1] }];
+    const windowsUsed = winRegs.layers.some((l) => l.w1 || l.w2);
 
     for (let y = 0; y < height; y++) {
       for (; h < hdma.length && hdma[h]!.line <= y; h++) {
@@ -152,7 +168,8 @@ class SnesRenderer {
           m7.d = w.d;
         } else if (w.target === 'cgram') cgram[w.index] = w.color & 0x7fff;
         else if (w.target === 'mainScreen') main = w.mask;
-        else sub = w.mask;
+        else if (w.target === 'subScreen') sub = w.mask;
+        else spans[w.window] = { left: w.left, right: w.right };
       }
       const row = y * width;
       if (ppu.forceBlank || bright === 0) {
@@ -180,6 +197,8 @@ class SnesRenderer {
       }
       const objShown = (shown & 16) !== 0;
       if (objShown) this.drawSprites(ppu, y, limits);
+      if (windowsUsed) this.windowLine(winRegs, spans);
+      else this.win.fill(0);
 
       this.compose(
         this.mainColor,
@@ -189,16 +208,70 @@ class SnesRenderer {
         depth,
         bpp,
         objShown,
+        winRegs.main,
       );
       if (useSub)
-        this.compose(this.subColor, this.subDepth, null, sub & ~hide, depth, bpp, objShown);
+        this.compose(
+          this.subColor,
+          this.subDepth,
+          null,
+          sub & ~hide,
+          depth,
+          bpp,
+          objShown,
+          winRegs.sub,
+        );
 
       // Color math and output.
-      this.emitMath(out, words, row, cgram, fixed, bright, useSub, math, options.colors);
+      this.emitMath(
+        out,
+        words,
+        row,
+        cgram,
+        fixed,
+        bright,
+        useSub,
+        math,
+        options.colors,
+        winRegs.clip,
+        winRegs.prevent,
+      );
     }
   }
 
-  // Keeps the front-most pixel of the layers in `mask` (color 0 = backdrop).
+  // Fills `win` for this line from the window spans and each layer's settings.
+  private windowLine(regs: WindowRegs, spans: [WindowSpan, WindowSpan]) {
+    const win = this.win;
+    const [a, b] = spans;
+    for (let x = 0; x < this.w; x++) {
+      const in1 = x >= a.left && x <= a.right,
+        in2 = x >= b.left && x <= b.right;
+      let bits = 0;
+      for (let l = 0; l < 6; l++) {
+        const lw = regs.layers[l]!;
+        if (!lw.w1 && !lw.w2) continue;
+        const v1 = in1 !== lw.w1Invert,
+          v2 = in2 !== lw.w2Invert;
+        let inside: boolean;
+        if (!lw.w2) inside = v1;
+        else if (!lw.w1) inside = v2;
+        else
+          inside =
+            lw.logic === 'or'
+              ? v1 || v2
+              : lw.logic === 'and'
+                ? v1 && v2
+                : lw.logic === 'xor'
+                  ? v1 !== v2
+                  : v1 === v2;
+        if (inside) bits |= 1 << l;
+      }
+      win[x] = bits;
+    }
+  }
+
+  // Keeps the front-most pixel of the layers in `mask` (color 0 = backdrop). Layers in
+  // `windowed` are left out where their window covers the pixel.
   private compose(
     color: Uint8Array,
     dep: Int8Array,
@@ -207,7 +280,9 @@ class SnesRenderer {
     depth: Int8Array,
     bpp: readonly number[],
     objShown: boolean,
+    windowed: number,
   ) {
+    const win = this.win;
     color.fill(0);
     dep.fill(0);
     if (source) source.fill(BACK);
@@ -217,9 +292,10 @@ class SnesRenderer {
         pr = this.bgPrio[l]!;
       const d0 = depth[l * 2]!,
         d1 = depth[l * 2 + 1]!;
+      const cut = windowed & (1 << l);
       for (let x = 0; x < this.w; x++) {
         const c = ix[x]!;
-        if (!c) continue;
+        if (!c || win[x]! & cut) continue;
         const d = pr[x] ? d1 : d0;
         if (d > dep[x]!) {
           dep[x] = d;
@@ -231,9 +307,10 @@ class SnesRenderer {
     if (objShown && mask & 16) {
       const ix = this.objIndex,
         pr = this.objPrio;
+      const cut = windowed & 16;
       for (let x = 0; x < this.w; x++) {
         const c = ix[x]!;
-        if (!c) continue;
+        if (!c || win[x]! & cut) continue;
         const d = depth[8 + pr[x]!]!;
         if (d > dep[x]!) {
           dep[x] = d;
@@ -255,15 +332,20 @@ class SnesRenderer {
     useSub: boolean,
     math: { layers: number; subtract: boolean; half: boolean },
     colors: Uint16Array | undefined,
+    clip: ColorWindowMode,
+    prevent: ColorWindowMode,
   ) {
     const mc = this.mainColor,
       src = this.mainSource,
-      sc = this.subColor;
+      sc = this.subColor,
+      win = this.win;
     for (let x = 0; x < this.w; x++) {
       let c = cgram[mc[x]!]!;
       const s = src[x]!;
       const bit = s === BACK ? 32 : s === OBJ ? 16 : s === OBJ + 2 ? 0 : 1 << s;
-      if (math.layers & bit) {
+      const inColor = (win[x]! & 32) !== 0;
+      if (clip !== 'never' && inColorMode(clip, inColor)) c = 0;
+      if (math.layers & bit && !(prevent !== 'never' && inColorMode(prevent, inColor))) {
         const subIndex = sc[x]!;
         const subIsBackdrop = !useSub || subIndex === 0;
         const other = useSub && subIndex ? cgram[subIndex]! : fixed;

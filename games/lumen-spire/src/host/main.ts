@@ -12,6 +12,7 @@ import { AudioSync, NES_PAD, NesConsole } from '@rosie-engine/nes';
 import {
   ChipAudioSink,
   ConsoleCanvas,
+  SaveSlots,
   STANDARD_GAMEPAD,
   bindInput,
   runFrameLoop,
@@ -66,7 +67,14 @@ const input = bindInput(mapper, {
   touchButtons: document.querySelectorAll<HTMLElement>('[data-touch]'),
   gamepad: STANDARD_GAMEPAD,
   onGesture: () => sink.unlock(),
-  onOtherKey: (code) => code === 'KeyM' && (toggleMute(), true),
+  onOtherKey: (code) => {
+    if (code === 'KeyM') toggleMute();
+    else if (code === 'KeyR') rewind();
+    else if (code === 'F5') quickSave();
+    else if (code === 'F9') quickLoad();
+    else return false;
+    return true;
+  },
 });
 
 const newConsole = () => {
@@ -85,7 +93,37 @@ const session = new ReplaySession<State, GameEvent, NesConsole, FrameInput>({
   isRunStart: (events) => events.some((e) => e.type === 'start'),
   isRunEnd: (events) => events.some((e) => e.type === 'fall'),
   endTail: FALL_TAIL,
+  rewind: { every: 30, keep: 40 }, // a snapshot every half second, 20 seconds back
 });
+
+// R goes back two seconds; F5 / F9 keep and continue the whole session in this browser.
+const REWIND_FRAMES = 120;
+function rewind() {
+  const n = session.rewind(REWIND_FRAMES);
+  if (n) resetAudio();
+  result.textContent = n
+    ? `Rewound ${n} frames. Play on: the tape now records the new branch, and Verify still matches.`
+    : 'Nothing to rewind here.';
+  input.flush();
+}
+const slots = new SaveSlots<ReturnType<typeof session.saveState>>({ prefix: 'lumen-spire:' });
+function quickSave() {
+  result.textContent = slots.save('quick', session.saveState())
+    ? `Saved frame ${session.harness.frame.toLocaleString()}. F9 continues from it.`
+    : 'This page cannot keep saves (storage is off or full).';
+}
+function quickLoad() {
+  const save = slots.load('quick');
+  if (!save) return void (result.textContent = 'No quick save yet: press F5 first.');
+  try {
+    if (!session.loadState(save)) return;
+    resetAudio();
+    input.flush();
+    result.textContent = `Continued from frame ${session.harness.frame.toLocaleString()}; its tape was re-simulated and matches.`;
+  } catch (e) {
+    result.textContent = `That save could not be loaded (${e instanceof Error ? e.message : String(e)}).`;
+  }
+}
 
 let sync = new AudioSync(sink, 60);
 const resetAudio = () => {

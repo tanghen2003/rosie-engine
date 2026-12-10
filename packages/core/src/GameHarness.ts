@@ -209,6 +209,25 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
     };
   }
 
+  // Goes back to an earlier frame of this run, in place: the state (and the output, if the
+  // snapshot holds it) becomes the snapshot's, and the tape drops every input after its
+  // frame, so later play records a new branch. `s` must come from this harness (or one it
+  // was restored from) at a frame not past the current one; a snapshot without tape is
+  // enough. Needs `game.restore`.
+  rewindTo(s: HarnessSnapshot<Input, Start>): void {
+    snapshotVersion(s, HARNESS_SNAPSHOT_VERSION, 'harness');
+    if (!this.game.restore) throw new RangeError('rewinding needs game.restore');
+    if (canonicalString(s.seed) !== canonicalString(this.start))
+      throw new RangeError('snapshot is from another run');
+    if (!(Number.isInteger(s.frame) && s.frame >= this.tapeStart && s.frame <= this.frameCount))
+      throw new RangeError(`cannot rewind to frame ${s.frame}`);
+    this.current = this.game.restore(structuredClone(s.state));
+    this.inputs.truncate(s.frame - this.tapeStart);
+    this.frameCount = s.frame;
+    if (s.output !== undefined && isSnapshottable(this.output))
+      this.output.restore(structuredClone(s.output));
+  }
+
   // With `game.restore`, the state is restored directly. Without it, the snapshot's tape is
   // re-simulated from its start (presenting every frame to `output`), and the result must
   // hash the same as the snapshot's state.

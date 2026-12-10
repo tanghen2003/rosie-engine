@@ -79,6 +79,14 @@ class InputLog<Input> {
     return structuredClone(this.others.get(index)!);
   }
 
+  // Keeps the first `length` entries and drops the rest (for rewinding a session).
+  truncate(length: number): void {
+    if (!(Number.isInteger(length) && length >= 0 && length <= this.n))
+      throw new RangeError('truncate length');
+    for (const i of this.others.keys()) if (i >= length) this.others.delete(i);
+    this.n = length;
+  }
+
   toArray(): Input[] {
     return Array.from({ length: this.n }, (_, i) => this.at(i)!);
   }
@@ -116,6 +124,14 @@ class HashLog {
     if (other !== undefined) return other;
     const hex = (w: number) => w.toString(16).padStart(8, '0');
     return hex(this.words[index * 2]!) + hex(this.words[index * 2 + 1]!);
+  }
+
+  // Keeps the first `length` hashes and drops the rest (for rewinding a session).
+  truncate(length: number): void {
+    if (!(Number.isInteger(length) && length >= 0 && length <= this.n))
+      throw new RangeError('truncate length');
+    for (const i of this.others.keys()) if (i >= length) this.others.delete(i);
+    this.n = length;
   }
 
   get byteLength(): number {

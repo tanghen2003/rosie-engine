@@ -11,7 +11,11 @@
 // - Among overlapping sprites the lower OAM index wins, even when it is behind the
 //   background (so a behind-background sprite still hides later sprites there).
 // - Transparent pixels show the backdrop (palette entry 0).
-// Not modelled: sprite-0 hit, overflow flag, emphasis/greyscale, mid-scanline changes.
+// - Sprite-0 hit: the first pixel (in scan order) where an opaque pixel of OAM sprite 0
+//   meets an opaque background pixel, with both enabled and outside the left-8 clipping,
+//   never on the picture's last column (x 255 at the default width). `sprite0Hit` holds it
+//   after each render (null when there was none), for ports that place a split there.
+// Not modelled: overflow flag, emphasis/greyscale, mid-scanline changes.
 import { VirtualPpu, PPU_MAX_WIDTH } from './VirtualPpu.js';
 
 type Rgb = readonly number[];
@@ -42,6 +46,8 @@ class PpuRenderer {
   private readonly lut = new Uint32Array(32);
   // Sprites dropped because a line was already full (for diagnostics).
   droppedSprites = 0;
+  // Where sprite 0 first hit the background in the last frame, or null.
+  sprite0Hit: { x: number; y: number } | null = null;
 
   render(
     ppu: VirtualPpu,
@@ -56,6 +62,8 @@ class PpuRenderer {
     const perLine = spritesPerLineLimit(options.spriteLimit ?? true);
     const spriteHeight = control.spriteHeight;
     this.droppedSprites = 0;
+    this.sprite0Hit = null;
+    const bgOn = ppu.mask.showBackground;
     // The 32 palette cells resolved to packed RGBA once per frame.
     const lut = this.lut;
     for (let i = 0; i < 32; i++) {
@@ -112,6 +120,8 @@ class PpuRenderer {
             const c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
             if (!c) continue;
             if (x < 8 && !mask.spritesLeft) continue;
+            if (i === 0 && bgOn && bg[x] && x !== width - 1 && !this.sprite0Hit)
+              this.sprite0Hit = { x, y };
             claimed[x] = 1;
             if (behind && bg[x]) continue;
             line[x] = pal + c;

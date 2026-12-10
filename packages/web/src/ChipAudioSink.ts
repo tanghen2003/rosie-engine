@@ -1,6 +1,12 @@
 // An AudioSink on Web Audio with simple chip voices (square, triangle, sawtooth, sine,
-// noise). Songs and sound effects are data supplied by the game; this class only schedules
-// them. It does not emulate the NES APU: it is a light, dependency-free approximation.
+// noise) and sampled instruments. Songs and sound effects are data supplied by the game;
+// this class only schedules them. It does not emulate the NES APU or the SNES DSP: it is a
+// light, dependency-free approximation.
+//
+// For SNES-style sound: `samples` are recorded instruments (PCM with an optional loop)
+// played at any pitch, `echo` adds a feedback delay with a low-pass filter on everything,
+// and a note's `channel` lets the console's sound-effect voice mute music channels
+// (AudioSync passes mutedChannels on; a muted channel's music notes are not started).
 //
 // Browsers start audio suspended until a user gesture: call unlock() from one (bindInput's
 // onGesture does). Before that, every call is a silent no-op.
@@ -8,8 +14,12 @@ import { AudioSink } from '@rosie-engine/core';
 
 type ChipWave = 'square' | 'triangle' | 'sawtooth' | 'sine' | 'noise';
 // One note. `at` is seconds after the step (or sfx) start; `to` slides the pitch.
+// `sample` plays a sampled instrument instead of `wave` (default square), pitched to `freq`.
+// `channel` (0..31) is the console channel a music note belongs to, for mutedChannels.
 type ChipNote = {
-  wave: ChipWave;
+  wave?: ChipWave;
+  sample?: string;
+  channel?: number;
   freq?: number;
   to?: number;
   at?: number;
@@ -19,9 +29,24 @@ type ChipNote = {
 // A looping song: `steps` steps of `stepSeconds`; notesAt(step) gives that step's notes.
 type ChipSong = { stepSeconds: number; steps: number; notesAt(step: number): readonly ChipNote[] };
 type ChipSfx = readonly ChipNote[];
+// A recorded instrument: PCM samples (-1..1) at `rate` Hz, whose pitch is `root` Hz. With
+// `loopStart` (a sample index) it loops from there to `loopEnd` (default the end) for as
+// long as the note lasts; without it, it plays once.
+type ChipSample = {
+  data: ArrayLike<number>;
+  rate: number;
+  root: number;
+  loopStart?: number;
+  loopEnd?: number;
+};
+// Feedback echo on the whole mix: `delay` seconds (0.01..1), `feedback` 0..0.95, `mix`
+// (wet level) 0..1, and an optional low-pass on the echoes (Hz), like the SNES echo FIR.
+type ChipEcho = { delay: number; feedback: number; mix: number; lowpass?: number };
 type ChipAudioOptions = {
   songs?: Readonly<Record<string, ChipSong>>;
   sfx?: Readonly<Record<string, ChipSfx>>;
+  samples?: Readonly<Record<string, ChipSample>>;
+  echo?: ChipEcho;
   volume?: number;
   // How far ahead notes are scheduled, and how often the scheduler runs (seconds).
   lookahead?: number;
@@ -60,6 +85,10 @@ class ChipAudioSink implements AudioSink {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private noise: AudioBuffer | null = null;
+  // Notes go to `mix`, which feeds the master gain directly and through the echo.
+  private mix: AudioNode | null = null;
+  private readonly sampleBuffers = new Map<string, AudioBuffer>();
+  private mutedMask = 0;
   private song: ChipSong | null = null;
   private songT0 = 0;
   private nextStep = 0;
@@ -68,7 +97,31 @@ class ChipAudioSink implements AudioSink {
   private readonly sfxNodes = new Set<AudioScheduledSourceNode>();
   private mutedFlag = false;
 
-  constructor(private readonly o: ChipAudioOptions = {}) {}
+  constructor(private readonly o: ChipAudioOptions = {}) {
+    for (const [id, x] of Object.entries(o.samples ?? {})) {
+      const end = x.loopEnd ?? x.data.length;
+      if (!(x.rate > 0 && x.root > 0 && x.data.length > 0))
+        throw new RangeError(`sample ${id}: needs data, a rate and a root pitch`);
+      if (
+        x.loopStart !== undefined &&
+        !(x.loopStart >= 0 && x.loopStart < end && end <= x.data.length)
+      )
+        throw new RangeError(`sample ${id}: loop outside the data`);
+    }
+    const e = o.echo;
+    if (
+      e &&
+      !(
+        e.delay >= 0.01 &&
+        e.delay <= 1 &&
+        e.feedback >= 0 &&
+        e.feedback <= 0.95 &&
+        e.mix >= 0 &&
+        e.mix <= 1
+      )
+    )
+      throw new RangeError('echo: delay 0.01..1 s, feedback 0..0.95, mix 0..1');
+  }
 
   get muted() {
     return this.mutedFlag;
@@ -86,6 +139,29 @@ class ChipAudioSink implements AudioSink {
       this.out = ctx.createGain();
       this.out.gain.value = this.mutedFlag ? 0 : (this.o.volume ?? 0.5);
       this.out.connect(ctx.destination);
+      this.mix = this.out;
+      const e = this.o.echo;
+      if (e) {
+        const mix = ctx.createGain();
+        const delay = ctx.createDelay(1);
+        delay.delayTime.value = e.delay;
+        const feedback = ctx.createGain();
+        feedback.gain.value = e.feedback;
+        const wet = ctx.createGain();
+        wet.gain.value = e.mix;
+        mix.connect(this.out);
+        mix.connect(delay);
+        delay.connect(feedback).connect(delay);
+        let tail: AudioNode = delay;
+        if (e.lowpass) {
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = e.lowpass;
+          tail = tail.connect(lp);
+        }
+        tail.connect(wet).connect(this.out);
+        this.mix = mix;
+      }
       const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate / 2), ctx.sampleRate);
       const d = buf.getChannelData(0);
       let r = 0x1234;
@@ -116,9 +192,22 @@ class ChipAudioSink implements AudioSink {
       this.out.gain.setTargetAtTime(muted ? 0 : (this.o.volume ?? 0.5), this.ctx.currentTime, 0.02);
   }
 
+  // The AudioBuffer of a sampled instrument, made on first use.
+  private sampleBuffer(ctx: AudioContext, id: string): AudioBuffer | null {
+    const cached = this.sampleBuffers.get(id);
+    if (cached) return cached;
+    const x = this.o.samples?.[id];
+    if (!x) return null;
+    const buf = ctx.createBuffer(1, x.data.length, x.rate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < x.data.length; i++) d[i] = x.data[i]!;
+    this.sampleBuffers.set(id, buf);
+    return buf;
+  }
+
   // Schedules one note at absolute context time t into `list`.
   private play(list: Set<AudioScheduledSourceNode>, n: ChipNote, t: number) {
-    const { ctx, out } = this;
+    const { ctx, mix: out } = this;
     if (!ctx || !out) return;
     const start = t + (n.at ?? 0),
       end = start + n.duration;
@@ -126,14 +215,30 @@ class ChipAudioSink implements AudioSink {
     g.gain.setValueAtTime(n.volume, start);
     g.gain.exponentialRampToValueAtTime(SILENT, end);
     let src: AudioScheduledSourceNode;
-    if (n.wave === 'noise') {
+    if (n.sample !== undefined) {
+      const x = this.o.samples?.[n.sample];
+      const buffer = this.sampleBuffer(ctx, n.sample);
+      if (!x || !buffer) return;
+      const b = ctx.createBufferSource();
+      b.buffer = buffer;
+      if (x.loopStart !== undefined) {
+        b.loop = true;
+        b.loopStart = x.loopStart / x.rate;
+        b.loopEnd = (x.loopEnd ?? x.data.length) / x.rate;
+      }
+      const f0 = n.freq ?? x.root;
+      b.playbackRate.setValueAtTime(f0 / x.root, start);
+      if (n.to !== undefined && n.to > 0 && n.to !== f0)
+        b.playbackRate.exponentialRampToValueAtTime(n.to / x.root, end);
+      src = b;
+    } else if (n.wave === 'noise') {
       if (!this.noise) return;
       const b = ctx.createBufferSource();
       b.buffer = this.noise;
       src = b;
     } else {
       const osc = ctx.createOscillator();
-      osc.type = n.wave;
+      osc.type = n.wave ?? 'square';
       const f0 = n.freq ?? 440;
       osc.frequency.setValueAtTime(f0, start);
       if (n.to !== undefined && n.to > 0 && n.to !== f0)
@@ -158,7 +263,8 @@ class ChipAudioSink implements AudioSink {
       // The song stays on the clock, so it resumes at the right step.
       if (due >= ctx.currentTime - LATE_TOLERANCE)
         for (const n of song.notesAt(this.nextStep % song.steps))
-          this.play(this.musicNodes, n, Math.max(ctx.currentTime, due));
+          if (n.channel === undefined || !(this.mutedMask & (1 << n.channel)))
+            this.play(this.musicNodes, n, Math.max(ctx.currentTime, due));
       this.nextStep++;
     }
   };
@@ -197,7 +303,14 @@ class ChipAudioSink implements AudioSink {
     for (const n of this.sfxNodes) n.stop();
     this.sfxNodes.clear();
   }
-  setMutedChannels(): void {}
+  // Music notes on these channels (bit i = channel i) are not started while muted; notes
+  // already sounding finish. Notes without a `channel` always play.
+  setMutedChannels(mask: number): void {
+    this.mutedMask = mask;
+  }
+  get mutedChannels(): number {
+    return this.mutedMask;
+  }
 }
 
 export {
@@ -206,6 +319,8 @@ export {
   ChipNote,
   ChipSong,
   ChipSfx,
+  ChipSample,
+  ChipEcho,
   ChipAudioOptions,
   ChipAudioSink,
   midiToHz,
