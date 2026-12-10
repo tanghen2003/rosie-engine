@@ -2,7 +2,7 @@
 // floor as HDMA. Integer maths only (fixedSin/fixedCos), so a game may call these from
 // `present` or keep their results in state.
 import { fixedCos, fixedSin } from '@rosie-engine/core';
-import { HdmaWrite, Mode7Regs, SNES_HEIGHT } from './VirtualSnesPpu.js';
+import { HdmaWrite, Mode7Regs, SNES_HEIGHT, SNES_WIDTH } from './VirtualSnesPpu.js';
 
 const MODE7_MAP_SIZE = 128; // tiles per side; the plane is 1024x1024 pixels
 const clamp16 = (v: number) => Math.max(-32768, Math.min(32767, Math.trunc(v)));
@@ -45,6 +45,9 @@ type PerspectiveOptions = {
   // Screen line of the horizon; the floor starts on the next line. Lines up to the
   // horizon are left to the caller (sky layer, or BG1 off through a mainScreen write).
   horizon: number;
+  // Picture width (default 256); pass the PPU's width for a wide picture, so the camera
+  // sits in the middle of it.
+  width?: number;
 };
 
 // A perspective floor: register values to set once, plus one matrix write per line.
@@ -53,6 +56,7 @@ function mode7Perspective(o: PerspectiveOptions): {
   hdma: HdmaWrite[];
 } {
   const focal = o.focal ?? 256;
+  const half = Math.floor((o.width ?? SNES_WIDTH) / 2);
   if (!Number.isInteger(o.horizon) || o.horizon < 0 || o.horizon >= SNES_HEIGHT - 1)
     throw new RangeError(`horizon ${o.horizon}`);
   if (!(o.height > 0) || !(focal > 0)) throw new RangeError('height and focal must be positive');
@@ -74,8 +78,8 @@ function mode7Perspective(o: PerspectiveOptions): {
       d: clamp16((-cos * o.height * focal) / (depth * line * 256)),
     });
   }
-  // With center = camera and scroll = camera - (128, 0), X = a(sx - 128) + b*sy + x.
-  return { regs: { centerX: x, centerY: y, scrollX: x - 128, scrollY: y }, hdma };
+  // With center = camera and scroll = camera - (half, 0), X = a(sx - half) + b*sy + x.
+  return { regs: { centerX: x, centerY: y, scrollX: x - half, scrollY: y }, hdma };
 }
 
 export {

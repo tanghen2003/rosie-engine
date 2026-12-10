@@ -4,26 +4,40 @@
 // Snapshots hold everything that affects picture and sound: PPU memory and registers
 // (HDMA included), audio state and `spriteLimit`.
 import { RasterOutput, SnapshottableOutput, snapshotVersion } from '@rosie-engine/core';
-import { VirtualSnesPpu, SNES_WIDTH, SNES_HEIGHT } from './VirtualSnesPpu.js';
+import { VirtualSnesPpu, SNES_HEIGHT, VirtualSnesPpuOptions } from './VirtualSnesPpu.js';
 import { VirtualSnesAudio } from './VirtualSnesAudio.js';
-import { SnesRenderer, SnesRenderOptions } from './SnesRenderer.js';
+import {
+  SnesRenderer,
+  SnesRenderOptions,
+  SnesSpriteLimit,
+  snesLineLimits,
+} from './SnesRenderer.js';
 
 const SNES_CONSOLE_SNAPSHOT_VERSION = 1;
 
 class SnesConsole implements RasterOutput, SnapshottableOutput {
-  readonly ppu = new VirtualSnesPpu();
+  readonly ppu: VirtualSnesPpu;
   readonly audio = new VirtualSnesAudio();
   readonly renderer = new SnesRenderer();
-  readonly frame = new Uint8ClampedArray(SNES_WIDTH * SNES_HEIGHT * 4);
+  readonly frame: Uint8ClampedArray;
   renderOptions: Omit<SnesRenderOptions, 'spriteLimit'> = {};
-  // Hardware draws at most 32 sprites and 34 slivers per line; false lifts the limits.
-  spriteLimit = true;
+  // Hardware draws at most 32 sprites and 34 slivers per line (true); false lifts the
+  // limits; a number n allows n sprites per line (and slivers to match), e.g. more for a
+  // wide picture.
+  spriteLimit: SnesSpriteLimit = true;
 
   // RasterOutput: the picture size, for hosts that draw any console the same way.
-  readonly width = SNES_WIDTH;
+  // 256x224 unless `options.width` asks for a wide picture (see VirtualSnesPpu).
+  readonly width: number;
   readonly height = SNES_HEIGHT;
 
-  // Renders the current video state into `frame` (RGBA, 256x224).
+  constructor(options: VirtualSnesPpuOptions = {}) {
+    this.ppu = new VirtualSnesPpu(options);
+    this.width = this.ppu.width;
+    this.frame = new Uint8ClampedArray(this.width * SNES_HEIGHT * 4);
+  }
+
+  // Renders the current video state into `frame` (RGBA, width x 224).
   render(): Uint8ClampedArray {
     this.renderer.render(this.ppu, this.frame, {
       ...this.renderOptions,
@@ -45,6 +59,7 @@ class SnesConsole implements RasterOutput, SnapshottableOutput {
     const s = data as ReturnType<SnesConsole['snapshot']>;
     this.ppu.restore(s.ppu);
     this.audio.restore(s.audio);
+    snesLineLimits(s.spriteLimit);
     this.spriteLimit = s.spriteLimit;
   }
 }
