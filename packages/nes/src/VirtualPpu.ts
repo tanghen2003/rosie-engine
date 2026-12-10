@@ -10,6 +10,12 @@
 //   0x3000-0x3EFF  mirror of 0x2000-0x2EFF
 //   0x3F00-0x3FFF  palette RAM (32 entries, repeating); entries 0x10/0x14/0x18/0x1C
 //                  are the same cells as 0x00/0x04/0x08/0x0C, as on hardware
+//
+// Wide picture (an ROSIE extension, not NES hardware): `width` may be 256 (default) to 432,
+// a multiple of 8; the height stays 240. The picture then shows more of the 512x480 scroll
+// plane, which still leaves at least 80 columns off screen to stream new tiles into. Sprite
+// X gains a ninth bit (`oamXHigh`), so sprites reach 0..511; at width 256 X is one byte and
+// wraps as on hardware.
 import { NesOamEntry } from './OamMemory.js';
 
 type NesMirroring = 'horizontal' | 'vertical' | 'single0' | 'single1' | 'four';
@@ -44,10 +50,16 @@ type PpuSnapshot = {
   scrollY: number;
   // Optional for snapshots taken before splits existed; missing means none.
   scrollSplits?: ScrollSplit[];
+  // Only present for a wide picture; missing means 256 and no ninth X bits.
+  width?: number;
+  oamXHigh?: number[];
 };
+type VirtualPpuOptions = { width?: number };
 
 const PPU_WIDTH = 256;
 const PPU_HEIGHT = 240;
+const PPU_MIN_WIDTH = 256;
+const PPU_MAX_WIDTH = 432;
 // Scroll coordinates address a 512x480 plane made of the four logical nametables.
 const SCROLL_PLANE_WIDTH = 512;
 const SCROLL_PLANE_HEIGHT = 480;
@@ -75,6 +87,10 @@ class VirtualPpu {
   readonly vram = new Uint8Array(4096);
   readonly palette = new Uint8Array(32);
   readonly oam = new Uint8Array(256).fill(0xff);
+  // Ninth bit of each sprite's X (0 or 1). Always 0 at width 256.
+  readonly oamXHigh = new Uint8Array(64);
+  // Picture width in pixels; the height is always PPU_HEIGHT.
+  readonly width: number;
   mirroring: NesMirroring;
   readonly control: PpuControl = { backgroundTable: 0, spriteTable: 0, spriteHeight: 8 };
   readonly mask: PpuMask = {
@@ -89,8 +105,19 @@ class VirtualPpu {
   // Bumped on every change to that region; renderers can use them to skip work.
   readonly revisions = { chr: 0, vram: 0, palette: 0, oam: 0 };
 
-  constructor(mirroring: NesMirroring = 'vertical') {
+  constructor(mirroring: NesMirroring = 'vertical', options: VirtualPpuOptions = {}) {
+    const width = options.width ?? PPU_WIDTH;
+    if (!Number.isInteger(width) || width % 8 || width < PPU_MIN_WIDTH || width > PPU_MAX_WIDTH)
+      throw new RangeError(
+        `PPU width ${width}: must be a multiple of 8 in ${PPU_MIN_WIDTH}..${PPU_MAX_WIDTH}`,
+      );
+    this.width = width;
     this.mirroring = mirroring;
+  }
+
+  // Screen X of sprite `index` (0..63): 0..255, or 0..511 for a wide picture.
+  spriteX(index: number): number {
+    return this.oam[index * 4 + 3]! | (this.oamXHigh[index]! << 8);
   }
 
   // Physical byte offset in `vram` for a logical nametable address (0x2000-0x3EFF).
@@ -141,12 +168,17 @@ class VirtualPpu {
   setOamBytes(bytes: ArrayLike<number>): void {
     if (bytes.length !== 256) throw new RangeError('OAM image must be 256 bytes');
     for (let i = 0; i < 256; i++) this.oam[i] = bytes[i]! & 0xff;
+    this.oamXHigh.fill(0);
     this.revisions.oam++;
   }
 
   // OAM from entries (first 64 used); unused entries are moved off screen (Y = 0xF8...0xFF).
+  // For a wide picture X keeps nine bits (0..511, so a negative X is off screen at the
+  // right edge of the 512 range); at width 256 it keeps eight, as on hardware.
   setOamEntries(entries: readonly NesOamEntry[]): void {
     this.oam.fill(0xff);
+    this.oamXHigh.fill(0);
+    const wide = this.width > PPU_WIDTH;
     const n = Math.min(64, entries.length);
     for (let i = 0; i < n; i++) {
       const e = entries[i]!;
@@ -154,6 +186,7 @@ class VirtualPpu {
       this.oam[i * 4 + 1] = e.tile & 0xff;
       this.oam[i * 4 + 2] = e.attr & 0xe3;
       this.oam[i * 4 + 3] = e.x & 0xff;
+      if (wide) this.oamXHigh[i] = (e.x >> 8) & 1;
     }
     this.revisions.oam++;
   }
@@ -193,7 +226,7 @@ class VirtualPpu {
   }
 
   snapshot(): PpuSnapshot {
-    return {
+    const s: PpuSnapshot = {
       chr: Array.from(this.chr),
       vram: Array.from(this.vram),
       palette: Array.from(this.palette),
@@ -205,16 +238,27 @@ class VirtualPpu {
       scrollY: this.scrollY,
       scrollSplits: this.splits.map((s) => ({ ...s })),
     };
+    // Left out at width 256 so default snapshots (and their hashes) stay as they were.
+    if (this.width !== PPU_WIDTH) {
+      s.width = this.width;
+      s.oamXHigh = Array.from(this.oamXHigh);
+    }
+    return s;
   }
 
   restore(s: PpuSnapshot): void {
     if (s.chr.length !== 8192 || s.vram.length !== 4096 || s.palette.length !== 32)
       throw new RangeError('invalid PPU snapshot');
     if (s.oam.length !== 256) throw new RangeError('invalid PPU snapshot');
+    if ((s.width ?? PPU_WIDTH) !== this.width)
+      throw new RangeError(`PPU snapshot is ${s.width ?? PPU_WIDTH} wide, this PPU ${this.width}`);
+    if (s.oamXHigh && s.oamXHigh.length !== 64) throw new RangeError('invalid PPU snapshot');
     this.chr.set(s.chr);
     this.vram.set(s.vram);
     this.palette.set(s.palette);
     this.oam.set(s.oam);
+    if (s.oamXHigh) for (let i = 0; i < 64; i++) this.oamXHigh[i] = s.oamXHigh[i]! & 1;
+    else this.oamXHigh.fill(0);
     this.mirroring = s.mirroring;
     Object.assign(this.control, s.control);
     Object.assign(this.mask, s.mask);
@@ -235,8 +279,11 @@ export {
   PpuWrite,
   ScrollSplit,
   PpuSnapshot,
+  VirtualPpuOptions,
   PPU_WIDTH,
   PPU_HEIGHT,
+  PPU_MIN_WIDTH,
+  PPU_MAX_WIDTH,
   SCROLL_PLANE_WIDTH,
   SCROLL_PLANE_HEIGHT,
   VirtualPpu,

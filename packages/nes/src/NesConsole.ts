@@ -5,9 +5,9 @@
 // scroll splits), APU state and `spriteLimit`. `renderOptions.scanlineScroll` is a callback
 // and is not snapshotted; prefer `ppu.setScrollSplits`.
 import { RasterOutput, SnapshottableOutput, snapshotVersion } from '@rosie-engine/core';
-import { VirtualPpu, NesMirroring, PPU_WIDTH, PPU_HEIGHT } from './VirtualPpu.js';
+import { VirtualPpu, NesMirroring, PPU_HEIGHT, VirtualPpuOptions } from './VirtualPpu.js';
 import { VirtualApu } from './VirtualApu.js';
-import { PpuRenderer, PpuRenderOptions } from './PpuRenderer.js';
+import { PpuRenderer, PpuRenderOptions, SpriteLimit, spritesPerLineLimit } from './PpuRenderer.js';
 
 type Rgb = readonly number[];
 
@@ -18,24 +18,28 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
   readonly ppu: VirtualPpu;
   readonly apu = new VirtualApu();
   readonly renderer = new PpuRenderer();
-  readonly frame = new Uint8ClampedArray(PPU_WIDTH * PPU_HEIGHT * 4);
+  readonly frame: Uint8ClampedArray;
   renderOptions: Omit<PpuRenderOptions, 'spriteLimit'> = {};
-  // Hardware draws at most 8 sprites per line; false lifts the limit (less flicker).
-  spriteLimit = true;
+  // Hardware draws at most 8 sprites per line (true); false lifts the limit (less flicker);
+  // a number allows that many per line (1..64), e.g. more for a wide picture.
+  spriteLimit: SpriteLimit = true;
+  // RasterOutput: the picture size, for hosts that draw any console the same way.
+  // 256x240 unless `options.width` asks for a wide picture (see VirtualPpu).
+  readonly width: number;
+  readonly height = PPU_HEIGHT;
 
   constructor(
     readonly systemPalette: readonly Rgb[],
     mirroring: NesMirroring = 'vertical',
+    options: VirtualPpuOptions = {},
   ) {
     if (systemPalette.length < 64) throw new RangeError('system palette needs 64 colors');
-    this.ppu = new VirtualPpu(mirroring);
+    this.ppu = new VirtualPpu(mirroring, options);
+    this.width = this.ppu.width;
+    this.frame = new Uint8ClampedArray(this.width * PPU_HEIGHT * 4);
   }
 
-  // Renders the current video state into `frame` (RGBA, 256x240).
-  // RasterOutput: the picture size, for hosts that draw any console the same way.
-  readonly width = PPU_WIDTH;
-  readonly height = PPU_HEIGHT;
-
+  // Renders the current video state into `frame` (RGBA, width x 240).
   render(): Uint8ClampedArray {
     this.renderer.render(this.ppu, this.systemPalette, this.frame, {
       ...this.renderOptions,
@@ -59,18 +63,21 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
     const s = data as ReturnType<NesConsole['snapshot']>;
     this.ppu.restore(s.ppu);
     this.apu.restore(s.apu);
-    this.spriteLimit = s.spriteLimit ?? true;
+    const limit = s.spriteLimit ?? true;
+    spritesPerLineLimit(limit);
+    this.spriteLimit = limit;
   }
 }
 
-// Copies a rendered frame to a 2D canvas context.
+// Copies a rendered frame to a 2D canvas context. The width follows from the frame's size
+// (frames are always 240 lines).
 function blitFrame(
   ctx: { putImageData(image: ImageData, x: number, y: number): void },
   frame: Uint8ClampedArray,
   makeImage: (data: Uint8ClampedArray, w: number, h: number) => ImageData = (d, w, h) =>
     new ImageData(d as Uint8ClampedArray<ArrayBuffer>, w, h),
 ): void {
-  ctx.putImageData(makeImage(frame, PPU_WIDTH, PPU_HEIGHT), 0, 0);
+  ctx.putImageData(makeImage(frame, frame.length / (4 * PPU_HEIGHT), PPU_HEIGHT), 0, 0);
 }
 
 export { CONSOLE_SNAPSHOT_VERSION, NesConsole, blitFrame };

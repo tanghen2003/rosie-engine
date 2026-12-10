@@ -30,6 +30,28 @@ function fitCanvas(canvas: { width: number; height: number }, output: RasterOutp
   canvas.height = output.height;
 }
 
+// Picture width that matches a display's aspect ratio at a fixed picture height, for
+// consoles with a configurable width (e.g. NesConsole's `width` option). Rounds to the
+// nearest multiple of `step` (default 8) and clamps to [min, max]. Pass the area the game
+// will fill, e.g. window.innerWidth and window.innerHeight.
+type PictureWidthOptions = { min: number; max: number; step?: number };
+function pictureWidthFor(
+  displayWidth: number,
+  displayHeight: number,
+  pictureHeight: number,
+  options: PictureWidthOptions,
+): number {
+  const step = options.step ?? 8;
+  if (!(displayWidth > 0) || !(displayHeight > 0) || !(pictureHeight > 0))
+    throw new RangeError('display and picture sizes must be positive');
+  if (!Number.isInteger(step) || step < 1) throw new RangeError(`step ${step}`);
+  const lo = Math.ceil(options.min / step) * step,
+    hi = Math.floor(options.max / step) * step;
+  if (lo > hi) throw new RangeError(`no multiple of ${step} in ${options.min}..${options.max}`);
+  const ideal = Math.round((pictureHeight * displayWidth) / displayHeight / step) * step;
+  return Math.min(hi, Math.max(lo, ideal));
+}
+
 /** @deprecated Use ConsoleCanvas, which draws any console. */
 class NesCanvas extends ConsoleCanvas {}
 
@@ -55,4 +77,13 @@ function runFrameLoop(
   return { stop: () => void (running = false) };
 }
 
-export { Canvas2D, ConsoleCanvas, fitCanvas, NesCanvas, FrameLoop, runFrameLoop };
+export {
+  Canvas2D,
+  ConsoleCanvas,
+  fitCanvas,
+  pictureWidthFor,
+  PictureWidthOptions,
+  NesCanvas,
+  FrameLoop,
+  runFrameLoop,
+};

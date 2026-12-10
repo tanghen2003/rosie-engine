@@ -1,4 +1,4 @@
-// Turns VirtualPpu state into a 256x240 frame.
+// Turns VirtualPpu state into a frame of `ppu.width` x 240 (256x240 unless the PPU is wide).
 //
 // Per scanline, as on hardware (without cycle timing):
 // - Background from the 512x480 scroll plane. Per-scanline scroll comes from the PPU's
@@ -6,30 +6,41 @@
 //   them for a line when it returns a value; it is not part of any snapshot, so state that
 //   must survive restore belongs in the splits.
 // - Sprites are evaluated in OAM order; only the first 8 on a line are drawn unless
-//   `spriteLimit` is false. A sprite's top line is its OAM Y + 1.
+//   `spriteLimit` is false (no limit) or a number (that many per line, 1..64; a wider
+//   picture may want more than 8). A sprite's top line is its OAM Y + 1.
 // - Among overlapping sprites the lower OAM index wins, even when it is behind the
 //   background (so a behind-background sprite still hides later sprites there).
 // - Transparent pixels show the backdrop (palette entry 0).
 // Not modelled: sprite-0 hit, overflow flag, emphasis/greyscale, mid-scanline changes.
-import { VirtualPpu, PPU_WIDTH, PPU_HEIGHT } from './VirtualPpu.js';
+import { VirtualPpu, PPU_HEIGHT, PPU_MAX_WIDTH } from './VirtualPpu.js';
 
 type Rgb = readonly number[];
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
+// true: 8 per line, as on hardware. false: no limit. A number: that many per line (1..64).
+type SpriteLimit = boolean | number;
+function spritesPerLineLimit(limit: SpriteLimit): number {
+  if (limit === true) return 8;
+  if (limit === false) return 64;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 64)
+    throw new RangeError(`sprite limit ${limit}: must be true, false or 1..64`);
+  return limit;
+}
 type ScanlineScroll = (line: number) => { x: number; y: number } | undefined;
 type PpuRenderOptions = {
   scanlineScroll?: ScanlineScroll;
-  spriteLimit?: boolean;
+  spriteLimit?: SpriteLimit;
   // Receives the palette RAM value (0..63) of every pixel, for tests and hashing.
   indices?: Uint8Array;
 };
 
 class PpuRenderer {
-  private readonly bgColor = new Uint8Array(PPU_WIDTH); // 0 = transparent, else 1..3
-  private readonly line = new Uint8Array(PPU_WIDTH); // palette RAM index 0..31
-  private readonly claimed = new Uint8Array(PPU_WIDTH);
+  // Sized for the widest picture; a frame uses the first `ppu.width` entries.
+  private readonly bgColor = new Uint8Array(PPU_MAX_WIDTH); // 0 = transparent, else 1..3
+  private readonly line = new Uint8Array(PPU_MAX_WIDTH); // palette RAM index 0..31
+  private readonly claimed = new Uint8Array(PPU_MAX_WIDTH);
   private readonly selected = new Int16Array(64);
   private readonly lut = new Uint32Array(32);
-  // Sprites dropped because a line already had 8 (for diagnostics).
+  // Sprites dropped because a line was already full (for diagnostics).
   droppedSprites = 0;
 
   render(
@@ -38,9 +49,10 @@ class PpuRenderer {
     out: Uint8ClampedArray,
     options: PpuRenderOptions = {},
   ): void {
-    if (out.length < PPU_WIDTH * PPU_HEIGHT * 4) throw new RangeError('output too small');
-    const { chr, palette, oam, control, mask } = ppu;
-    const limit = options.spriteLimit ?? true;
+    const width = ppu.width;
+    if (out.length < width * PPU_HEIGHT * 4) throw new RangeError('output too small');
+    const { chr, palette, oam, oamXHigh, control, mask } = ppu;
+    const perLine = spritesPerLineLimit(options.spriteLimit ?? true);
     const spriteHeight = control.spriteHeight;
     this.droppedSprites = 0;
     // The 32 palette cells resolved to packed RGBA once per frame.
@@ -53,23 +65,23 @@ class PpuRenderer {
     }
     const aligned = out.byteOffset % 4 === 0;
     const words = aligned
-      ? new Uint32Array(out.buffer, out.byteOffset, PPU_WIDTH * PPU_HEIGHT)
+      ? new Uint32Array(out.buffer, out.byteOffset, width * PPU_HEIGHT)
       : undefined;
     for (let y = 0; y < PPU_HEIGHT; y++) {
       const scroll = options.scanlineScroll?.(y) ?? ppu.scrollAt(y);
       const sx = scroll.x,
         sy = scroll.y;
-      this.drawBackground(ppu, y, sx, sy);
+      this.drawBackground(ppu, y, sx, sy, width);
       const bg = this.bgColor,
         line = this.line,
         claimed = this.claimed;
-      line.set(bg);
+      line.set(bg.subarray(0, width));
       if (mask.showSprites) {
         let count = 0;
         for (let i = 0; i < 64; i++) {
           const top = oam[i * 4]! + 1;
           if (y < top || y >= top + spriteHeight) continue;
-          if (count === 8 && limit) {
+          if (count === perLine) {
             this.droppedSprites++;
             continue;
           }
@@ -81,7 +93,7 @@ class PpuRenderer {
           const top = oam[i * 4]! + 1,
             tileByte = oam[i * 4 + 1]!,
             attr = oam[i * 4 + 2]!,
-            left = oam[i * 4 + 3]!;
+            left = oam[i * 4 + 3]! | (oamXHigh[i]! << 8);
           let row = y - top;
           if (attr & 0x80) row = spriteHeight - 1 - row;
           let base: number;
@@ -95,7 +107,7 @@ class PpuRenderer {
             pal = 0x10 + (attr & 3) * 4;
           for (let px = 0; px < 8; px++) {
             const x = left + px;
-            if (x >= PPU_WIDTH) break;
+            if (x >= width) break;
             if (claimed[x]) continue;
             const bit = attr & 0x40 ? px : 7 - px;
             const c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
@@ -107,12 +119,12 @@ class PpuRenderer {
           }
         }
       }
-      const row = y * PPU_WIDTH;
+      const row = y * width;
       if (options.indices)
-        for (let x = 0; x < PPU_WIDTH; x++) options.indices[row + x] = palette[line[x]!]! & 0x3f;
-      if (words) for (let x = 0; x < PPU_WIDTH; x++) words[row + x] = lut[line[x]!]!;
+        for (let x = 0; x < width; x++) options.indices[row + x] = palette[line[x]!]! & 0x3f;
+      if (words) for (let x = 0; x < width; x++) words[row + x] = lut[line[x]!]!;
       else
-        for (let x = 0; x < PPU_WIDTH; x++) {
+        for (let x = 0; x < width; x++) {
           const c = lut[line[x]!]!,
             o = (row + x) * 4;
           out[o] = LITTLE_ENDIAN ? c & 255 : c >>> 24;
@@ -124,10 +136,10 @@ class PpuRenderer {
   }
 
   // Fills bgColor with palette RAM indices (0 = transparent) for one scanline.
-  private drawBackground(ppu: VirtualPpu, y: number, sx: number, sy: number) {
+  private drawBackground(ppu: VirtualPpu, y: number, sx: number, sy: number, width: number) {
     const bg = this.bgColor;
     if (!ppu.mask.showBackground) {
-      bg.fill(0);
+      bg.fill(0, 0, width);
       return;
     }
     const { chr, vram } = ppu;
@@ -138,7 +150,7 @@ class PpuRenderer {
       ty = ly >> 3,
       fineY = ly & 7;
     let x = 0;
-    while (x < PPU_WIDTH) {
+    while (x < width) {
       const wx = (sx + x) & 511;
       const nt = ntRow + (wx >> 8),
         lx = wx & 255,
@@ -149,7 +161,7 @@ class PpuRenderer {
       const pal = ((attr >> ((tx & 2 ? 2 : 0) + (ty & 2 ? 4 : 0))) & 3) * 4;
       const lo = chr[tableBase + tile * 16 + fineY]!,
         hi = chr[tableBase + tile * 16 + fineY + 8]!;
-      for (let fx = lx & 7; fx < 8 && x < PPU_WIDTH; fx++, x++) {
+      for (let fx = lx & 7; fx < 8 && x < width; fx++, x++) {
         const bit = 7 - fx;
         const c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
         bg[x] = c ? pal + c : 0;
@@ -159,4 +171,4 @@ class PpuRenderer {
   }
 }
 
-export { PpuRenderer, PpuRenderOptions, ScanlineScroll };
+export { PpuRenderer, PpuRenderOptions, ScanlineScroll, SpriteLimit, spritesPerLineLimit };

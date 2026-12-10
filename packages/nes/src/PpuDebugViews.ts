@@ -7,6 +7,7 @@
 //   scrollSegments     which part of the plane each band of scanlines shows (scroll splits)
 //   spriteBoxes        visible OAM entries with their screen rectangles
 //   spritesPerLine     sprites on each scanline; more than 8 means the hardware drops some
+//                      (or more than the console's `spriteLimit`, when that is a number)
 import { PPU_HEIGHT, VirtualPpu } from './VirtualPpu.js';
 
 type Rgb = readonly number[];
@@ -125,7 +126,7 @@ function spriteBoxes(ppu: VirtualPpu): SpriteBox[] {
     if (y >= PPU_HEIGHT) continue;
     out.push({
       index: i,
-      x: ppu.oam[i * 4 + 3]!,
+      x: ppu.spriteX(i),
       y,
       width: 8,
       height,

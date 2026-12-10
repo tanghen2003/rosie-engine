@@ -1,6 +1,7 @@
 import { GraphicPart, NesSpriteGraphics } from './GraphicsPrimitives.js';
 import { NesOamEntry } from './OamMemory.js';
 import { NesChrTileAtlas } from './ChrTileAtlas.js';
+import { PPU_HEIGHT, PPU_MAX_WIDTH } from './VirtualPpu.js';
 import { LruCache } from '@rosie-engine/core';
 // Runtime frame atlas from committed OAM parts; CHR is authoritative.
 // One byte encodes palette group/color and background priority.
@@ -303,7 +304,8 @@ async function loadDirectSheetBank(catalog: readonly DirectSheetSpec[], stage: n
 class SpriteRenderer {
   private readonly atlas = new NesChrTileAtlas();
   private readonly frames = new MetaspriteAtlas(this.atlas);
-  private readonly occupied = new Uint8Array(256);
+  // Sized for the widest picture; a frame's width is bg.length / 240.
+  private readonly occupied = new Uint8Array(PPU_MAX_WIDTH);
   // Per-row buckets reused across frames to avoid per-frame allocation.
   private readonly rows: { group: unknown; active: NesOamEntry[] }[][] = Array.from(
     { length: 240 },
@@ -332,6 +334,9 @@ class SpriteRenderer {
     out: Uint8ClampedArray,
     direct?: DirectSheetBank,
   ) {
+    const width = bg.length / PPU_HEIGHT;
+    if (!Number.isInteger(width) || width < 1 || width > PPU_MAX_WIDTH)
+      throw new RangeError(`background is ${bg.length} pixels, not width x ${PPU_HEIGHT}`);
     for (const e of entries) this.atlas.prepare(graphics.chr, e.tile);
     const groups: { parts: NesOamEntry[]; frame?: IndexedFrame }[] = [];
     for (const e of entries) {
@@ -367,9 +372,9 @@ class SpriteRenderer {
     out.fill(0);
     let y = 0;
     const put = (x: number, v: number) => {
-      if (x < 0 || x >= 256 || !v || occupied[x]) return;
+      if (x < 0 || x >= width || !v || occupied[x]) return;
       occupied[x] = 1;
-      const p = y * 256 + x;
+      const p = y * width + x;
       if (v & 32 && bg[p]) return;
       const c = colors[v & 15]!,
         off = p * 4;
@@ -381,7 +386,7 @@ class SpriteRenderer {
     for (y = 0; y < 240; y++) {
       const row = rows[y]!;
       if (!row.length) continue;
-      occupied.fill(0);
+      occupied.fill(0, 0, width);
       let count = 0;
       for (const { group: g, active } of row as { group: Group; active: NesOamEntry[] }[]) {
         const available = 8 - count,
