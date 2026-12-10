@@ -1,16 +1,19 @@
-// Wide picture demo: one original side-scrolling scene on a NesConsole whose width can be
-// switched between the NES 256 and anything up to PPU_MAX_WIDTH. The level streams 16-pixel
-// columns into the 512x480 scroll plane as the camera moves; sprites use the ninth X bit.
-// All graphics are original and drawn below as text.
+// Bigger picture demo: one original side-scrolling scene on a NesConsole whose size can be
+// switched between the NES 256x240 and anything up to PPU_MAX_WIDTH x PPU_MAX_HEIGHT. The
+// level is taller than 240 lines, so the camera follows the wanderer up and down too; it
+// streams 16-pixel columns into the scroll plane (1024 wide past 432) as the camera moves.
+// Sprites use the extra X and Y bits. All graphics are original and drawn below as text.
 import {
   NesConsole,
   PPU_HEIGHT,
+  PPU_MAX_HEIGHT,
   PPU_MAX_WIDTH,
+  PPU_MIN_HEIGHT,
   PPU_MIN_WIDTH,
   SpriteList,
   TileLayer,
 } from '@rosie-engine/nes';
-import { ConsoleCanvas, pictureWidthFor } from '@rosie-engine/web';
+import { ConsoleCanvas, pictureSizeFor } from '@rosie-engine/web';
 
 // ---- palette and art -----------------------------------------------------------------
 const HEX =
@@ -280,8 +283,11 @@ function loadChr(nes: NesConsole) {
 }
 
 // ---- level ---------------------------------------------------------------------------
-// The world is a grid of 16x16 metatiles, 15 rows high (240 pixels).
-const ROWS = 15;
+// The world is a grid of 16x16 metatiles, 26 rows high (416 pixels, inside the 480-line
+// plane): the ground sits near the bottom and towers of platforms climb into the sky.
+const ROWS = 26;
+// Rows above the original 15-row layout.
+const SKY = ROWS - 15;
 const COLS = 180;
 const M = { air: 0, grass: 1, dirt: 2, crate: 3, cloudL: 4, cloudR: 5, hillL: 6, hillR: 7 };
 const SOLID = new Set([M.grass, M.dirt, M.crate]);
@@ -305,18 +311,31 @@ type Slime = { x: number; y: number; min: number; max: number; dir: number };
 const gems: Gem[] = [];
 const slimes: Slime[] = [];
 {
-  let ground = 12;
+  let ground = SKY + 12;
   for (let c = 0; c < COLS; c++) {
     if (c > 8 && c % 6 === 0 && rand() < 0.5)
-      ground = Math.max(10, Math.min(12, ground + (rand() < 0.5 ? -1 : 1)));
+      ground = Math.max(SKY + 10, Math.min(SKY + 12, ground + (rand() < 0.5 ? -1 : 1)));
     world[ground]![c] = M.grass;
     for (let r = ground + 1; r < ROWS; r++) world[r]![c] = M.dirt;
   }
   const groundAt = (c: number) => world.findIndex((row) => row[c] === M.grass);
-  for (let c = 10; c < COLS - 6; c += 5 + Math.floor(rand() * 6)) {
+  for (let c = 10; c < COLS - 14; c += 5 + Math.floor(rand() * 6)) {
     const g = groundAt(c);
     const kind = rand();
-    if (kind < 0.4) {
+    if (kind > 0.82) {
+      // A tower: a crate stack, then three floating platforms, each three rows higher,
+      // with gems on the top one. Only a tall picture shows all of it at once.
+      world[g - 1]![c] = M.crate;
+      world[g - 2]![c] = M.crate;
+      for (let k = 1; k <= 3; k++) {
+        const r = g - 2 - k * 3;
+        for (let i = 0; i < 3; i++) world[r]![c + k * 3 - 1 + i] = M.crate;
+        if (k === 3)
+          for (let i = 0; i < 3; i++)
+            gems.push({ x: (c + 8 + i) * 16 + 4, y: (r - 1) * 16 + 4, taken: false });
+      }
+      c += 10;
+    } else if (kind < 0.4) {
       // A floating row of crates with gems on top.
       const len = 2 + Math.floor(rand() * 3),
         r = g - 4;
@@ -356,7 +375,7 @@ const slimes: Slime[] = [];
     }
   }
   for (let c = 1; c < COLS - 2; c += 5 + Math.floor(rand() * 6)) {
-    const r = 1 + Math.floor(rand() * 4);
+    const r = 1 + Math.floor(rand() * (SKY + 4));
     if (world[r]![c] === M.air && world[r]![c + 1] === M.air) {
       world[r]![c] = M.cloudL;
       world[r]![c + 1] = M.cloudR;
@@ -364,6 +383,8 @@ const slimes: Slime[] = [];
   }
 }
 const WORLD_W = COLS * 16;
+const WORLD_H = ROWS * 16;
+const START = { x: 40, y: (SKY + 9) * 16 };
 const solidAt = (px: number, py: number) => {
   const c = Math.floor(px / 16),
     r = Math.floor(py / 16);
@@ -379,8 +400,12 @@ let layer: TileLayer;
 // 512-wide plane, 64 on the 1024-wide plane of pictures wider than 432).
 let planeCols: Int32Array;
 
-function makeConsole(width: number) {
-  nes = new NesConsole(SYSTEM, 'vertical', { width });
+let sprites = new SpriteList();
+
+function makeConsole(width: number, height: number) {
+  nes = new NesConsole(SYSTEM, 'vertical', { width, height });
+  // Sprites may start on any line of the taller picture.
+  sprites = new SpriteList({ visible: { top: 0, bottom: height - 1 } });
   // More picture, more room per line: scale the hardware's 8 sprites per line with width.
   nes.spriteLimit = Math.round((8 * width) / 256);
   layer = new TileLayer(nes.ppu);
@@ -411,8 +436,9 @@ function writeColumn(c: number) {
 }
 
 // ---- play -----------------------------------------------------------------------------
-const player = { x: 40, y: 150, vx: 0, vy: 0, ground: false, face: 1, step: 0 };
-let camX = 0;
+const player = { ...START, vx: 0, vy: 0, ground: false, face: 1, step: 0 };
+let camX = 0,
+  camY = 0;
 let frame = 0;
 let score = 0;
 const keys = new Set<string>();
@@ -441,7 +467,7 @@ function moveY(dy: number) {
     player.y = Math.floor(player.y / 16) * 16 + 16;
     player.vy = 0;
   }
-  if (player.y > 260) Object.assign(player, { x: 40, y: 150, vx: 0, vy: 0 });
+  if (player.y > WORLD_H + 20) Object.assign(player, { ...START, vx: 0, vy: 0 });
 }
 
 function step() {
@@ -454,7 +480,7 @@ function step() {
   player.vx += want * 0.25;
   if (!want) player.vx *= 0.8;
   player.vx = Math.max(-2, Math.min(2, player.vx));
-  if (jump && player.ground) player.vy = -5.2;
+  if (jump && player.ground) player.vy = -5.8;
   if (!jump && player.vy < -2) player.vy = -2;
   player.vy = Math.min(5, player.vy + 0.28);
   moveX(player.vx);
@@ -477,28 +503,32 @@ function step() {
     }
 }
 
-// Camera for a given picture width: the wanderer sits 40% from the left edge.
-const cameraFor = (width: number) =>
-  Math.round(Math.max(0, Math.min(WORLD_W - width, player.x + 8 - width * 0.4)));
+// Camera for a given picture size: the wanderer sits 40% from the left edge and a little
+// below the middle, and the view stays inside the world.
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const cameraFor = (width: number, height: number) => ({
+  x: Math.round(clamp(player.x + 8 - width * 0.4, 0, WORLD_W - width)),
+  y: Math.round(clamp(player.y + 8 - height * 0.55, 0, WORLD_H - height)),
+});
 
-const sprites = new SpriteList();
 function present() {
-  const width = nes.width;
-  camX = cameraFor(width);
+  const width = nes.width,
+    height = nes.height;
+  ({ x: camX, y: camY } = cameraFor(width, height));
   const first = Math.floor(camX / 16) - 1,
     last = Math.floor((camX + width) / 16) + 1;
   for (let c = first; c <= last; c++) writeColumn(c);
-  nes.ppu.setScroll(camX, 0);
+  nes.ppu.setScroll(camX, camY);
 
   sprites.clear();
   const add = (x: number, y: number, tile: number, palette: number, flipX = false) => {
     // Skip parts off the picture: a negative X would wrap to the right edge.
-    if (x < 0 || x >= width || y < 0 || y >= PPU_HEIGHT) return;
+    if (x < 0 || x >= width || y < 0 || y >= height) return;
     sprites.add(x, y, tile, { palette, flipX });
   };
   const add16 = (x: number, y: number, tile: number, palette: number, flipX: boolean) => {
     const sx = Math.round(x - camX),
-      sy = Math.round(y);
+      sy = Math.round(y - camY);
     const [l, r] = flipX ? [1, 0] : [0, 1];
     add(sx, sy, tile + l, palette, flipX);
     add(sx + 8, sy, tile + r, palette, flipX);
@@ -511,7 +541,7 @@ function present() {
   for (const g of gems)
     if (!g.taken) {
       const bob = Math.round(Math.sin((frame + g.x) / 12) * 2);
-      add(Math.round(g.x - camX), g.y + bob, (frame >> 3) % 4 === 3 ? S.gemB : S.gem, 2);
+      add(Math.round(g.x - camX), g.y - camY + bob, (frame >> 3) % 4 === 3 ? S.gemB : S.gem, 2);
     }
   sprites.commit(nes.ppu);
 }
@@ -523,6 +553,7 @@ const stage = $('stage');
 const frameBox = $('frame');
 const ghost = $('ghost');
 const slider = $<HTMLInputElement>('width');
+const hslider = $<HTMLInputElement>('height');
 const info = $('info');
 const outline = $<HTMLInputElement>('outline');
 const screen = new ConsoleCanvas(canvas.getContext('2d')!);
@@ -530,28 +561,38 @@ type Mode = 'nes' | 'fit' | 'manual';
 let mode: Mode = 'fit';
 let scale = 1;
 
-function chooseWidth(): number {
-  if (mode === 'nes') return PPU_MIN_WIDTH;
-  if (mode === 'manual') return Number(slider.value);
-  return pictureWidthFor(stage.clientWidth, stage.clientHeight, PPU_HEIGHT, {
-    min: PPU_MIN_WIDTH,
-    max: PPU_MAX_WIDTH,
-  });
+const LIMITS = {
+  minWidth: PPU_MIN_WIDTH,
+  maxWidth: PPU_MAX_WIDTH,
+  minHeight: PPU_MIN_HEIGHT,
+  maxHeight: PPU_MAX_HEIGHT,
+};
+function chooseSize(): { width: number; height: number } {
+  if (mode === 'nes') return { width: PPU_MIN_WIDTH, height: PPU_HEIGHT };
+  if (mode === 'manual') return { width: Number(slider.value), height: Number(hslider.value) };
+  // The largest pixel scale at which a 256x240 picture still fits, then as much picture as
+  // the stage holds at that scale.
+  const w = stage.clientWidth,
+    h = stage.clientHeight;
+  const s = Math.max(1, Math.floor(Math.min(w / PPU_MIN_WIDTH, h / PPU_HEIGHT)));
+  return pictureSizeFor(w, h, s, LIMITS);
 }
 function layout() {
-  const width = chooseWidth();
-  if (!nes || nes.width !== width) {
-    makeConsole(width);
+  const { width, height } = chooseSize();
+  if (!nes || nes.width !== width || nes.height !== height) {
+    makeConsole(width, height);
     canvas.width = width;
-    canvas.height = PPU_HEIGHT;
+    canvas.height = height;
   }
   slider.value = String(width);
+  hslider.value = String(height);
   $('val').textContent = String(width);
+  $('hval').textContent = String(height);
   // Integer scale keeps every pixel the same size; fractional only if the stage is tiny.
-  const fit = Math.min(stage.clientWidth / width, stage.clientHeight / PPU_HEIGHT);
+  const fit = Math.min(stage.clientWidth / width, stage.clientHeight / height);
   scale = fit >= 1 ? Math.floor(fit) : fit;
   frameBox.style.width = `${width * scale}px`;
-  frameBox.style.height = `${PPU_HEIGHT * scale}px`;
+  frameBox.style.height = `${height * scale}px`;
   document
     .querySelectorAll<HTMLButtonElement>('[data-mode]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
@@ -565,10 +606,13 @@ document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) =>
 );
 slider.min = String(PPU_MIN_WIDTH);
 slider.max = String(PPU_MAX_WIDTH);
-slider.addEventListener('input', () => {
-  mode = 'manual';
-  layout();
-});
+hslider.min = String(PPU_MIN_HEIGHT);
+hslider.max = String(PPU_MAX_HEIGHT);
+for (const el of [slider, hslider])
+  el.addEventListener('input', () => {
+    mode = 'manual';
+    layout();
+  });
 new ResizeObserver(() => layout()).observe(stage);
 const GAME_KEYS = new Set([
   'ArrowLeft',
@@ -610,17 +654,21 @@ function tick(now: number) {
   }
   present();
   screen.draw(nes);
-  // Where a 256-wide NES picture would be, with its own camera.
-  const show = outline.checked && nes.width > PPU_MIN_WIDTH;
+  // Where a 256x240 NES picture would be, with its own camera.
+  const show = outline.checked && (nes.width > PPU_MIN_WIDTH || nes.height > PPU_HEIGHT);
   ghost.hidden = !show;
   if (show) {
-    ghost.style.left = `${(cameraFor(PPU_MIN_WIDTH) - camX) * scale}px`;
+    const nesCam = cameraFor(PPU_MIN_WIDTH, PPU_HEIGHT);
+    ghost.style.left = `${(nesCam.x - camX) * scale}px`;
+    ghost.style.top = `${(nesCam.y - camY) * scale}px`;
     ghost.style.width = `${PPU_MIN_WIDTH * scale}px`;
+    ghost.style.height = `${PPU_HEIGHT * scale}px`;
   }
-  const extra = Math.round(((nes.width - PPU_MIN_WIDTH) / PPU_MIN_WIDTH) * 100);
+  const area = (nes.width * nes.height) / (PPU_MIN_WIDTH * PPU_HEIGHT);
   info.textContent =
-    `Picture ${nes.width}x${PPU_HEIGHT} (${extra}% wider than NES) - scale ${scale.toFixed(scale % 1 ? 2 : 0)}x - ` +
-    `sprites per line ${nes.spriteLimit} - gems ${score}/${gems.length}`;
+    `Picture ${nes.width}x${nes.height} (${area.toFixed(2)}x the area of NES 256x240) - ` +
+    `scale ${scale.toFixed(scale % 1 ? 2 : 0)}x - sprites per line ${nes.spriteLimit} - ` +
+    `gems ${score}/${gems.length}`;
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
