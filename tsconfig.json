@@ -8,10 +8,16 @@
       "path": "packages/nes"
     },
     {
+      "path": "packages/snes"
+    },
+    {
       "path": "packages/web"
     },
     {
       "path": "games/lumen-spire"
+    },
+    {
+      "path": "games/saltwind-saga"
     }
   ]
 }

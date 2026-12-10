@@ -5,6 +5,18 @@ run `npm run api` after a deliberate API change and review the diff.
 
 140 exports: 86 stable, 34 experimental, 20 deprecated.
 
+## AudioSync
+
+### AudioSync (stable)
+
+```ts
+declare class AudioSync {
+    constructor(sink: AudioSink, fps: number);
+    apply(audio: AudioCommandState): void;
+    reset(): void;
+}
+```
+
 ## ChrTileAtlas
 
 ### NesChrTileAtlas (experimental)
@@ -1092,16 +1104,6 @@ type ApuSnapshot = {
 
 ```ts
 type AudioChannel = (typeof NES_AUDIO_CHANNELS)[number];
-```
-
-### AudioSync (stable)
-
-```ts
-declare class AudioSync {
-    constructor(sink: AudioSink, fps: number);
-    apply(apu: VirtualApu): void;
-    reset(): void;
-}
 ```
 
 ### channelMask (stable)

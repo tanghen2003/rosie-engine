@@ -14,10 +14,16 @@ const root = fileURLToPath(new URL('../../packages/', import.meta.url));
 const allowed = {
   core: [],
   nes: ['@rosie-engine/core', '@rosie-engine/core/retro'],
+  snes: ['@rosie-engine/core', '@rosie-engine/core/retro'],
   web: ['@rosie-engine/core'],
 };
 // Entry files (package.json "exports"); every other module is exported from index.ts.
-const entries = { core: ['index.ts', 'retro.ts', 'lint.ts'], nes: ['index.ts'], web: ['index.ts'] };
+const entries = {
+  core: ['index.ts', 'retro.ts', 'lint.ts'],
+  nes: ['index.ts'],
+  snes: ['index.ts'],
+  web: ['index.ts'],
+};
 const problems = [];
 let count = 0;
 for (const pkg of Object.keys(allowed)) {

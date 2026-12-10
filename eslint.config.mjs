@@ -35,7 +35,10 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: [{ name: '@rosie-engine/nes', message: 'core must not depend on nes.' }],
+          paths: [
+            { name: '@rosie-engine/nes', message: 'core must not depend on nes.' },
+            { name: '@rosie-engine/snes', message: 'core must not depend on snes.' },
+          ],
           patterns: [
             gameCode,
             { group: ['../../*'], message: 'Relative imports must stay inside the package.' },
@@ -90,6 +93,52 @@ export default tseslint.config(
       ],
     },
   },
+  // Saltwind Saga layers: content ← sim ← present ← host.
+  {
+    files: ['games/saltwind-saga/src/content/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['../*', '@rosie-engine/*'], message: 'content is data: no imports.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['games/saltwind-saga/src/sim/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../present/*', '../host/*', '../game.js', '../index.js'],
+              message: 'sim must not depend on present or host.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['games/saltwind-saga/src/present/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../host/*', '../game.js', '../index.js'],
+              message: 'present must not depend on host.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Determinism: simulation code must give the same result in every engine. The engine's
   // own core and nes code follows the same rules, except two host-side modules: ReplaySession
   // reads the wall clock on purpose (to spread verification work across frames), and
@@ -98,8 +147,11 @@ export default tseslint.config(
     files: [
       'packages/core/src/**/*.ts',
       'packages/nes/src/**/*.ts',
+      'packages/snes/src/**/*.ts',
       'games/lumen-spire/src/sim/**/*.ts',
       'games/lumen-spire/src/game.ts',
+      'games/saltwind-saga/src/sim/**/*.ts',
+      'games/saltwind-saga/src/game.ts',
     ],
     ignores: ['packages/core/src/ReplaySession.ts', 'packages/nes/src/SpriteAtlas.ts'],
     rules: DETERMINISM_RULES,

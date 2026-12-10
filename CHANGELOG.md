@@ -3,6 +3,29 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
+## Unreleased (0.14.0)
+
+**Added**
+
+- `@rosie-engine/snes` (experimental): a virtual SNES. `SnesConsole`, `VirtualSnesPpu`
+  (BG modes 0, 1, 3 and 7, 2/4/8 bpp tiles, 16x16 BG tiles, map sizes up to 64x64, 128
+  sprites in all six size pairs, main and sub screens, color math, master brightness,
+  forced blank, mosaic, per-scanline HDMA writes), `SnesRenderer` (per-line priority by
+  mode, 32-sprite and 34-sliver line limits), tile and color helpers, `SnesTileBank`,
+  Mode 7 helpers (`mode7Matrix`, `mode7Perspective`), `VirtualSnesAudio` and the 12-button
+  controller. Tests: `tests/synthetic/snes-video.test.mjs`.
+- `AudioSync` and its input type `AudioCommandState` in `@rosie-engine/core`, so any
+  console's command-model sound unit can drive an `AudioSink`.
+- `STANDARD_GAMEPAD` (web) also reports `pad-x`, `pad-y`, `pad-l` and `pad-r`.
+- `games/saltwind-saga`: an original SNES-style JRPG demo (village, field, shrine, speed
+  gauge battles, a boss and an ending), with a bot that plays it to the end in its tests.
+
+**Changed**
+
+- `@rosie-engine/nes` re-exports `AudioSync` from core instead of defining it. Its
+  behaviour is the same; `apply` now takes any `AudioCommandState` (a `VirtualApu` is one).
+  Lumen Spire's golden output is unchanged.
+
 ## 0.13.0
 
 The engine is named **ROSIE** (Retro Online Sprite Interactive Engine), Rosie for short.

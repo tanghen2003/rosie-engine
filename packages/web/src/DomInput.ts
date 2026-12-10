@@ -10,7 +10,8 @@ type GamepadLike = { buttons: readonly { pressed: boolean }[]; axes: readonly nu
 type GamepadMap = Readonly<Record<string, (pad: GamepadLike) => boolean>>;
 
 const btn = (i: number) => (p: GamepadLike) => !!p.buttons[i]?.pressed;
-// The W3C "standard" gamepad layout: d-pad or left stick, A/B faces, Select/Start.
+// The W3C "standard" gamepad layout: d-pad or left stick, the four faces by position
+// (a bottom, b right, x left, y top), the shoulders, Select/Start.
 const STANDARD_GAMEPAD: GamepadMap = {
   'pad-left': (p) => btn(14)(p) || (p.axes[0] ?? 0) < -0.5,
   'pad-right': (p) => btn(15)(p) || (p.axes[0] ?? 0) > 0.5,
@@ -18,6 +19,10 @@ const STANDARD_GAMEPAD: GamepadMap = {
   'pad-down': (p) => btn(13)(p) || (p.axes[1] ?? 0) > 0.5,
   'pad-a': btn(0),
   'pad-b': btn(1),
+  'pad-x': btn(2),
+  'pad-y': btn(3),
+  'pad-l': btn(4),
+  'pad-r': btn(5),
   'pad-select': btn(8),
   'pad-start': btn(9),
 };

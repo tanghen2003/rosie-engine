@@ -1,17 +1,17 @@
 # ROSIE — Retro Online Sprite Interactive Engine
 
-`@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/web`. Rosie for short; called
+`@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`, `@rosie-engine/web`. Rosie for short; called
 retro-engine (`@retro-engine/*`) before 0.13.0.
 
-A small engine for deterministic, NES-style browser games. A game is a pure step function
+A small engine for deterministic, NES- and SNES-style browser games. A game is a pure step function
 plus a presenter that writes to a virtual console. The engine runs it in real time, records
 every frame's input, and can prove a session replays identically. Nothing here contains game
 code or game data. The engine tests use synthetic data only.
 
 Current version: **0.13.0**
 
-License: the engine packages (`packages/core`, `packages/nes`, `packages/web`) are MIT; see
-the `LICENSE` file in each. The example game in `games/lumen-spire` is not covered by it. `CHANGELOG.md` lists every change and migration note.
+License: the engine packages (`packages/core`, `packages/nes`, `packages/snes`, `packages/web`) are MIT; see
+the `LICENSE` file in each. The example games in `games/lumen-spire` and `games/saltwind-saga` are not covered by it. `CHANGELOG.md` lists every change and migration note.
 
 ```sh
 npm install        # links the workspace packages
@@ -20,19 +20,22 @@ npm run check      # lint + test + format check
 npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run build:game # example game → games/lumen-spire/dist-web/index.html
+npm run build:saltwind # SNES example → games/saltwind-saga/dist-web/index.html
 ```
 
 ## Layout
 
 ```
-package.json            npm workspaces: packages/core, packages/nes, packages/web, games/lumen-spire
+package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, games/*
 tsconfig.base.json      shared strict compiler options
 tsconfig.json           solution file: project references (tsc -b)
 packages/
   core/                 @rosie-engine/core — no dependencies
   nes/                  @rosie-engine/nes  — depends on core
+  snes/                 @rosie-engine/snes — depends on core (experimental)
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
-games/lumen-spire/      example game built on the engine (see its README)
+games/lumen-spire/      NES example game built on the engine (see its README)
+games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 tests/                  engine suites; import only by package name
 bench/                  benchmark; imports only by package name
 ```
@@ -43,13 +46,13 @@ line like the source. Published sizes: core 22 kB, nes 25 kB, web 6 kB (packed).
 
 Rules, each enforced by a check:
 
-| Rule                                                                        | Enforced by                                                              |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `core` imports no package; `nes` imports only core; `web` imports only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
-| Relative imports stay inside their package                                  | `clean-source.test.mjs`, ESLint                                          |
-| Every source file is exported from its `index.ts`                           | `clean-source.test.mjs`                                                  |
-| No ROM address annotations (`$XXXX`)                                        | `clean-source.test.mjs`                                                  |
-| Tests and benchmark use the public API only                                 | all imports are by package name                                          |
+| Rule                                                                | Enforced by                                                              |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; `nes`, `snes` and `web` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                          | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is exported from its `index.ts`                   | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                         | all imports are by package name                                          |
 
 ## How a game uses the engine
 
@@ -131,6 +134,19 @@ planned to drop them in 2.0.
 Not modelled: sprite-0 hit, the sprite overflow flag, colour emphasis and greyscale,
 mid-scanline register changes, and mapper features (bank switching, IRQ). Splits are per
 scanline. The APU model holds commands, not waveforms.
+
+### `@rosie-engine/snes`: virtual SNES hardware (experimental)
+
+| Area            | Modules                                                                                                                                                                                                                                                                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Virtual console | `SnesConsole` (video + audio + renderer as one 256x224 output), `VirtualSnesPpu` (64 KiB VRAM in words, 256-color CGRAM, 128-sprite OAM via `setSprites`, BG modes 0/1/3/7, 8x8 and 16x16 BG tiles, map sizes up to 64x64, main/sub screens, color math, master brightness, mosaic, Mode 7 registers, `setHdma` per-scanline writes), `SnesRenderer` |
+| Tiles & color   | `encodeTile`/`decodeTile`/`tilePixel` (2, 4 and 8 bpp planar), `mapEntry`/`readMapEntry`, `SnesTileBank` (deduplicates tiles, mirrored ones included), `sliceTiles`, `rgb15`/`toRgb15`/`rgb24`/`mixRgb15` (BGR555)                                                                                                                                   |
+| Mode 7          | `mode7Words` (pack the 128x128 plane), `mode7Matrix` (rotate and zoom), `mode7Perspective` (a perspective floor as one matrix per line through HDMA)                                                                                                                                                                                                 |
+| Sound & input   | `VirtualSnesAudio` (eight-voice command model; `AudioSync` from core plays it), `SNES_PAD`/`SNES_BUTTON` (12 buttons), `SNES_KEYBOARD`, `SNES_GAMEPAD`                                                                                                                                                                                               |
+
+Not modelled: windows, hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace,
+direct color, EXTBG. HDMA writes are plain data that apply from their line onward. Like
+the NES APU, the sound unit holds commands, not waveforms.
 
 ### `@rosie-engine/web`: browser host pieces
 

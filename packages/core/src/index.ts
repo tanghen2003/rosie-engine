@@ -2,6 +2,7 @@
 // Retro-behaviour helpers (CycleBudget, FrameScheduler, MaskedTileLookup, ScrollCamera,
 // SoundArbiter) live in '@rosie-engine/core/retro'; they are re-exported here for 1.x.
 export * from './Animation.js';
+export * from './AudioSync.js';
 export * from './BehaviorRecorder.js';
 export * from './BoundedEventQueue.js';
 export * from './Buttons.js';

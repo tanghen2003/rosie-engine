@@ -1,0 +1,472 @@
+// Turns VirtualSnesPpu state into a 256x224 RGBA frame, one scanline at a time.
+//
+// Per line:
+// 1. HDMA writes for the line are applied to a working copy of the registers (and of the
+//    CGRAM entries they touch); the PPU itself is never changed.
+// 2. Each enabled background layer and the sprites are drawn into line buffers of
+//    CGRAM indices (0 = transparent) with a depth taken from the mode's priority order.
+// 3. Main screen and (when color math uses it) sub screen keep the front-most pixel;
+//    the backdrop is CGRAM 0 on the main screen and the fixed color on the sub screen.
+// 4. Color math, then master brightness, then BGR555 → RGBA.
+//
+// Priority order, front to back (H/L = tile priority bit set/clear, OBJn = sprite priority):
+//   mode 0  OBJ3 BG1H BG2H OBJ2 BG1L BG2L OBJ1 BG3H BG4H OBJ0 BG3L BG4L
+//   mode 1  OBJ3 BG1H BG2H OBJ2 BG1L BG2L OBJ1 BG3H OBJ0 BG3L   (BG3H first with bg3Priority)
+//   mode 3  OBJ3 BG1H OBJ2 BG2H OBJ1 BG1L OBJ0 BG2L
+//   mode 7  OBJ3 OBJ2 OBJ1 BG1 OBJ0
+// Sprites: lower OAM index wins over higher where they overlap, then the winner sits at
+// its own priority. At most 32 sprites and 34 8-pixel slivers per line when
+// `spriteLimit` is on (the rest are counted in droppedSprites).
+import { VirtualSnesPpu, SNES_WIDTH, SNES_HEIGHT, Mode7Regs, BgMode } from './VirtualSnesPpu.js';
+import { expand5 } from './SnesColor.js';
+
+type SnesRenderOptions = {
+  spriteLimit?: boolean;
+  // Layer bits (LAYER) to leave out, for debug views.
+  hideLayers?: number;
+  // Receives the final BGR555 color of every pixel, for tests and hashing.
+  colors?: Uint16Array;
+};
+
+// Depth per (layer, priority): higher is in front. Index: BG n (0..3) * 2 + priority bit,
+// sprites at 8 + priority (0..3). 0 = not shown in this mode.
+function depthTable(mode: BgMode, bg3Priority: boolean): Int8Array {
+  const order: string[] =
+    mode === 0
+      ? ['O3', '0H', '1H', 'O2', '0L', '1L', 'O1', '2H', '3H', 'O0', '2L', '3L']
+      : mode === 1
+        ? bg3Priority
+          ? ['2H', 'O3', '0H', '1H', 'O2', '0L', '1L', 'O1', 'O0', '2L']
+          : ['O3', '0H', '1H', 'O2', '0L', '1L', 'O1', '2H', 'O0', '2L']
+        : mode === 3
+          ? ['O3', '0H', 'O2', '1H', 'O1', '0L', 'O0', '1L']
+          : ['O3', 'O2', 'O1', '0L', 'O0'];
+  const t = new Int8Array(12);
+  order.forEach((k, i) => {
+    const depth = order.length - i;
+    if (k[0] === 'O') t[8 + Number(k[1])] = depth;
+    else t[Number(k[0]) * 2 + (k[1] === 'H' ? 1 : 0)] = depth;
+    // Mode 7 has no tile priority: both slots of BG1 share the depth.
+    if (k === '0L' && mode === 7) t[1] = depth;
+  });
+  return t;
+}
+
+// Bits per pixel of each BG in a mode (0 = layer absent).
+const LAYER_BPP: Record<BgMode, readonly number[]> = {
+  0: [2, 2, 2, 2],
+  1: [4, 4, 2, 0],
+  3: [8, 4, 0, 0],
+  7: [8, 0, 0, 0],
+};
+
+const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
+const OBJ = 4,
+  BACK = 5;
+
+// Mode 7 coordinates are 13-bit signed; the scroll minus center term is 10-bit signed.
+const s13 = (v: number) => ((v & 0x1fff) ^ 0x1000) - 0x1000;
+const clip10 = (v: number) => (v & 0x2000 ? v | ~0x3ff : v & 0x3ff);
+
+class SnesRenderer {
+  // Per layer line buffers: CGRAM index (0 = transparent) and the tile priority bit.
+  private readonly bgIndex = [0, 1, 2, 3].map(() => new Uint8Array(SNES_WIDTH));
+  private readonly bgPrio = [0, 1, 2, 3].map(() => new Uint8Array(SNES_WIDTH));
+  private readonly objIndex = new Uint8Array(SNES_WIDTH);
+  private readonly objPrio = new Uint8Array(SNES_WIDTH);
+  private readonly objOwner = new Int16Array(SNES_WIDTH);
+  private readonly mainColor = new Uint8Array(SNES_WIDTH);
+  private readonly mainDepth = new Int8Array(SNES_WIDTH);
+  private readonly mainSource = new Uint8Array(SNES_WIDTH);
+  private readonly subColor = new Uint8Array(SNES_WIDTH);
+  private readonly subDepth = new Int8Array(SNES_WIDTH);
+  private readonly cgram = new Uint16Array(256);
+  private readonly lineSprites = new Int16Array(128);
+  // Sprites (or slivers) dropped by the per-line limits in the last frame.
+  droppedSprites = 0;
+
+  render(ppu: VirtualSnesPpu, out: Uint8ClampedArray, options: SnesRenderOptions = {}): void {
+    if (out.length < SNES_WIDTH * SNES_HEIGHT * 4) throw new RangeError('output too small');
+    const limit = options.spriteLimit ?? true;
+    const hide = options.hideLayers ?? 0;
+    this.droppedSprites = 0;
+    const cgram = this.cgram;
+    cgram.set(ppu.cgram);
+    const depth = depthTable(ppu.mode, ppu.bg3Priority);
+    const bpp = LAYER_BPP[ppu.mode];
+    // Working registers for HDMA.
+    const scroll = ppu.bg.map((l) => [l.scrollX, l.scrollY] as [number, number]);
+    let fixed = ppu.fixedColor,
+      bright = ppu.brightness,
+      main = ppu.mainScreen,
+      sub = ppu.subScreen;
+    const m7: Mode7Regs = { ...ppu.mode7 };
+    const hdma = ppu.hdma;
+    let h = 0;
+    const words =
+      out.byteOffset % 4 === 0
+        ? new Uint32Array(out.buffer, out.byteOffset, SNES_WIDTH * SNES_HEIGHT)
+        : undefined;
+    const math = ppu.colorMath;
+    const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
+
+    for (let y = 0; y < SNES_HEIGHT; y++) {
+      for (; h < hdma.length && hdma[h]!.line <= y; h++) {
+        const w = hdma[h]!;
+        if (w.target === 'scroll') scroll[w.bg] = [w.x, w.y];
+        else if (w.target === 'fixedColor') fixed = w.color & 0x7fff;
+        else if (w.target === 'brightness') bright = w.value;
+        else if (w.target === 'mode7') {
+          m7.a = w.a;
+          m7.b = w.b;
+          m7.c = w.c;
+          m7.d = w.d;
+        } else if (w.target === 'cgram') cgram[w.index] = w.color & 0x7fff;
+        else if (w.target === 'mainScreen') main = w.mask;
+        else sub = w.mask;
+      }
+      const row = y * SNES_WIDTH;
+      if (ppu.forceBlank || bright === 0) {
+        this.emit(out, words, row, 0, options.colors);
+        continue;
+      }
+      const shown = (main | sub) & ~hide;
+      const useSub = math.subScreen && math.layers !== 0;
+      // Backgrounds.
+      for (let l = 0; l < 4; l++) {
+        if (!bpp[l] || !(shown & (1 << l))) continue;
+        const layer = ppu.bg[l]!;
+        const my = layer.mosaic && mosaic > 1 ? y - (y % mosaic) : y;
+        if (ppu.mode === 7) this.drawMode7(ppu, m7, my);
+        else this.drawBg(ppu, l, bpp[l]!, scroll[l]![0], scroll[l]![1], my);
+        if (layer.mosaic && mosaic > 1) {
+          const ix = this.bgIndex[l]!,
+            pr = this.bgPrio[l]!;
+          for (let x = 0; x < SNES_WIDTH; x++) {
+            const sx = x - (x % mosaic);
+            ix[x] = ix[sx]!;
+            pr[x] = pr[sx]!;
+          }
+        }
+      }
+      const objShown = (shown & 16) !== 0;
+      if (objShown) this.drawSprites(ppu, y, limit);
+
+      this.compose(
+        this.mainColor,
+        this.mainDepth,
+        this.mainSource,
+        main & ~hide,
+        depth,
+        bpp,
+        objShown,
+      );
+      if (useSub)
+        this.compose(this.subColor, this.subDepth, null, sub & ~hide, depth, bpp, objShown);
+
+      // Color math and output.
+      this.emitMath(out, words, row, cgram, fixed, bright, useSub, math, options.colors);
+    }
+  }
+
+  // Keeps the front-most pixel of the layers in `mask` (color 0 = backdrop).
+  private compose(
+    color: Uint8Array,
+    dep: Int8Array,
+    source: Uint8Array | null,
+    mask: number,
+    depth: Int8Array,
+    bpp: readonly number[],
+    objShown: boolean,
+  ) {
+    color.fill(0);
+    dep.fill(0);
+    if (source) source.fill(BACK);
+    for (let l = 0; l < 4; l++) {
+      if (!bpp[l] || !(mask & (1 << l))) continue;
+      const ix = this.bgIndex[l]!,
+        pr = this.bgPrio[l]!;
+      const d0 = depth[l * 2]!,
+        d1 = depth[l * 2 + 1]!;
+      for (let x = 0; x < SNES_WIDTH; x++) {
+        const c = ix[x]!;
+        if (!c) continue;
+        const d = pr[x] ? d1 : d0;
+        if (d > dep[x]!) {
+          dep[x] = d;
+          color[x] = c;
+          if (source) source[x] = l;
+        }
+      }
+    }
+    if (objShown && mask & 16) {
+      const ix = this.objIndex,
+        pr = this.objPrio;
+      for (let x = 0; x < SNES_WIDTH; x++) {
+        const c = ix[x]!;
+        if (!c) continue;
+        const d = depth[8 + pr[x]!]!;
+        if (d > dep[x]!) {
+          dep[x] = d;
+          color[x] = c;
+          // Only sprite palettes 4-7 (CGRAM 192-255) take part in color math.
+          if (source) source[x] = c >= 192 ? OBJ : OBJ + 2;
+        }
+      }
+    }
+  }
+
+  private emitMath(
+    out: Uint8ClampedArray,
+    words: Uint32Array | undefined,
+    row: number,
+    cgram: Uint16Array,
+    fixed: number,
+    bright: number,
+    useSub: boolean,
+    math: { layers: number; subtract: boolean; half: boolean },
+    colors: Uint16Array | undefined,
+  ) {
+    const mc = this.mainColor,
+      src = this.mainSource,
+      sc = this.subColor;
+    for (let x = 0; x < SNES_WIDTH; x++) {
+      let c = cgram[mc[x]!]!;
+      const s = src[x]!;
+      const bit = s === BACK ? 32 : s === OBJ ? 16 : s === OBJ + 2 ? 0 : 1 << s;
+      if (math.layers & bit) {
+        const subIndex = sc[x]!;
+        const subIsBackdrop = !useSub || subIndex === 0;
+        const other = useSub && subIndex ? cgram[subIndex]! : fixed;
+        // Hardware: halving is skipped when the sub screen shows its backdrop.
+        const half = math.half && !(useSub && subIsBackdrop);
+        let r = c & 31,
+          g = (c >> 5) & 31,
+          b = (c >> 10) & 31;
+        const r2 = other & 31,
+          g2 = (other >> 5) & 31,
+          b2 = (other >> 10) & 31;
+        if (math.subtract) {
+          r = Math.max(0, r - r2);
+          g = Math.max(0, g - g2);
+          b = Math.max(0, b - b2);
+        } else {
+          r += r2;
+          g += g2;
+          b += b2;
+        }
+        if (half) {
+          r >>= 1;
+          g >>= 1;
+          b >>= 1;
+        }
+        c = Math.min(31, r) | (Math.min(31, g) << 5) | (Math.min(31, b) << 10);
+      }
+      if (bright < 15) {
+        const k = bright + 1;
+        c =
+          (((c & 31) * k) >> 4) |
+          (((((c >> 5) & 31) * k) >> 4) << 5) |
+          (((((c >> 10) & 31) * k) >> 4) << 10);
+      }
+      if (colors) colors[row + x] = c;
+      this.put(out, words, row + x, c);
+    }
+  }
+
+  private emit(
+    out: Uint8ClampedArray,
+    words: Uint32Array | undefined,
+    row: number,
+    color: number,
+    colors: Uint16Array | undefined,
+  ) {
+    for (let x = 0; x < SNES_WIDTH; x++) {
+      if (colors) colors[row + x] = color;
+      this.put(out, words, row + x, color);
+    }
+  }
+
+  private put(out: Uint8ClampedArray, words: Uint32Array | undefined, i: number, c: number) {
+    const r = expand5(c),
+      g = expand5(c >> 5),
+      b = expand5(c >> 10);
+    if (words)
+      words[i] = LITTLE_ENDIAN
+        ? ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0
+        : ((r << 24) | (g << 16) | (b << 8) | 255) >>> 0;
+    else {
+      out[i * 4] = r;
+      out[i * 4 + 1] = g;
+      out[i * 4 + 2] = b;
+      out[i * 4 + 3] = 255;
+    }
+  }
+
+  // One line of a tiled background into bgIndex/bgPrio.
+  private drawBg(ppu: VirtualSnesPpu, l: number, bpp: number, sx: number, sy: number, y: number) {
+    const layer = ppu.bg[l]!;
+    const vram = ppu.vram;
+    const ix = this.bgIndex[l]!,
+      pr = this.bgPrio[l]!;
+    const tileSize = layer.bigTiles ? 16 : 8;
+    const mapW = (layer.mapSize & 1 ? 64 : 32) * tileSize,
+      mapH = (layer.mapSize & 2 ? 64 : 32) * tileSize;
+    const wy = (((sy + y) % mapH) + mapH) % mapH;
+    const row = Math.floor(wy / tileSize);
+    const fineY = wy % tileSize;
+    const words = bpp * 4;
+    // Mode 0 gives each BG its own 32 colors; other 2bpp/4bpp layers share 0-127.
+    const palBase = ppu.mode === 0 ? l * 32 : 0;
+    const palStride = bpp === 2 ? 4 : bpp === 4 ? 16 : 0;
+    let x = 0;
+    while (x < SNES_WIDTH) {
+      const wx = (((sx + x) % mapW) + mapW) % mapW;
+      const col = Math.floor(wx / tileSize);
+      const entry = vram[ppu.mapAddress(l, col, row)]!;
+      let tile = entry & 0x3ff;
+      const hflip = entry & 0x4000,
+        vflip = entry & 0x8000;
+      const prio = entry & 0x2000 ? 1 : 0;
+      const pal = palBase + ((entry >> 10) & 7) * palStride;
+      let ty = vflip ? tileSize - 1 - fineY : fineY;
+      const fx0 = wx % tileSize;
+      if (tileSize === 16) {
+        if (ty >= 8) tile += 16;
+        ty &= 7;
+      }
+      for (let fx = fx0; fx < tileSize && x < SNES_WIDTH; fx++, x++) {
+        let px = hflip ? tileSize - 1 - fx : fx;
+        let t = tile;
+        if (px >= 8) {
+          t += 1;
+          px -= 8;
+        }
+        const base = (layer.chars + (t & 0x3ff) * words) & 0x7fff;
+        const bit = 7 - px;
+        let c = 0;
+        for (let pair = 0; pair < bpp >> 1; pair++) {
+          const w = vram[(base + pair * 8 + ty) & 0x7fff]!;
+          c |= ((w >> bit) & 1) << (pair * 2);
+          c |= ((w >> (bit + 8)) & 1) << (pair * 2 + 1);
+        }
+        ix[x] = c ? pal + c : 0;
+        pr[x] = prio;
+      }
+    }
+  }
+
+  // One line of the Mode 7 plane (128x128 tiles of 8x8, 8bpp) into BG1's buffers.
+  // VRAM word i holds map byte i (low) and pixel byte i (high): the map is 128x128 bytes,
+  // tile t's pixel (x, y) is the high byte of word t * 64 + y * 8 + x.
+  private drawMode7(ppu: VirtualSnesPpu, m: Mode7Regs, y: number) {
+    const vram = ppu.vram;
+    const ix = this.bgIndex[0]!,
+      pr = this.bgPrio[0]!;
+    pr.fill(0);
+    const a = m.a,
+      b = m.b,
+      c = m.c,
+      d = m.d;
+    const x0 = s13(m.centerX),
+      y0 = s13(m.centerY),
+      hofs = s13(m.scrollX),
+      vofs = s13(m.scrollY);
+    const sy = m.flipY ? 255 - y : y;
+    const hx = clip10(hofs - x0),
+      vy = clip10(vofs - y0);
+    const baseX = ((a * hx) & ~63) + ((b * vy) & ~63) + ((b * sy) & ~63) + (x0 << 8);
+    const baseY = ((c * hx) & ~63) + ((d * vy) & ~63) + ((d * sy) & ~63) + (y0 << 8);
+    for (let x = 0; x < SNES_WIDTH; x++) {
+      const sx = m.flipX ? 255 - x : x;
+      const px = (baseX + a * sx) >> 8,
+        py = (baseY + c * sx) >> 8;
+      const outside = px < 0 || px > 1023 || py < 0 || py > 1023;
+      if (outside && m.wrap === 'clear') {
+        ix[x] = 0;
+        continue;
+      }
+      const tx = px & 1023,
+        ty = py & 1023;
+      const tile = outside && m.wrap === 'tile0' ? 0 : vram[(ty >> 3) * 128 + (tx >> 3)]! & 0xff;
+      ix[x] = vram[tile * 64 + (ty & 7) * 8 + (tx & 7)]! >> 8;
+    }
+  }
+
+  // Sprites on line y into objIndex/objPrio; lower OAM index wins.
+  private drawSprites(ppu: VirtualSnesPpu, y: number, limit: boolean) {
+    const ix = this.objIndex,
+      pr = this.objPrio,
+      owner = this.objOwner;
+    ix.fill(0);
+    owner.fill(-1);
+    const sizes = [ppu.spriteSize(false), ppu.spriteSize(true)];
+    const oam = ppu.oam;
+    let count = 0;
+    for (let i = 0; i < 128; i++) {
+      const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
+      const size = sizes[hi >> 1]!;
+      const x9 = oam[i * 4]! | ((hi & 1) << 8);
+      const left = x9 >= 256 ? x9 - 512 : x9;
+      if (left <= -size) continue;
+      const row = (y - oam[i * 4 + 1]!) & 255;
+      if (row >= size) continue;
+      if (count === 32 && limit) {
+        this.droppedSprites++;
+        continue;
+      }
+      this.lineSprites[count++] = i;
+    }
+    const tableBase = ppu.obj.chars,
+      second = ppu.obj.chars + (ppu.obj.gap + 1) * 0x1000;
+    let slivers = 0;
+    for (let k = 0; k < count; k++) {
+      const i = this.lineSprites[k]!;
+      const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
+      const size = sizes[hi >> 1]!;
+      const x9 = oam[i * 4]! | ((hi & 1) << 8);
+      const left = x9 >= 256 ? x9 - 512 : x9;
+      const attr = oam[i * 4 + 3]!;
+      const name = oam[i * 4 + 2]!;
+      const base = attr & 1 ? second : tableBase;
+      let r = (y - oam[i * 4 + 1]!) & 255;
+      if (attr & 0x80) r = size - 1 - r;
+      const pal = 128 + ((attr >> 1) & 7) * 16;
+      const prio = (attr >> 4) & 3;
+      const hflip = attr & 0x40;
+      const col0 = name & 15,
+        row0 = name >> 4;
+      const tileRow = ((row0 + (r >> 3)) & 15) << 4;
+      for (let tx = 0; tx < size; tx += 8) {
+        const sxl = left + tx;
+        if (sxl <= -8 || sxl >= SNES_WIDTH) continue;
+        if (limit && slivers === 34) {
+          this.droppedSprites++;
+          break;
+        }
+        slivers++;
+        const ptx = hflip ? size - 8 - tx : tx;
+        const tile = tileRow | ((col0 + (ptx >> 3)) & 15);
+        const addr = (base + tile * 16) & 0x7fff;
+        const w0 = ppu.vram[(addr + (r & 7)) & 0x7fff]!,
+          w1 = ppu.vram[(addr + 8 + (r & 7)) & 0x7fff]!;
+        for (let px = 0; px < 8; px++) {
+          const x = sxl + px;
+          if (x < 0 || x >= SNES_WIDTH || owner[x]! !== -1) continue;
+          const bit = hflip ? px : 7 - px;
+          const c =
+            ((w0 >> bit) & 1) |
+            (((w0 >> (bit + 8)) & 1) << 1) |
+            (((w1 >> bit) & 1) << 2) |
+            (((w1 >> (bit + 8)) & 1) << 3);
+          if (!c) continue;
+          owner[x] = i;
+          ix[x] = pal + c;
+          pr[x] = prio;
+        }
+      }
+    }
+  }
+}
+
+export { SnesRenderer, SnesRenderOptions };

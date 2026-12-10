@@ -8,7 +8,7 @@
 // - One music track at a time, with a frame position that survives pause/resume.
 // - One sound effect voice: a lower-priority request is refused, equal or higher
 //   replaces it (SoundArbiter). While active it mutes the music channels in its mask.
-import { AudioSink } from '@rosie-engine/core';
+import { AudioSink, AudioSync } from '@rosie-engine/core';
 import { SoundArbiter, ActiveSound } from '@rosie-engine/core/retro';
 
 const NES_AUDIO_CHANNELS = ['pulse1', 'pulse2', 'triangle', 'noise', 'dmc'] as const;
@@ -100,71 +100,7 @@ class VirtualApu {
   }
 }
 
-// Playback side: AudioSink (from @rosie-engine/core, re-exported here).
-
-// Sends only the differences between the APU state and what the sink last received.
-// Call once per presented frame. Music is restarted only when the track changes,
-// playback starts or stops, or the position jumps (restore, seek, skipped frames).
-class AudioSync {
-  private track: string | null = null;
-  private playing = false;
-  private lastFrame = -1;
-  private lastPosition = 0;
-  private sfxKey: string | null = null;
-  private muted = 0;
-
-  constructor(
-    private readonly sink: AudioSink,
-    private readonly fps: number,
-  ) {
-    if (!(fps > 0)) throw new RangeError('fps');
-  }
-
-  apply(apu: VirtualApu): void {
-    const m = apu.music;
-    const wantTrack = m?.track ?? null,
-      wantPlaying = !!m?.playing;
-    // Continuous playback: same frame or the next one, with the position following it.
-    // Anything else (restore, seek, skipped frames) restarts the music at the new position.
-    const step = apu.frame - this.lastFrame;
-    const jumped =
-      !!m &&
-      m.playing &&
-      this.playing &&
-      (step < 0 || step > 1 || m.position !== this.lastPosition + step);
-    if (wantTrack !== this.track || wantPlaying !== this.playing || jumped) {
-      if (this.playing) this.sink.stopMusic();
-      if (m && wantPlaying) this.sink.startMusic(m.track, m.position / this.fps);
-    }
-    this.track = wantTrack;
-    this.playing = wantPlaying;
-    this.lastFrame = apu.frame;
-    this.lastPosition = m?.position ?? 0;
-
-    const s = apu.sfx;
-    const key = s ? `${s.id}@${s.end}` : null;
-    if (key !== this.sfxKey) {
-      if (this.sfxKey !== null) this.sink.stopSfx();
-      if (s) this.sink.playSfx(s.id, (s.end - apu.frame) / this.fps);
-      this.sfxKey = key;
-    }
-    const muted = apu.mutedChannels;
-    if (muted !== this.muted) {
-      this.sink.setMutedChannels(muted);
-      this.muted = muted;
-    }
-  }
-
-  // Forget what was sent (after the sink was recreated).
-  reset(): void {
-    this.track = null;
-    this.playing = false;
-    this.lastFrame = -1;
-    this.lastPosition = 0;
-    this.sfxKey = null;
-    this.muted = 0;
-  }
-}
+// Playback side: AudioSink and AudioSync (from @rosie-engine/core, re-exported here).
 
 export {
   AudioChannel,

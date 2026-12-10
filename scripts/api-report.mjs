@@ -21,6 +21,7 @@ const ENTRIES = [
   ['core-retro', 'core', 'retro', '@rosie-engine/core/retro'],
   ['core-lint', 'core', 'lint', '@rosie-engine/core/lint'],
   ['nes', 'nes', 'index', '@rosie-engine/nes'],
+  ['snes', 'snes', 'index', '@rosie-engine/snes'],
   ['web', 'web', 'index', '@rosie-engine/web'],
 ];
 
@@ -40,6 +41,15 @@ const EXPERIMENTAL = new Set([
   'SpriteAtlas',
   'ChrTileAtlas',
   'NesSpriteRaster',
+  // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
+  'SnesColor',
+  'SnesConsole',
+  'SnesController',
+  'SnesMode7',
+  'SnesRenderer',
+  'SnesTiles',
+  'VirtualSnesAudio',
+  'VirtualSnesPpu',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';
