@@ -9,7 +9,7 @@ import { DIGIT_COLORS, TITLE_LETTERS, spritePalette } from './assets.js';
 import { drawField } from './field.js';
 import { drawBattle, BATTLE_PAL } from './battle.js';
 import { drawTitle } from './title.js';
-import { loadBattle, mode1 } from './console.js';
+import { loadBattle, mode1, uiOffset } from './console.js';
 import { SpritePaletteName } from '../content/sprites.js';
 
 // Big effects win over small ones; every effect plays on the last two voices.
@@ -98,6 +98,8 @@ function present(s: State, events: readonly GameEvent[], c: SnesConsole) {
   const p = c.ppu;
   playAudio(c.audio, s, events);
   const f = new Frame();
+  // The field places sprites by the camera; other scenes keep the 256-wide layout centered.
+  if (s.scene !== 'field') f.ox = uiOffset(p);
   let hdma: HdmaWrite[] = [];
   switch (s.scene) {
     case 'title':

@@ -1,5 +1,9 @@
 // Console setup: the one-time uploads, and the per-scene tile sets and registers.
 //
+// The game is laid out for 256 pixels. On a wider console (up to MAX_WIDTH) the field
+// shows more of the map, and everything else (windows, battle, title logo) is centered:
+// uiOffset() is how far the 256-wide layout moves right.
+//
 // The BG tile area holds one set at a time (field, a battle backdrop, or the Mode 7
 // plane). The id of the loaded set is kept in VRAM itself (VRAM.marker), so a restored
 // console snapshot always knows what it holds.
@@ -9,7 +13,14 @@ import { MODE7_MAP, MODE7_PIXELS, MODE7_COLORS } from './mode7.js';
 
 const SET = { field: 1, coast: 2, shrine: 3, title: 4 } as const;
 
+// Widest picture: the field's BG1/BG2 maps are 64 tiles (512 pixels) wide and the view
+// needs one spare metatile column to stream into.
+const MAX_WIDTH = 480;
+const uiOffset = (p: VirtualSnesPpu) => (p.width - 256) >> 1;
+
 function prepareConsole(c: SnesConsole) {
+  if (c.width > MAX_WIDTH || c.height !== 224)
+    throw new RangeError(`Saltwind Saga needs a picture 256-${MAX_WIDTH} wide and 224 high`);
   const p = c.ppu;
   p.writeVram(VRAM.textChars, TEXT_WORDS);
   p.writeVram(VRAM.objChars, OBJ_WORDS);
@@ -45,10 +56,10 @@ function mode1(p: VirtualSnesPpu) {
   });
   Object.assign(p.bg[2]!, {
     tilemap: VRAM.textMap,
-    mapSize: 0,
+    mapSize: 1,
     chars: VRAM.textChars,
     bigTiles: false,
-    scrollX: 0,
+    scrollX: -uiOffset(p) & 511,
     scrollY: 0,
     mosaic: false,
   });
@@ -74,13 +85,21 @@ function loadBattle(p: VirtualSnesPpu, area: 'coast' | 'shrine') {
   swapSet(p, SET[area], () => {
     p.writeVram(VRAM.bgChars, b.words);
     p.fillVram(VRAM.bg1Map, 0x800, 0);
-    for (let r = 0; r < 18; r++)
-      p.writeVram(VRAM.bg1Map + r * 32, b.map.slice(r * 32, r * 32 + 32));
+    for (let r = 0; r < 18; r++) {
+      const row = b.map.slice(r * 32, r * 32 + 32);
+      p.writeVram(VRAM.bg1Map + r * 32, row);
+      // The second screen is the backdrop mirrored, so a wide picture sees it continue
+      // without a seam on either side.
+      p.writeVram(
+        VRAM.bg1Map + 0x400 + r * 32,
+        row.reverse().map((w) => w ^ 0x4000),
+      );
+    }
     p.writeCgram(32, b.colors);
   });
   // Backdrop color 0 shows through BG1's transparent pixels.
   p.cgram[0] = b.colors[0]!;
-  p.bg[0]!.scrollX = 0;
+  p.bg[0]!.scrollX = -uiOffset(p) & 511;
   p.bg[0]!.scrollY = 0;
 }
 
@@ -96,4 +115,4 @@ function loadTitle(p: VirtualSnesPpu) {
   Object.assign(p.mode7, { wrap: 'repeat', flipX: false, flipY: false });
 }
 
-export { SET, prepareConsole, mode1, loadField, loadBattle, loadTitle };
+export { SET, MAX_WIDTH, uiOffset, prepareConsole, mode1, loadField, loadBattle, loadTitle };

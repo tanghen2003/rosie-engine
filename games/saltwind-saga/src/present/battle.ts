@@ -15,7 +15,7 @@ import {
 } from '../sim/battle.js';
 import { Frame } from './frame.js';
 import { DIGITS, IMAGES, SpriteName } from './assets.js';
-import { loadBattle } from './console.js';
+import { loadBattle, uiOffset } from './console.js';
 
 // Battle sprite palettes.
 const PAL = { kael: 0, lyra: 1, bram: 2, fx: 3, enemyA: 4, enemyB: 5, boss: 6, digits: 7 };
@@ -59,15 +59,18 @@ function drawNumber(f: Frame, value: number | 'Miss', cx: number, y: number) {
 function drawBattle(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
   const b = s.battle!;
   loadBattle(ppu, b.area);
+  const ox = uiOffset(ppu),
+    // Extra text cells either side on a wide picture: the bottom windows reach the edges.
+    edge = (ox + 7) >> 3;
   const hdma: HdmaWrite[] = [];
   const t = s.frame;
   // The shrine's backdrop ripples: a different scroll per line (only above the menus).
   if (b.area === 'shrine') {
     for (let line = 0; line < 144; line += 2) {
       const dx = (fixedSin(line * 48 + t * 24) * 3) >> 16;
-      hdma.push({ line, target: 'scroll', bg: 0, x: dx & 511, y: 0 });
+      hdma.push({ line, target: 'scroll', bg: 0, x: (dx - ox) & 511, y: 0 });
     }
-    hdma.push({ line: 144, target: 'scroll', bg: 0, x: 0, y: 0 });
+    hdma.push({ line: 144, target: 'scroll', bg: 0, x: -ox & 511, y: 0 });
   }
 
   const anim = b.anim;
@@ -160,20 +163,21 @@ function drawBattle(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
     if (!visible) return;
     let [x, y] = enemyPos(b, i);
     if (acting('enemy', i) && anim!.t < 14) x += anim!.t < 7 ? anim!.t : 14 - anim!.t;
-    if (b.phase === 'intro') x -= Math.max(0, 40 - b.t) * 4;
+    // Slides in from past the left edge of the picture.
+    if (b.phase === 'intro') x -= Math.floor((Math.max(0, 40 - b.t) * (160 + ox)) / 40);
     if (e.kind === 'boss') y += (fixedSin(t * 20) * 3) >> 16;
     f.image(IMAGES[ENEMY_IMAGE[e.kind]], x, y, ENEMY_PAL[e.kind]);
   });
 
   // Windows: monsters on the left, party on the right; menus over the monster list.
-  f.window(0, 18, 13, 10);
+  f.window(-edge, 18, 13 + edge, 10);
   const names = new Map<string, number>();
   for (const e of b.enemies)
     if (e.hp > 0) names.set(ENEMIES[e.kind].name, (names.get(ENEMIES[e.kind].name) ?? 0) + 1);
   [...names].forEach(([name, n], row) =>
     f.print(1, 19 + row * 2, n > 1 ? `${name.split(' ')[1] ?? name} x${n}` : name, 0),
   );
-  f.window(13, 18, 19, 10);
+  f.window(13, 18, 19 + edge, 10);
   s.party.forEach((m, i) => {
     const y = 19 + i * 3;
     const lit = menu?.member === i;
@@ -196,7 +200,7 @@ function drawBattle(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
     const m = menu.member;
     if (menu.level === 'command' || menu.level === 'target') {
       const cmds = commandsOf(s, m);
-      f.window(0, 18, 13, 10);
+      f.window(-edge, 18, 13 + edge, 10);
       cmds.forEach((c, i) =>
         f.print(2, 19 + i, c, menu.level === 'command' || i === menu.command ? 0 : 1),
       );
@@ -209,7 +213,7 @@ function drawBattle(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
               (id: SkillId) => `${SKILLS[id].name.padEnd(9)}${String(SKILLS[id].mp).padStart(2)}`,
             )
           : itemList(s).map((id: ItemId) => `${ITEMS[id].name.padEnd(10)}${s.items[id]}`);
-      f.window(0, 18, 15, 10);
+      f.window(-edge, 18, 15 + edge, 10);
       list.forEach((line, i) => {
         const id = menu.level === 'skill' ? skillList(s, m)[i]! : null;
         const short = id ? s.party[m]!.mp < SKILLS[id].mp : false;

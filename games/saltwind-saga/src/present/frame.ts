@@ -1,5 +1,8 @@
 // One frame's worth of writes collected before they go to the console: the BG3 text layer
 // (windows and words), HDMA writes and the sprite list.
+//
+// Text cells are in the 256-wide layout (columns 0-31). The BG3 map is 64 wide, so on a
+// wider picture a window may also reach columns -16..-1 and 32..47, either side of it.
 import {
   HdmaWrite,
   SnesSprite,
@@ -17,9 +20,11 @@ const WINDOW_TOP = rgb15(32, 56, 200),
   WINDOW_BOTTOM = rgb15(8, 8, 72);
 
 class Frame {
-  readonly text = new Uint16Array(32 * 32);
+  readonly text = new Uint16Array(64 * 32);
   readonly hdma: HdmaWrite[] = [];
   readonly sprites: SnesSprite[] = [];
+  // Added to every sprite's X: centers screen-fixed scenes on a wide picture.
+  ox = 0;
 
   // A window of w x h cells at cell (x, y): frame, fill, and a vertical gradient of the
   // fill color done with HDMA (one CGRAM write per line per text palette).
@@ -65,8 +70,9 @@ class Frame {
   }
 
   put(x: number, y: number, word: number) {
-    if (x < 0 || x >= 32 || y < 0 || y >= 32) return;
-    this.text[y * 32 + x] = word;
+    if (x < -16 || x >= 48 || y < 0 || y >= 32) return;
+    const col = x & 63;
+    this.text[(col >> 5) * 0x400 + y * 32 + (col & 31)] = word;
   }
 
   // A packed image at screen position (x, y).
@@ -82,7 +88,7 @@ class Frame {
       // Flipped, a part's pixel u lands at w - 1 - (dx + u): the part moves to w - size - dx.
       const dx = o.hflip ? img.w - size - part.dx : part.dx;
       this.sprites.push({
-        x: x + dx,
+        x: this.ox + x + dx,
         y: (y + part.dy) & 255,
         tile: part.tile,
         palette,

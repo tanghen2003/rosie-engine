@@ -28,6 +28,14 @@ test/          a bot that plays to the ending; replay and snapshot checks
                (test/shots.mjs writes PNG screenshots of scripted input, for development)
 ```
 
+## Picture width
+
+The page runs the console up to 480 pixels wide (`MAX_WIDTH`), as wide as the window's
+shape allows, or at the SNES 256 (the Picture card; switching starts a new game). The rules
+never see the width: the field camera shows more of the map, and the windows, battles and
+title keep their 256-wide layout centered, with the battle backdrop mirrored out to the
+sides. 480 is the limit because the field maps are 64 tiles (512 pixels) wide.
+
 ## SNES features used
 
 - **Mode 7** on the title: a procedurally generated 1024x1024 sea, flown in perspective

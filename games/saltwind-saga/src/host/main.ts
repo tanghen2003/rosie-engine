@@ -7,9 +7,10 @@ import {
   ConsoleCanvas,
   STANDARD_GAMEPAD,
   bindInput,
+  pictureWidthFor,
   runFrameLoop,
 } from '@rosie-engine/web';
-import { GameEvent, SaltwindSaga, State, prepareConsole } from '../index.js';
+import { GameEvent, MAX_WIDTH, SaltwindSaga, State, prepareConsole } from '../index.js';
 import { SFX, SONGS } from '../content/sound.js';
 
 const KEYS = SNES_PAD.bindings({
@@ -64,24 +65,41 @@ const input = bindInput(mapper, {
   onOtherKey: (code) => code === 'KeyM' && (toggleMute(), true),
 });
 
-const newConsole = () => {
-  const c = new SnesConsole();
-  prepareConsole(c);
-  return c;
+// Picture width: "wide" fits the window's shape (256 to MAX_WIDTH at 224 high), "snes" is
+// the console's own 256. A console's size is fixed, so switching starts a new session.
+type PictureMode = 'wide' | 'snes';
+let pictureMode: PictureMode = 'wide';
+const pictureWidth = () =>
+  pictureMode === 'snes'
+    ? 256
+    : pictureWidthFor(innerWidth, innerHeight, 224, { min: 256, max: MAX_WIDTH });
+
+const newSession = (width: number) => {
+  const newConsole = () => {
+    const c = new SnesConsole({ width });
+    prepareConsole(c);
+    return c;
+  };
+  const s = new ReplaySession<State, GameEvent, SnesConsole, FrameInput>({
+    game: SaltwindSaga,
+    output: newConsole(),
+    createOutput: newConsole,
+    seed: crypto.getRandomValues(new Uint32Array(1))[0]!,
+    frameMs: 1000 / 60,
+    readInput: () => mapper.sampleFrame(),
+    idleInput: { held: 0 },
+    // "Watch last battle" replays from the moment a battle began to a second after it ended.
+    isRunStart: (events) => events.some((e) => e.type === 'battle' && e.begins),
+    isRunEnd: (events) => events.some((e) => e.type === 'battle' && !e.begins),
+    endTail: 60,
+  });
+  s.onReplayEnd = onReplayEnd;
+  canvas.width = width;
+  canvas.height = 224;
+  document.body.style.setProperty('--pic-w', String(width));
+  document.body.classList.toggle('wide', width > 256);
+  return s;
 };
-const session = new ReplaySession<State, GameEvent, SnesConsole, FrameInput>({
-  game: SaltwindSaga,
-  output: newConsole(),
-  createOutput: newConsole,
-  seed: crypto.getRandomValues(new Uint32Array(1))[0]!,
-  frameMs: 1000 / 60,
-  readInput: () => mapper.sampleFrame(),
-  idleInput: { held: 0 },
-  // "Watch last battle" replays from the moment a battle began to a second after it ended.
-  isRunStart: (events) => events.some((e) => e.type === 'battle' && e.begins),
-  isRunEnd: (events) => events.some((e) => e.type === 'battle' && !e.begins),
-  endTail: 60,
-});
 
 let sync = new AudioSync(sink, 60);
 const resetAudio = () => {
@@ -89,13 +107,33 @@ const resetAudio = () => {
   sink.stopSfx();
   sync = new AudioSync(sink, 60);
 };
-session.onReplayEnd = (r) => {
+function onReplayEnd(r: { frames: number; matched: number; compared: number }) {
   result.textContent = `Replay finished: ${r.frames.toLocaleString()} frames rebuilt from a snapshot and the input tape; ${r.matched.toLocaleString()} of ${r.compared.toLocaleString()} state hashes matched.`;
   resetAudio();
   canvas.classList.remove('replaying');
   watchBtn.textContent = 'Watch last battle';
   input.flush();
-};
+}
+let session = newSession(pictureWidth());
+
+const picButtons: [PictureMode, HTMLButtonElement][] = [
+  ['wide', $<HTMLButtonElement>('pic-wide')],
+  ['snes', $<HTMLButtonElement>('pic-snes')],
+];
+for (const [mode, btn] of picButtons)
+  btn.addEventListener('click', () => {
+    if (mode === pictureMode) return;
+    pictureMode = mode;
+    for (const [m, b] of picButtons) b.setAttribute('aria-pressed', String(m === mode));
+    if (session.replaying) session.stopReplay();
+    verifying = null;
+    verifyBtn.textContent = 'Verify determinism';
+    resetAudio();
+    session = newSession(pictureWidth());
+    result.textContent = `New game on a ${session.output.width}x224 picture.`;
+    screen.draw(session.output);
+    canvas.focus();
+  });
 watchBtn.addEventListener('click', () => {
   sink.unlock();
   if (session.replaying) return void session.stopReplay();

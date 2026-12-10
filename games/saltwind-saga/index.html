@@ -12,7 +12,8 @@
    IDEA: the page is the game's own menu window: navy gradient panels with a white rounded frame.
    PICTURE: the running game, large, in a window frame like its dialogue boxes.
    COLOUR and TYPE: the game's colours: window navy, sea teal, bell bronze. Silkscreen + Atkinson Hyperlegible.
-   LAYOUT: title over the screen; controls and tools beside it, under it below 900px. */
+   LAYOUT: title over the screen; controls and tools beside it, under it below 900px.
+   A wide picture takes the whole width and the cards go in a row under it. */
 :root{color-scheme:dark;--bg:#060a24;--navy:#14207a;--navy2:#080c40;--ink:#f4f6ff;--dim:#aab4e0;--gold:#f8d860;--bronze:#d08838;--sea:#5ec8c0}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:radial-gradient(120% 70% at 50% 0%,#18245e 0%,var(--bg) 65%) fixed,var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
@@ -24,7 +25,7 @@ header p{margin:0;color:var(--dim);max-width:62ch}
 .stage{display:grid;grid-template-columns:minmax(0,768px) minmax(260px,340px);gap:28px;justify-content:center;max-width:1240px;margin:0 auto;align-items:start}
 .win{background:linear-gradient(var(--navy),var(--navy2));border:3px solid #f0f2ff;border-radius:10px;box-shadow:0 0 0 3px #10143a,0 20px 50px #0009}
 .screen{padding:clamp(6px,1.2vw,12px)}
-canvas{display:block;width:100%;aspect-ratio:256/224;image-rendering:pixelated;image-rendering:crisp-edges;border-radius:4px;background:#000}
+canvas{display:block;width:100%;aspect-ratio:var(--pic-w,256)/224;image-rendering:pixelated;image-rendering:crisp-edges;border-radius:4px;background:#000}
 canvas.replaying{outline:3px solid var(--bronze);outline-offset:-3px}
 #status{margin:10px 2px 0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-height:2.6em}
 aside{display:grid;gap:18px}
@@ -54,6 +55,12 @@ h2{font-size:17px;margin:0 0 10px;color:var(--gold)}
 .built li::before{content:"";position:absolute;left:0;top:.5em;width:0;height:0;border-left:8px solid var(--gold);border-top:5px solid transparent;border-bottom:5px solid transparent}
 .built b{color:var(--ink)}
 @media (max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+body.wide .stage{grid-template-columns:minmax(0,1240px)}
+body.wide canvas{max-width:calc((100svh - 40px) * var(--pic-w) / 224);margin:0 auto}
+body.wide aside{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg .btn{margin:0}
+.seg .btn[aria-pressed=true]{background:var(--sea);color:#04201c;border-color:#c0fff8}
 </style>
 </head>
 <body>
@@ -102,6 +109,14 @@ h2{font-size:17px;margin:0 0 10px;color:var(--gold)}
         <p class="note">Every frame's input is recorded. Verify re-runs the whole session from its seed and compares a hash of the game state on every frame; Watch replays your last battle from a snapshot.</p>
       </section>
       <section class="win card">
+        <h2>Picture</h2>
+        <div class="seg" role="group" aria-label="Picture width">
+          <button class="btn" id="pic-wide" aria-pressed="true">Wide</button>
+          <button class="btn" id="pic-snes" aria-pressed="false">SNES 256</button>
+        </div>
+        <p class="note" id="pic-note">Wide shows more of the map at the same pixel size, up to 480 pixels across, as wide as the window allows. Switching restarts the game.</p>
+      </section>
+      <section class="win card">
         <h2>SNES layers</h2>
         <fieldset class="layers">
           <legend class="note" style="margin:0 0 6px">Draw</legend>
@@ -123,6 +138,7 @@ h2{font-size:17px;margin:0 0 10px;color:var(--gold)}
     <li><b>Colour math.</b> Haze is added over the sea near the horizon; the Sunken Belfry subtracts light toward the top of the screen.</li>
     <li><b>Mosaic and brightness.</b> Battles swirl in with the mosaic register and every scene fades with master brightness.</li>
     <li><b>Wavy backgrounds.</b> In the shrine, the battle backdrop ripples with a different horizontal scroll on each line.</li>
+    <li><b>Wide picture.</b> The console can be up to 480 pixels wide: the field shows more of the map, and windows, battles and the title stay centered with the battle backdrop mirrored out to the sides.</li>
     <li><b>Deterministic.</b> All rules use integer maths and a seeded generator kept in the state, so any session replays exactly.</li>
   </ul>
 </section>

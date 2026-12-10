@@ -43,6 +43,7 @@ function drawTitle(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
     height: 48,
     horizon: HORIZON,
     focal: 200,
+    pictureWidth: ppu.width,
   });
   Object.assign(ppu.mode7, persp.regs);
 

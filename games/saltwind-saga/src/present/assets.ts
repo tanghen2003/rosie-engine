@@ -8,7 +8,7 @@ import { FONT, FONT_CHARS } from '../content/font.js';
 // VRAM layout (word addresses).
 //   0x0000-0x3FFF  BG1/BG2 4bpp tiles (field or battle set), or the Mode 7 plane on the title
 //   0x4000-0x47FF  BG3 2bpp tiles: window frame and font
-//   0x4800-0x4BFF  BG3 map (32x32)
+//   0x4800-0x4FFF  BG3 map (64x32: the 256-wide UI, and empty cells either side of it)
 //   0x5000-0x57FF  BG1 map (64x32)
 //   0x5800-0x5FFF  BG2 map (64x32)
 //   0x6000-0x7FEF  sprite tiles (two tables of 256)

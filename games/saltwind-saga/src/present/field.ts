@@ -18,7 +18,9 @@ const HERO_FRAMES: readonly [SpriteName, SpriteName][] = [
 // Field sprite palettes.
 const PAL = { hero: 0, villager: 1, elder: 2, fx: 3 };
 
-function camera(s: State) {
+// The view of a `width`-pixel picture: centered on the player, inside the map, or centered
+// on the map when the map is narrower than the picture.
+function camera(s: State, width = 256) {
   const p = s.player;
   const map = MAPS[s.map];
   const [dx, dy] = DIRS[p.facing]!;
@@ -29,7 +31,7 @@ function camera(s: State) {
   return {
     px,
     py,
-    cx: Math.max(0, Math.min(w - 256, px + 8 - 128)),
+    cx: w < width ? (w - width) >> 1 : Math.max(0, Math.min(w - width, px + 8 - (width >> 1))),
     cy: Math.max(0, Math.min(h - 224, py + 8 - 112)),
   };
 }
@@ -37,18 +39,21 @@ function camera(s: State) {
 function drawField(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
   loadField(ppu);
   const map = MAPS[s.map];
-  const { px, py, cx, cy } = camera(s);
+  const { px, py, cx, cy } = camera(s, ppu.width);
   // Metatiles in view into the 64x32 maps (positions wrap, like the scroll).
   const mx0 = cx >> 4,
     my0 = cy >> 4;
   const water = (s.frame >> 5) & 1 ? 'waterB' : 'waterA';
   for (let my = my0; my <= my0 + 14; my++)
-    for (let mx = mx0; mx <= mx0 + 16; mx++) {
+    for (let mx = mx0; mx <= mx0 + ((ppu.width + 15) >> 4); mx++) {
       const row = map.rows[my];
-      let name = row && mx < row.length ? (LEGEND[row[mx]!] ?? 'grass') : 'tree';
+      // Past the left or right edge (a map narrower than the picture), the edge column
+      // repeats: trees, sea and sand run on, cave walls stay walls.
+      const col = row ? Math.max(0, Math.min(row.length - 1, mx)) : 0;
+      let name = row ? (LEGEND[row[col]!] ?? 'grass') : 'tree';
       if (name === 'waterA') name = water;
       if (name === 'chestClosed') {
-        const chest = map.chests.find((c) => c.x === mx && c.y === my);
+        const chest = map.chests.find((c) => c.x === col && c.y === my);
         if (chest && s.chests & (1 << chest.id)) name = 'chestOpen';
       }
       const m = META[name] ?? META.grass!;

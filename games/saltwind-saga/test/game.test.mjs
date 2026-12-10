@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { GameHarness, replayHashes, firstDivergence } from '@rosie-engine/core';
 import { SnesConsole } from '@rosie-engine/snes';
-import { SaltwindSaga, prepareConsole } from '../dist/index.js';
+import { SaltwindSaga, prepareConsole, MAX_WIDTH } from '../dist/index.js';
 import { MAPS, LEGEND } from '../dist/content/maps.js';
 import { METATILES } from '../dist/content/tiles.js';
 import { TEXT, ENEMIES, ITEMS, SKILLS, PARTY } from '../dist/content/data.js';
@@ -104,5 +104,39 @@ eq(Array.from(a.output.render()), Array.from(b.output.render()));
 const again = new GameHarness(SaltwindSaga, newConsole(), 0x5a17);
 for (let i = 0; i < 2000; i++) again.advance(h.inputAt(i));
 eq(again.hash(), live[1999], 'a second run from the same tape matches');
+
+// 5. Wide picture: the same tape on a MAX_WIDTH console gives the same state on every
+// frame; in battle the middle 256 pixels above the menus are the 256 picture, moved right.
+assert.throws(() => prepareConsole(new SnesConsole({ width: MAX_WIDTH + 1 })), RangeError);
+assert.throws(() => prepareConsole(new SnesConsole({ height: 240 })), RangeError);
+checks += 2;
+{
+  const wide = new SnesConsole({ width: MAX_WIDTH });
+  prepareConsole(wide);
+  const w = new GameHarness(SaltwindSaga, wide, 0x5a17);
+  const n = new GameHarness(SaltwindSaga, newConsole(), 0x5a17);
+  const ox = (MAX_WIDTH - 256) >> 1;
+  let same = true,
+    compared = 0;
+  for (let i = 0; i <= ended; i++) {
+    w.advance(h.inputAt(i));
+    n.advance(h.inputAt(i));
+    if (w.hash() !== live[i]) same = false;
+    const s = w.state;
+    if (i % 25 || s.scene !== 'battle' || s.battle.phase === 'intro') continue;
+    if (wide.ppu.mosaicSize > 1 || wide.ppu.brightness !== 15) continue;
+    const a = wide.render(),
+      b = n.output.render();
+    for (let y = 0; y < 144 && same; y++)
+      for (let x = 0; x < 256; x++)
+        if (a[(y * MAX_WIDTH + x + ox) * 4] !== b[(y * 256 + x) * 4]) {
+          same = false;
+          console.log('wide battle differs at frame', i, 'x', x, 'y', y);
+          break;
+        }
+    compared++;
+  }
+  ok(same && compared > 20, `wide picture: same states, battles centered`);
+}
 
 console.log(`PASS saltwind saga game (${checks} checks, ending at frame ${ended})`);
