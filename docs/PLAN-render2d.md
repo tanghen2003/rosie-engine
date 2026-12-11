@@ -2,7 +2,7 @@
 
 狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
 
-Phase 1 已完成：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。
+Phase 1、2 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。
 
 相關計劃：
 
@@ -153,7 +153,13 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - 軟體 renderer，整數運算，逐 pixel 一致。
 - 測試：每種指令的 golden 圖片，以及 rewind 和讀檔之後畫面正確。
 
-### Phase 2：素材流程（2 週）
+### Phase 2：素材流程（2 週）——已完成：`AssetPack`、`buildAssetPack`、`rosie-pack`、`decodePng`，測試在 `tests/synthetic/render2d-assets.test.mjs`
+
+做法和原計劃的差別：
+
+- **不把多張圖拼成一張 atlas。** 每張 PNG 各自是一個 `Image2d`，「atlas」只是素材包裡具名的 frame。軟體 renderer 不在乎來源是幾張圖，拼圖只對 GPU 有好處，等 Phase 6 的 WebGL 真的需要再加。
+- **PNG 解碼器是自己寫的純 TypeScript**（包括 inflate），不依賴 Node 或瀏覽器。這樣建置工具可以在任何環境跑，而且保證沒有色彩管理。
+- **素材包是一個二進位檔**（`.r2d`）：JSON 標頭加 pixel 資料；不超過 256 色的圖存成索引色。
 
 - 建置腳本：PNG → atlas、bitmap font、tileset。
 - 執行時的讀取 API，在 `prepare` 用。

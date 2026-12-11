@@ -49,7 +49,7 @@ bench/                  benchmark; imports only by package name
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
-line like the source. Published sizes (packed, 0.14.0): core 39 kB, nes 33 kB, snes 24 kB, web 12 kB, render2d 9 kB.
+line like the source. Published sizes (packed, 0.14.0): core 39 kB, nes 33 kB, snes 24 kB, web 12 kB, render2d 19 kB.
 
 Rules, each enforced by a check:
 
@@ -182,16 +182,20 @@ the NES APU, the sound unit holds commands, not waveforms.
 A software renderer for games that do not want a virtual console's limits: any picture up to
 1280x720, drawn the same on every engine (see `docs/PLAN-render2d.md`).
 
-| Module       | Purpose                                                                                                                                                                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Stage`      | A `RasterOutput` drawn from scratch each frame: `begin(background)`, then `image` (flips, alpha, tint, rotation in `ANGLE_UNITS` and 8.8 scale about the centre), `tilemap` (wrapping scroll), `rect`, `line`, `text`, `clip`, by layer |
-| `Image2d`    | Packed RGBA pixels (`rgba`), `frame`/`frames` for sprite sheets, `fromRgba` for decoded images; `tileset` and `tileMap` for tilemaps                                                                                                    |
-| `BitmapFont` | Fixed-width glyphs from a grid of cells; `measure`, newlines                                                                                                                                                                            |
+| Module                         | Purpose                                                                                                                                                                                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Stage`                        | A `RasterOutput` drawn from scratch each frame: `begin(background)`, then `image` (flips, alpha, tint, rotation in `ANGLE_UNITS` and 8.8 scale about the centre), `tilemap` (wrapping scroll), `rect`, `line`, `text`, `clip`, by layer       |
+| `Image2d`                      | Packed RGBA pixels (`rgba`), `frame`/`frames` for sprite sheets, `fromRgba` for decoded images; `tileset` and `tileMap` for tilemaps                                                                                                          |
+| `BitmapFont`                   | Fixed-width glyphs from a grid of cells; `measure`, newlines                                                                                                                                                                                  |
+| `AssetPack`                    | A game's images, frames, groups, fonts and tilesets in one `.r2d` file, read in `prepare` with `AssetPack.decode`; no PNG decoding at run time                                                                                                |
+| `buildAssetPack`, `rosie-pack` | Build a pack from PNG files and a JSON spec, with style checks per frame, tile or glyph (`colorsPerSprite`, `tileSize`, `alpha: "binary"`, `palette`) that name the image and place; the command fails the build on a problem unless `--warn` |
+| `decodePng`                    | A PNG decoder in plain TypeScript (every colour type and bit depth, tRNS; not interlaced): no colour management, so the same pixels everywhere                                                                                                |
 
 Every input is an integer and all maths is integer, so golden picture tests can compare
 hashes across engines. A Stage keeps nothing between frames and needs no snapshot:
 `ReplaySession` (rewind, `loadState`) and `RollbackSession` present again after going back.
-Style rules (NES / SNES palettes, sprites per line) are planned for a later phase.
+Style rules at run time (NES / SNES palettes, sprites per line) are planned for a later phase;
+the build step already checks assets.
 
 ## Where the line is
 
@@ -205,18 +209,19 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 
 ## Tests
 
-| Suite                                                                                                                                                                                      | Covers                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `extracted-modules`, `nes-video`, `oam-audio`                                                                                                                                              | core and nes modules with synthetic data                                                       |
-| `virtual-hardware`                                                                                                                                                                         | end-to-end: a made-up game runs 600 frames; replay, snapshot/restore and a `Math.random` catch |
-| `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                              |
-| `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                            |
-| `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                |
-| `snes-video`, `snes-wide`, `snes-debug`, `hardware-features`                                                                                                                               | SNES video, wide pictures, debug views, windows; NES sprite-0 hit                              |
-| `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                     |
-| `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                             |
-| `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load   |
-| `clean-source`                                                                                                                                                                             | the layout rules above                                                                         |
+| Suite                                                                                                                                                                                      | Covers                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `extracted-modules`, `nes-video`, `oam-audio`                                                                                                                                              | core and nes modules with synthetic data                                                                    |
+| `virtual-hardware`                                                                                                                                                                         | end-to-end: a made-up game runs 600 frames; replay, snapshot/restore and a `Math.random` catch              |
+| `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                                           |
+| `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                                         |
+| `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                             |
+| `snes-video`, `snes-wide`, `snes-debug`, `hardware-features`                                                                                                                               | SNES video, wide pictures, debug views, windows; NES sprite-0 hit                                           |
+| `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                                  |
+| `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                                          |
+| `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load                |
+| `render2d-assets`                                                                                                                                                                          | PNG decoding (every colour type, depth, filter, compression level), asset packs, style checks, `rosie-pack` |
+| `clean-source`                                                                                                                                                                             | the layout rules above                                                                                      |
 
 The NES example game adds sim, present, layer, golden-behaviour (16,000 frames) and
 snapshot-compatibility (a saved 0.9.1 snapshot) suites. The SNES example adds a bot that

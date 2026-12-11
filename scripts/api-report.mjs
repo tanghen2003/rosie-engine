@@ -62,6 +62,9 @@ const EXPERIMENTAL = new Set([
   'Image2d',
   'BitmapFont',
   'Stage',
+  'Png',
+  'AssetPack',
+  'AssetBuild',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';

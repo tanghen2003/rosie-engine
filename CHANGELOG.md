@@ -16,6 +16,14 @@ breaking changes are listed under **Breaking**.
   `tileset`, `tileMap` and `BitmapFont`. Integer maths throughout: the same picture on every
   engine. No snapshot is needed: `ReplaySession` and `RollbackSession` present again after
   going back. Tests: `tests/synthetic/render2d.test.mjs`.
+- render2d assets, Phase 2 of the plan: `AssetPack` (one `.r2d` file of images, frames,
+  groups, fonts and tilesets; images with at most 256 colours are stored indexed),
+  `encodeAssetPack`, `buildAssetPack` (PNG files and a JSON spec → a pack, with style checks
+  per frame, tile or glyph: `colorsPerSprite`, `tileSize`, `alpha: "binary"`, `palette`;
+  each problem names the image, region, rule and pixel), the `rosie-pack` command
+  (`bin/rosie-pack.mjs`; fails on a style problem unless `--warn`), and `decodePng` /
+  `imageFromPng` / `inflateZlib`, a PNG decoder in plain TypeScript with no colour
+  management. Tests: `tests/synthetic/render2d-assets.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

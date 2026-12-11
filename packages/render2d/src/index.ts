@@ -3,3 +3,6 @@
 export { rgba, Image2d, ImageFrame, Tileset, tileset, TileMap, tileMap } from './Image2d.js';
 export * from './BitmapFont.js';
 export * from './Stage.js';
+export * from './Png.js';
+export * from './AssetPack.js';
+export * from './AssetBuild.js';
