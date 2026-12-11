@@ -242,16 +242,27 @@ function crc32(data: Uint8Array, start: number, end: number): number {
 
 type DecodedPng = { width: number; height: number; rgba: Uint8Array };
 
-function decodePng(bytes: Uint8Array): DecodedPng {
-  const u32 = (o: number) =>
-    ((bytes[o]! << 24) | (bytes[o + 1]! << 16) | (bytes[o + 2]! << 8) | bytes[o + 3]!) >>> 0;
+type PngHeader = { width: number; height: number; depth: number; type: number };
+
+// The chunks the decoder uses, as read from the file.
+type PngChunks = {
+  header: PngHeader | null;
+  palette: Uint8Array | null;
+  trns: Uint8Array | null;
+  idat: Uint8Array[];
+};
+
+// A big-endian 32-bit unsigned integer at `o`.
+const readU32 = (bytes: Uint8Array, o: number) =>
+  ((bytes[o]! << 24) | (bytes[o + 1]! << 16) | (bytes[o + 2]! << 8) | bytes[o + 3]!) >>> 0;
+
+// Checks the signature and walks the chunks up to IEND, checking each CRC and the IHDR.
+function readChunks(bytes: Uint8Array): PngChunks {
+  const u32 = (o: number) => readU32(bytes, o);
   if (bytes.length < 8 || SIGNATURE.some((b, i) => bytes[i] !== b))
     throw new Error('PNG: not a PNG file');
   let pos = 8;
-  let header: { width: number; height: number; depth: number; type: number } | null = null;
-  let palette: Uint8Array | null = null;
-  let trns: Uint8Array | null = null;
-  const idat: Uint8Array[] = [];
+  const chunks: PngChunks = { header: null, palette: null, trns: null, idat: [] };
   let ended = false;
   while (!ended) {
     if (pos + 12 > bytes.length) throw new Error('PNG: file ends early');
@@ -269,17 +280,28 @@ function decodePng(bytes: Uint8Array): DecodedPng {
     const data = bytes.subarray(start, end);
     if (type === 'IHDR') {
       if (len !== 13) throw new Error('PNG: bad IHDR');
-      header = { width: u32(start), height: u32(start + 4), depth: data[8]!, type: data[9]! };
+      chunks.header = {
+        width: u32(start),
+        height: u32(start + 4),
+        depth: data[8]!,
+        type: data[9]!,
+      };
       if (data[10] !== 0 || data[11] !== 0)
         throw new Error('PNG: unknown compression or filter method');
       if (data[12] !== 0)
         throw new Error('PNG: interlaced images are not supported; save without interlacing');
-    } else if (type === 'PLTE') palette = data;
-    else if (type === 'tRNS') trns = data;
-    else if (type === 'IDAT') idat.push(data);
+    } else if (type === 'PLTE') chunks.palette = data;
+    else if (type === 'tRNS') chunks.trns = data;
+    else if (type === 'IDAT') chunks.idat.push(data);
     else if (type === 'IEND') ended = true;
     pos = end + 4;
   }
+  return chunks;
+}
+
+// Checks that the header and chunks describe an image this decoder can read.
+function checkChunks(chunks: PngChunks): PngHeader {
+  const { header, palette, idat } = chunks;
   if (!header) throw new Error('PNG: no IHDR chunk');
   const { width, height, depth, type } = header;
   const channels = CHANNELS[type];
@@ -289,18 +311,24 @@ function decodePng(bytes: Uint8Array): DecodedPng {
     throw new Error(`PNG: ${width}x${height} is outside 1..${IMAGE_MAX_SIZE} on a side`);
   if (type === 3 && !palette) throw new Error('PNG: palette image without PLTE');
   if (!idat.length) throw new Error('PNG: no IDAT chunk');
+  return header;
+}
 
+// The IDAT chunks joined and inflated: the filtered rows, each led by its filter byte.
+function inflateIdat(idat: Uint8Array[], height: number, rowBytes: number): Uint8Array {
   let total = 0;
   for (const c of idat) total += c.length;
   const z = new Uint8Array(total);
   let o = 0;
   for (const c of idat) z.set(c, (o += c.length) - c.length);
-  const rowBytes = Math.ceil((width * channels * depth) / 8);
   const raw = inflateZlib(z, height * (rowBytes + 1));
   if (raw.length < height * (rowBytes + 1)) throw new Error('PNG: image data is too short');
+  return raw;
+}
 
-  // Undo the row filters in place (into `rows`, without the filter bytes).
-  const bpp = Math.max(1, (channels * depth) >> 3);
+// Undoes the row filters: the rows without their filter bytes. `bpp` is the filter's byte
+// step (bytes per pixel, at least 1).
+function unfilter(raw: Uint8Array, height: number, rowBytes: number, bpp: number): Uint8Array {
   const rows = new Uint8Array(height * rowBytes);
   for (let y = 0; y < height; y++) {
     const f = raw[y * (rowBytes + 1)]!,
@@ -327,8 +355,18 @@ function decodePng(bytes: Uint8Array): DecodedPng {
       rows[dst + i] = v & 255;
     }
   }
+  return rows;
+}
 
-  // Samples → RGBA8.
+// The unfiltered samples as RGBA8, with palette and tRNS transparency applied.
+function toRgba(
+  rows: Uint8Array,
+  rowBytes: number,
+  header: PngHeader,
+  palette: Uint8Array | null,
+  trns: Uint8Array | null,
+): Uint8Array {
+  const { width, height, depth, type } = header;
   const rgba = new Uint8Array(width * height * 4);
   const maxSample = (1 << depth) - 1;
   const sample = (row: number, index: number): number => {
@@ -384,6 +422,19 @@ function decodePng(bytes: Uint8Array): DecodedPng {
       rgba[out + 3] = a;
     }
   }
+  return rgba;
+}
+
+// A PNG file's pixels as RGBA8: read the chunks, inflate, unfilter, convert.
+function decodePng(bytes: Uint8Array): DecodedPng {
+  const chunks = readChunks(bytes);
+  const header = checkChunks(chunks);
+  const { width, height, depth, type } = header;
+  const channels = CHANNELS[type]!;
+  const rowBytes = Math.ceil((width * channels * depth) / 8);
+  const raw = inflateIdat(chunks.idat, height, rowBytes);
+  const rows = unfilter(raw, height, rowBytes, Math.max(1, (channels * depth) >> 3));
+  const rgba = toRgba(rows, rowBytes, header, chunks.palette, chunks.trns);
   return { width, height, rgba };
 }
 
