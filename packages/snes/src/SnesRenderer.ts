@@ -199,6 +199,34 @@ function snesSpriteLine(
   return dropped;
 }
 
+// The registers HDMA can change, as they stand on the line being drawn, and the next HDMA
+// write to apply.
+type LineRegs = {
+  scroll: [number, number][];
+  fixed: number;
+  bright: number;
+  main: number;
+  sub: number;
+  m7: Mode7Regs;
+  spans: [WindowSpan, WindowSpan];
+  next: number;
+};
+
+// The working registers at the top of a frame: copies of the PPU's.
+function lineRegs(ppu: VirtualSnesPpu): LineRegs {
+  const win = ppu.window;
+  return {
+    scroll: ppu.bg.map((l) => [l.scrollX, l.scrollY] as [number, number]),
+    fixed: ppu.fixedColor,
+    bright: ppu.brightness,
+    main: ppu.mainScreen,
+    sub: ppu.subScreen,
+    m7: { ...ppu.mode7 },
+    spans: [{ ...win.spans[0] }, { ...win.spans[1] }],
+    next: 0,
+  };
+}
+
 class SnesRenderer {
   // Line buffers, sized for the widest picture; a frame uses the first `w` entries.
   // Per layer: CGRAM index (0 = transparent) and the tile priority bit.
@@ -230,15 +258,7 @@ class SnesRenderer {
     cgram.set(ppu.cgram);
     const depth = depthTable(ppu.mode, ppu.bg3Priority);
     const bpp = LAYER_BPP[ppu.mode];
-    // Working registers for HDMA.
-    const scroll = ppu.bg.map((l) => [l.scrollX, l.scrollY] as [number, number]);
-    let fixed = ppu.fixedColor,
-      bright = ppu.brightness,
-      main = ppu.mainScreen,
-      sub = ppu.subScreen;
-    const m7: Mode7Regs = { ...ppu.mode7 };
-    const hdma = ppu.hdma;
-    let h = 0;
+    const regs = lineRegs(ppu);
     const words =
       out.byteOffset % 4 === 0
         ? new Uint32Array(out.buffer, out.byteOffset, width * height)
@@ -246,52 +266,22 @@ class SnesRenderer {
     const math = ppu.colorMath;
     const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
     const winRegs = ppu.window;
-    const spans: [WindowSpan, WindowSpan] = [{ ...winRegs.spans[0] }, { ...winRegs.spans[1] }];
     const windowsUsed = winRegs.layers.some((l) => l.w1 || l.w2);
 
     for (let y = 0; y < height; y++) {
-      for (; h < hdma.length && hdma[h]!.line <= y; h++) {
-        const w = hdma[h]!;
-        if (w.target === 'scroll') scroll[w.bg] = [w.x, w.y];
-        else if (w.target === 'fixedColor') fixed = w.color & 0x7fff;
-        else if (w.target === 'brightness') bright = w.value;
-        else if (w.target === 'mode7') {
-          m7.a = w.a;
-          m7.b = w.b;
-          m7.c = w.c;
-          m7.d = w.d;
-        } else if (w.target === 'cgram') cgram[w.index] = w.color & 0x7fff;
-        else if (w.target === 'mainScreen') main = w.mask;
-        else if (w.target === 'subScreen') sub = w.mask;
-        else spans[w.window] = { left: w.left, right: w.right };
-      }
+      this.applyHdma(ppu, y, regs);
       const row = y * width;
-      if (ppu.forceBlank || bright === 0) {
+      if (ppu.forceBlank || regs.bright === 0) {
         this.emit(out, words, row, 0, options.colors);
         continue;
       }
+      const { main, sub } = regs;
       const shown = (main | sub) & ~hide;
       const useSub = math.subScreen && math.layers !== 0;
-      // Backgrounds.
-      for (let l = 0; l < 4; l++) {
-        if (!bpp[l] || !(shown & (1 << l))) continue;
-        const layer = ppu.bg[l]!;
-        const my = layer.mosaic && mosaic > 1 ? y - (y % mosaic) : y;
-        if (ppu.mode === 7) this.drawMode7(ppu, m7, my);
-        else this.drawBg(ppu, l, bpp[l]!, scroll[l]![0], scroll[l]![1], my);
-        if (layer.mosaic && mosaic > 1) {
-          const ix = this.bgIndex[l]!,
-            pr = this.bgPrio[l]!;
-          for (let x = 0; x < this.w; x++) {
-            const sx = x - (x % mosaic);
-            ix[x] = ix[sx]!;
-            pr[x] = pr[sx]!;
-          }
-        }
-      }
+      this.drawBgLine(ppu, y, shown, bpp, mosaic, regs);
       const objShown = (shown & 16) !== 0;
       if (objShown) this.droppedSprites += snesSpriteLine(ppu, y, limits, width, this.obj);
-      if (windowsUsed) this.windowLine(winRegs, spans);
+      if (windowsUsed) this.windowLine(winRegs, regs.spans);
       else this.win.fill(0);
 
       this.compose(
@@ -322,14 +312,62 @@ class SnesRenderer {
         words,
         row,
         cgram,
-        fixed,
-        bright,
+        regs.fixed,
+        regs.bright,
         useSub,
         math,
         options.colors,
         winRegs.clip,
         winRegs.prevent,
       );
+    }
+  }
+
+  // Applies the HDMA writes for line y (and any before it not yet applied) to the working
+  // registers; CGRAM writes go to the frame's CGRAM copy.
+  private applyHdma(ppu: VirtualSnesPpu, y: number, regs: LineRegs): void {
+    const hdma = ppu.hdma;
+    for (; regs.next < hdma.length && hdma[regs.next]!.line <= y; regs.next++) {
+      const w = hdma[regs.next]!;
+      if (w.target === 'scroll') regs.scroll[w.bg] = [w.x, w.y];
+      else if (w.target === 'fixedColor') regs.fixed = w.color & 0x7fff;
+      else if (w.target === 'brightness') regs.bright = w.value;
+      else if (w.target === 'mode7') {
+        regs.m7.a = w.a;
+        regs.m7.b = w.b;
+        regs.m7.c = w.c;
+        regs.m7.d = w.d;
+      } else if (w.target === 'cgram') this.cgram[w.index] = w.color & 0x7fff;
+      else if (w.target === 'mainScreen') regs.main = w.mask;
+      else if (w.target === 'subScreen') regs.sub = w.mask;
+      else regs.spans[w.window] = { left: w.left, right: w.right };
+    }
+  }
+
+  // Draws line y of each shown background into its line buffers, then applies mosaic.
+  private drawBgLine(
+    ppu: VirtualSnesPpu,
+    y: number,
+    shown: number,
+    bpp: readonly number[],
+    mosaic: number,
+    regs: LineRegs,
+  ): void {
+    for (let l = 0; l < 4; l++) {
+      if (!bpp[l] || !(shown & (1 << l))) continue;
+      const layer = ppu.bg[l]!;
+      const my = layer.mosaic && mosaic > 1 ? y - (y % mosaic) : y;
+      if (ppu.mode === 7) this.drawMode7(ppu, regs.m7, my);
+      else this.drawBg(ppu, l, bpp[l]!, regs.scroll[l]![0], regs.scroll[l]![1], my);
+      if (layer.mosaic && mosaic > 1) {
+        const ix = this.bgIndex[l]!,
+          pr = this.bgPrio[l]!;
+        for (let x = 0; x < this.w; x++) {
+          const sx = x - (x % mosaic);
+          ix[x] = ix[sx]!;
+          pr[x] = pr[sx]!;
+        }
+      }
     }
   }
 

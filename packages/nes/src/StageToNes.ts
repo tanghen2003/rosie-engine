@@ -50,13 +50,50 @@ const W = 256,
   H = 240;
 const mod = (v: number, m: number) => ((v % m) + m) % m;
 
+type Frame = ReturnType<Stage['frame']>;
+type Kind = 'tiles' | 'sprites';
+type OamEntry = { x: number; y: number; tile: number; attr: number };
+type SpriteAt = { c: ImageCommand; at: number };
+
+// What one conversion shares: the PPU it fills, the reasons so far, palette RAM and which
+// draws hide the left 8 columns.
+interface Conversion {
+  ppu: VirtualPpu;
+  no: (r: string) => void;
+  setRam: (entry: number, color: number, what: string) => void;
+  clipOk: (c: Clip, kind: Kind, what: string) => boolean;
+  ram: Int16Array;
+  left: { tiles: boolean; sprites: boolean; seenTiles: boolean; seenSprites: boolean };
+}
+
+// The key of an 8x8 pattern with every index 0.
+const BLANK = '0'.repeat(64);
+
 function stageToNes(stage: Stage): StageToNesResult {
-  const reasons = new Set<string>();
-  const no = (r: string) => void reasons.add(r);
   if (stage.width !== W || stage.height !== H)
     return { ok: false, reasons: [`the picture is ${stage.width}x${stage.height}, not 256x240`] };
   const f = stage.frame();
+  const reasons = new Set<string>();
+  const cv = newConversion(f, reasons);
+  cv.setRam(0, f.background, 'the background');
+  if (f.backgroundLines) cv.no('lineBackground: the NES has one backdrop colour');
+  if (f.palette === 'bgr555') cv.no('the bgr555 palette rule');
 
+  const { map, mapAt, sprites } = sortCommands(f, cv.no);
+  if (map) writeBackground(cv, map);
+  cv.ppu.mask.backgroundLeft = cv.left.tiles;
+  writeSprites(cv, sprites, mapAt);
+
+  const ram = cv.ram;
+  for (let i = 0; i < 32; i++) if (ram[i]! >= 0) cv.ppu.write(0x3f00 + i, ram[i]!);
+  if (reasons.size) return { ok: false, reasons: [...reasons] };
+  return { ok: true, ppu: cv.ppu };
+}
+
+// Starts a conversion: an empty four-screen PPU, setRam (each palette RAM entry set once, to
+// an NES colour, after the frame's palette rule) and the clip check.
+function newConversion(f: Frame, reasons: Set<string>): Conversion {
+  const no = (r: string) => void reasons.add(r);
   // Palette RAM: entry -> NES colour index, set once.
   const nesIndex = new Map<number, number>();
   NES_COLORS.forEach((c, i) => {
@@ -72,12 +109,9 @@ function stageToNes(stage: Stage): StageToNesResult {
       return no(`palette RAM ${entry}: two draws need different colours there`);
     ram[entry] = n;
   };
-  setRam(0, f.background, 'the background');
-  if (f.backgroundLines) no('lineBackground: the NES has one backdrop colour');
-  if (f.palette === 'bgr555') no('the bgr555 palette rule');
 
   const left = { tiles: true, sprites: true, seenTiles: false, seenSprites: false };
-  const clipOk = (c: Clip, kind: 'tiles' | 'sprites', what: string): boolean => {
+  const clipOk = (c: Clip, kind: Kind, what: string): boolean => {
     if (c.y0 !== 0 || c.y1 !== H || c.x1 !== W || (c.x0 !== 0 && c.x0 !== 8)) {
       no(`${what} with a clip the NES cannot make (only the left 8 columns can be hidden)`);
       return false;
@@ -92,11 +126,17 @@ function stageToNes(stage: Stage): StageToNesResult {
     left[kind] = show;
     return true;
   };
+  return { ppu: new VirtualPpu('four'), no, setRam, clipOk, ram, left };
+}
 
-  // Sort the commands into the tilemap and the sprites.
+// Sorts the commands into the tilemap and the sprites, and names the ones the NES cannot draw.
+function sortCommands(
+  f: Frame,
+  no: (r: string) => void,
+): { map: TilemapCommand | null; mapAt: number; sprites: SpriteAt[] } {
   let map: TilemapCommand | null = null,
     mapAt = -1;
-  const sprites: { c: ImageCommand; at: number }[] = [];
+  const sprites: SpriteAt[] = [];
   for (let at = 0; at < f.commands.length; at++) {
     const c = f.commands[at]!;
     if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1) continue; // draws nothing
@@ -112,30 +152,31 @@ function stageToNes(stage: Stage): StageToNesResult {
       }
     } else sprites.push({ c, at });
   }
+  return { map, mapAt, sprites };
+}
 
-  const ppu = new VirtualPpu('four');
-  const chr = ppu.chr;
+// Checks the tilemap and, if the NES can show it, fills the background from it.
+function writeBackground(cv: Conversion, m: TilemapCommand): void {
+  const { ppu, no } = cv;
+  ppu.mask.showBackground = true;
+  cv.clipOk(m.clip, 'tiles', 'the tilemap');
+  const ts = m.tileset,
+    img = ts.image;
+  if (m.cells !== 0) no('a tilemap frontLayer: NES background tiles have no priority bit');
+  if (m.affine) no('an affine tilemap');
+  if (m.rows) no('paletteLines');
+  if (!(img instanceof IndexedImage) || !m.colors)
+    no('an RGBA tileset: the NES needs indexed tiles');
+  else if (ts.size !== 8) no(`${ts.size}-pixel tiles: the NES's are 8`);
+  else if (!img.transparentZero) no('a tileset whose index 0 is opaque');
+  else if (m.paletteSize !== 4) no(`paletteSize ${m.paletteSize}: NES palettes are 4 colours`);
+  else fillPlane(m, img, ppu, cv.setRam, no);
+}
 
-  // ---- background ----
-  if (map) {
-    const m: TilemapCommand = map;
-    ppu.mask.showBackground = true;
-    clipOk(m.clip, 'tiles', 'the tilemap');
-    const ts = m.tileset,
-      img = ts.image;
-    if (m.cells !== 0) no('a tilemap frontLayer: NES background tiles have no priority bit');
-    if (m.affine) no('an affine tilemap');
-    if (m.rows) no('paletteLines');
-    if (!(img instanceof IndexedImage) || !m.colors)
-      no('an RGBA tileset: the NES needs indexed tiles');
-    else if (ts.size !== 8) no(`${ts.size}-pixel tiles: the NES's are 8`);
-    else if (!img.transparentZero) no('a tileset whose index 0 is opaque');
-    else if (m.paletteSize !== 4) no(`paletteSize ${m.paletteSize}: NES palettes are 4 colours`);
-    else fillPlane(m, img, ppu, setRam, no);
-  }
-  ppu.mask.backgroundLeft = left.tiles;
-
-  // ---- sprites ----
+// Writes the sprites: OAM front-most first, so the NES's sprite priority matches the draw
+// order, their patterns in the sprite table and palette RAM 16..31.
+function writeSprites(cv: Conversion, sprites: SpriteAt[], mapAt: number): void {
+  const { ppu, no } = cv;
   sprites.sort((a, b) => b.at - a.at); // front-most first
   // Images the clip hides entirely show nothing and take no OAM entry (the Stage does not
   // count them for its sprite limits either).
@@ -147,11 +188,12 @@ function stageToNes(stage: Stage): StageToNesResult {
       c.x + c.frame.w > c.clip.x0,
   );
   const tall = shown.some(({ c }) => c.frame.h === 16);
-  ppu.control.spriteHeight = tall ? 16 : 8;
+  const rows = tall ? 16 : 8;
+  ppu.control.spriteHeight = rows;
   ppu.control.backgroundTable = 0;
   ppu.control.spriteTable = 1;
   const patterns = new Map<string, number>();
-  const oam: { x: number; y: number; tile: number; attr: number }[] = [];
+  const oam: OamEntry[] = [];
   const oamCmd: ImageCommand[] = [];
   let kept = 0;
   for (const { c, at } of shown) {
@@ -161,61 +203,15 @@ function stageToNes(stage: Stage): StageToNesResult {
       continue;
     }
     kept++;
-    if (!c.sprite) {
-      no(`${what} drawn with sprite: false (text and plain images are not NES sprites)`);
-      continue;
-    }
-    const { image, sx, sy, w, h } = c.frame;
-    if (!(image instanceof IndexedImage) || !c.colors) {
-      no(`${what}: an RGBA image; NES sprites are indexed`);
-      continue;
-    }
-    if (w !== 8 || (h !== 8 && h !== 16)) {
-      no(`${what}: ${w}x${h}; NES sprites are 8x8 or 8x16`);
-      continue;
-    }
-    const blank = c.alpha === 0;
-    if (
-      c.angle % 4096 !== 0 ||
-      c.scale !== 256 ||
-      (c.alpha !== 16 && !blank) ||
-      c.tint !== undefined
-    ) {
-      no(`${what}: turned, scaled, see-through or tinted`);
-      continue;
-    }
-    if (!image.transparentZero) no(`${what}: index 0 is opaque`);
-    if (c.rows) no('paletteLines');
-    if (c.x < 0) no(`${what}: partly off the left edge (sprite X is 0..255)`);
-    if (c.y < 1) no(`${what}: on row 0 or above (the NES shows sprites from row 1)`);
-    clipOk(c.clip, 'sprites', what);
-    if (c.offset % 4 !== 0 || c.offset < 16 || c.offset > 28) {
-      no(`${what}: palette offset ${c.offset}; NES sprites use runs 4..7 (16, 20, 24, 28)`);
-      continue;
-    }
-    const pal = (c.offset >> 2) - 4;
-    // The pattern, 8 x (8 or 16), flips baked in.
-    const rows = tall ? 16 : 8;
-    const px = new Uint8Array(8 * rows);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < 8; x++) {
-        const fx = c.flipX ? 7 - x : x,
-          fy = c.flipY ? h - 1 - y : y;
-        let i = blank ? 0 : image.indices[(sy + fy) * image.width + sx + fx]!;
-        if (c.limit < 256) i %= c.limit;
-        if (i > 3) {
-          no(`${what}: index ${i}; NES sprites use 0..3`);
-          i = 0;
-        }
-        if (i) setRam(0x10 + pal * 4 + i, c.colors[(c.offset + i) & 255]!, what);
-        px[y * 8 + x] = i;
-      }
+    const pal = spritePalette(cv, c, what);
+    if (pal < 0) continue;
+    const px = spritePixels(cv, c, pal, rows, what);
     const key = px.join('');
     let tile = patterns.get(key);
     if (tile === undefined) {
       tile = patterns.size;
       patterns.set(key, tile);
-      if (tall ? tile < 128 : tile < 256) writePattern(chr, 4096 + tile * (rows * 2), px, rows);
+      if (tall ? tile < 128 : tile < 256) writePattern(ppu.chr, 4096 + tile * (rows * 2), px, rows);
     }
     oamCmd.push(c);
     oam.push({
@@ -228,16 +224,93 @@ function stageToNes(stage: Stage): StageToNesResult {
   if (patterns.size > (tall ? 128 : 256))
     no(`${patterns.size} different sprite patterns; the sprite table holds ${tall ? 128 : 256}`);
   ppu.mask.showSprites = true;
-  ppu.mask.spritesLeft = left.sprites;
+  ppu.mask.spritesLeft = cv.left.sprites;
   ppu.setOamEntries(oam.map((e, slot) => ({ ...e, slot })));
+  checkSpriteRows(no, oam, oamCmd, rows);
+}
 
-  // Sprites past 8 on a row: the NES drops them in OAM order; the frame must have dropped
-  // the same rows (spritesPerLine, enforce, 8, no flicker).
+// Checks one image as an NES sprite. Gives its sprite palette (0..3), or -1 when it cannot
+// be one at all.
+function spritePalette(cv: Conversion, c: ImageCommand, what: string): number {
+  const { no } = cv;
+  if (!c.sprite) {
+    no(`${what} drawn with sprite: false (text and plain images are not NES sprites)`);
+    return -1;
+  }
+  const { image, w, h } = c.frame;
+  if (!(image instanceof IndexedImage) || !c.colors) {
+    no(`${what}: an RGBA image; NES sprites are indexed`);
+    return -1;
+  }
+  if (w !== 8 || (h !== 8 && h !== 16)) {
+    no(`${what}: ${w}x${h}; NES sprites are 8x8 or 8x16`);
+    return -1;
+  }
+  const blank = c.alpha === 0;
+  if (
+    c.angle % 4096 !== 0 ||
+    c.scale !== 256 ||
+    (c.alpha !== 16 && !blank) ||
+    c.tint !== undefined
+  ) {
+    no(`${what}: turned, scaled, see-through or tinted`);
+    return -1;
+  }
+  if (!image.transparentZero) no(`${what}: index 0 is opaque`);
+  if (c.rows) no('paletteLines');
+  if (c.x < 0) no(`${what}: partly off the left edge (sprite X is 0..255)`);
+  if (c.y < 1) no(`${what}: on row 0 or above (the NES shows sprites from row 1)`);
+  cv.clipOk(c.clip, 'sprites', what);
+  if (c.offset % 4 !== 0 || c.offset < 16 || c.offset > 28) {
+    no(`${what}: palette offset ${c.offset}; NES sprites use runs 4..7 (16, 20, 24, 28)`);
+    return -1;
+  }
+  return (c.offset >> 2) - 4;
+}
+
+// The pattern of a sprite spritePalette accepted, 8 x rows, flips baked in. Sets the palette
+// RAM entries its indices use.
+function spritePixels(
+  cv: Conversion,
+  c: ImageCommand,
+  pal: number,
+  rows: number,
+  what: string,
+): Uint8Array {
+  const { sx, sy, h } = c.frame;
+  const image = c.frame.image as IndexedImage,
+    colors = c.colors!;
+  const blank = c.alpha === 0;
+  const px = new Uint8Array(8 * rows);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < 8; x++) {
+      const fx = c.flipX ? 7 - x : x,
+        fy = c.flipY ? h - 1 - y : y;
+      let i = blank ? 0 : image.indices[(sy + fy) * image.width + sx + fx]!;
+      if (c.limit < 256) i %= c.limit;
+      if (i > 3) {
+        cv.no(`${what}: index ${i}; NES sprites use 0..3`);
+        i = 0;
+      }
+      if (i) cv.setRam(0x10 + pal * 4 + i, colors[(c.offset + i) & 255]!, what);
+      px[y * 8 + x] = i;
+    }
+  return px;
+}
+
+// Sprites past 8 on a row: the NES drops them in OAM order; the frame must have dropped the
+// same rows (spritesPerLine, enforce, 8, no flicker).
+function checkSpriteRows(
+  no: (r: string) => void,
+  oam: OamEntry[],
+  oamCmd: ImageCommand[],
+  rows: number,
+): void {
   const count = new Uint8Array(H + 16);
   for (let k = 0; k < oam.length; k++) {
     const c = oamCmd[k]!,
       top = oam[k]!.y + 1;
-    for (let r = 0; r < (tall ? 16 : 8); r++) {
+    for (let r = 0; r < rows; r++) {
       const y = top + r;
       if (y < 0 || y >= H) continue;
       const nesDrops = ++count[y]! > 8;
@@ -251,10 +324,6 @@ function stageToNes(stage: Stage): StageToNesResult {
       }
     }
   }
-
-  for (let i = 0; i < 32; i++) if (ram[i]! >= 0) ppu.write(0x3f00 + i, ram[i]!);
-  if (reasons.size) return { ok: false, reasons: [...reasons] };
-  return { ok: true, ppu };
 }
 
 // Fills nametables, attributes, background CHR, palette RAM 0..15 and scroll from the cells
@@ -266,66 +335,13 @@ function fillPlane(
   setRam: (entry: number, color: number, what: string) => void,
   no: (r: string) => void,
 ): void {
-  const { tiles: cellTiles, attrs } = m.map;
-  const { columns, count } = m.tileset;
+  const { attrs } = m.map;
   const colors = m.colors!;
   // Plane: tile pattern number per cell (-1: not shown yet) and palette per 16x16 block.
   const plane = new Int32Array(64 * 60).fill(-1);
   const block = new Int8Array(32 * 30).fill(-1);
-  const patterns = new Map<string, number>();
-  const BLANK = '0'.repeat(64);
-  // A pattern's tile number: the same pixels share one.
-  const alloc = (px: Uint8Array, key = px.join('')): number => {
-    let p = patterns.get(key);
-    if (p === undefined) {
-      p = patterns.size;
-      patterns.set(key, p);
-      if (p < 256) writePattern(ppu.chr, p * 16, px, 8);
-    }
-    return p;
-  };
-  const blankTile = () => alloc(new Uint8Array(64), BLANK);
-  const patternOf = new Map<number, number>(); // tile id * 4 + flips -> pattern
-  const patternFor = (cell: number): number => {
-    const id = cellTiles[cell]!,
-      a = attrs[cell]!;
-    if (!id || id > count) return blankTile();
-    const key = id * 4 + (a & 0x10 ? 1 : 0) + (a & 0x20 ? 2 : 0);
-    let p = patternOf.get(key);
-    if (p !== undefined) return p;
-    const t = id - 1,
-      ox = (t % columns) * 8,
-      oy = Math.floor(t / columns) * 8;
-    const px = new Uint8Array(64);
-    for (let y = 0; y < 8; y++)
-      for (let x = 0; x < 8; x++) {
-        const fx = a & 0x10 ? 7 - x : x,
-          fy = a & 0x20 ? 7 - y : y;
-        let i = img.indices[(oy + fy) * img.width + ox + fx]!;
-        if (m.limit < 256) i %= m.limit;
-        if (i > 3) {
-          no(`tile ${id}: index ${i}; NES tiles use 0..3`);
-          i = 0;
-        }
-        px[y * 8 + x] = i;
-      }
-    p = alloc(px);
-    patternOf.set(key, p);
-    return p;
-  };
-  const splits: { line: number; x: number; y: number }[] = [];
-  let lastX = 0,
-    lastY = 0;
-  for (let y = 0; y < H; y++) {
-    const sx = m.scrollX + (m.lineX ? m.lineX[y]! : 0),
-      sy = m.scrollY + (m.lineY ? m.lineY[y]! : 0);
-    const px = mod(sx, 512),
-      py = mod(sy, 480);
-    if (y === 0) ppu.setScroll(px, py);
-    else if (px !== lastX || py !== lastY) splits.push({ line: y, x: px, y: py });
-    lastX = px;
-    lastY = py;
-  }
+  const { patterns, blankTile, patternFor } = backgroundPatterns(m, img, ppu.chr, no);
+  const splits = scrollSplits(m, ppu);
   visibleCells(m, (cell, cx, cy) => {
     const p = cell < 0 ? blankTile() : patternFor(cell);
     const pcx = mod(cx, 64),
@@ -359,7 +375,87 @@ function fillPlane(
       `${patterns.size} different background tiles (flips and the empty one count); the pattern table holds 256`,
     );
   ppu.setScrollSplits(splits);
-  // Nametables 0 1 / 2 3: tiles, then attribute bytes.
+  writeNametables(ppu, plane, block);
+}
+
+// The background's tile patterns: patternFor gives a cell's pattern number (the same pixels
+// share one; a flipped cell gets one of its own) and writes new ones to CHR while they fit.
+function backgroundPatterns(
+  m: TilemapCommand,
+  img: IndexedImage,
+  chr: Uint8Array,
+  no: (r: string) => void,
+) {
+  const { tiles: cellTiles, attrs } = m.map;
+  const { columns, count } = m.tileset;
+  const patterns = new Map<string, number>();
+  // A pattern's tile number: the same pixels share one.
+  const alloc = (px: Uint8Array, key = px.join('')): number => {
+    let p = patterns.get(key);
+    if (p === undefined) {
+      p = patterns.size;
+      patterns.set(key, p);
+      if (p < 256) writePattern(chr, p * 16, px, 8);
+    }
+    return p;
+  };
+  const blankTile = () => alloc(new Uint8Array(64), BLANK);
+  const patternOf = new Map<number, number>(); // tile id * 4 + flips -> pattern
+  const patternFor = (cell: number): number => {
+    const id = cellTiles[cell]!,
+      a = attrs[cell]!;
+    if (!id || id > count) return blankTile();
+    const key = id * 4 + (a & 0x10 ? 1 : 0) + (a & 0x20 ? 2 : 0);
+    let p = patternOf.get(key);
+    if (p !== undefined) return p;
+    const t = id - 1,
+      ox = (t % columns) * 8,
+      oy = Math.floor(t / columns) * 8;
+    const px = new Uint8Array(64);
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 8; x++) {
+        const fx = a & 0x10 ? 7 - x : x,
+          fy = a & 0x20 ? 7 - y : y;
+        let i = img.indices[(oy + fy) * img.width + ox + fx]!;
+        if (m.limit < 256) i %= m.limit;
+        if (i > 3) {
+          no(`tile ${id}: index ${i}; NES tiles use 0..3`);
+          i = 0;
+        }
+        px[y * 8 + x] = i;
+      }
+    p = alloc(px);
+    patternOf.set(key, p);
+    return p;
+  };
+  return { patterns, blankTile, patternFor };
+}
+
+// Sets the scroll of line 0 and gives the scroll splits for the lines whose scroll differs
+// from the line above (per-row scroll), all modulo the 512x480 plane.
+function scrollSplits(
+  m: TilemapCommand,
+  ppu: VirtualPpu,
+): { line: number; x: number; y: number }[] {
+  const splits: { line: number; x: number; y: number }[] = [];
+  let lastX = 0,
+    lastY = 0;
+  for (let y = 0; y < H; y++) {
+    const sx = m.scrollX + (m.lineX ? m.lineX[y]! : 0),
+      sy = m.scrollY + (m.lineY ? m.lineY[y]! : 0);
+    const px = mod(sx, 512),
+      py = mod(sy, 480);
+    if (y === 0) ppu.setScroll(px, py);
+    else if (px !== lastX || py !== lastY) splits.push({ line: y, x: px, y: py });
+    lastX = px;
+    lastY = py;
+  }
+  return splits;
+}
+
+// Writes nametables 0 1 / 2 3 from the plane: tiles, then attribute bytes from the block
+// palettes.
+function writeNametables(ppu: VirtualPpu, plane: Int32Array, block: Int8Array): void {
   for (let t = 0; t < 4; t++) {
     const bytes = new Uint8Array(1024);
     const tx0 = (t & 1) * 32,
