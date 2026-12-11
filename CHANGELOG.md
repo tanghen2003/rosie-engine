@@ -133,6 +133,10 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   the game on its own (`tsc -b games/lumen-spire`) failed with TS2307 when web was not
   built yet. `clean-source.test.mjs` now checks that every package's and game's tsconfig
   references each engine package its code imports.
+- `docs/EVALUATE-render2d-round-2.md`: a narrower follow-up for a game whose first
+  evaluation measured nothing: fix the locked install (time-boxed), the engine update on
+  its own, then the picture through a PPU projection (A0) and through render2d (A1), with
+  whole-frame comparisons and measured costs. Levels B and C are left out.
 - `docs/EVALUATE-render2d-for-nes-games.md`: a game-agnostic instruction to evaluate
   whether a 0.12 NES game can draw through render2d with every frame unchanged (level A:
   `useNesRender2d`; B: render2d drawing beside the NES picture; C: parts of `present` as
