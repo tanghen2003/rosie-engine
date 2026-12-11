@@ -82,15 +82,12 @@ suite prints a `PASS` line or a check count. Tests import the built `dist/`, so 
   - A function or method: aim for 60 lines at most, never over 100. Split long ones into
     named helpers by step (check, walk, write), not into arbitrary pieces.
   - A source file: aim for 500 lines at most, never over 800. Past that, split by
-    responsibility, the way `Stage.ts` became `Stage`, `StyleChecker`, `SoftwareRenderer`
+    responsibility, the way `Stage.ts` became `Stage`, `StyleChecker`, `SoftwareRenderer`,
     `StageFrame` and `StageOptions`.
   - ESLint enforces the hard limits (`max-lines-per-function` 100, `max-lines` 800) in
-    `npm run check`. Code that was already over them is listed in `LENGTH_DEBT` in
-    `eslint.config.mjs` with its length then: it may shrink, never grow, and it is not a
-    precedent. When a change touches one, split it in the same change if that is cheap,
-    or in a commit of its own just before; then lower its number, or drop the row. Pixel
-    and golden tests must stay unchanged. Never raise a limit or add a row to fit new
-    code, and do not use `eslint-disable` for these rules.
+    `npm run check`, with no exceptions: never raise a limit, add a per-file override or
+    use `eslint-disable` to fit code. Splitting must leave pixel and golden tests
+    unchanged; in hot loops, split per row or per span, never per pixel.
 
 ## Style
 

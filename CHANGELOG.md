@@ -158,6 +158,12 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
 - `Stage.ts` is under 800 lines (1,041 before): the drawing options, their documentation
   and their checks (`perRow`, `checkAffine`, `checkComposite`, `windowRows`) move to
   `StageOptions.ts`. Option types are exported as before; `LayerOption` is now exported too.
+- No function is over 100 lines any more, so `LENGTH_DEBT` is gone and the limits hold
+  everywhere. Split into named helpers by step, with the same pixels, messages and API:
+  `stageToNes` and `fillPlane`, `SnesStageDraw.draw`, `SnesRenderer.render`,
+  `checkStyleRules`, `StyleChecker.checkCells`, `SoftwareRenderer.drawTilemap`,
+  `decodePng`, `planFrame`, and in the games `createInspector`, `drawBattle` and
+  `drawField`. The golden tapes are unchanged; tilemap drawing measures within about 3%.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 
