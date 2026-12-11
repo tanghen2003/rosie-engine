@@ -1,10 +1,11 @@
-// render2d Phase 13, NES: NesConsole.drawTo(stage) against NesConsole.render(), pixel for
+// render2d Phase 13, NES: drawNesTo(nes, stage) against NesConsole.render(), pixel for
 // pixel, over random PPU states: every mirroring, both pattern tables, scroll and scroll
 // splits, 8x8 and 8x16 sprites, behind-background sprites, the per-line limit, the left-8
 // clips, layers off, a wide and tall picture; then caching, options and errors.
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
+import { drawNesTo, nesStageDraw, useNesRender2d } from '@rosie-engine/nes/render2d';
 import { Stage, StageGl, rgba, checkOnly, STYLE_NES_STRICT } from '@rosie-engine/render2d';
 
 let checks = 0;
@@ -52,7 +53,7 @@ function randomize(nes, { sprites16 = !!rnd(2) } = {}) {
 function compare(nes, name, opts = {}) {
   const stage = new Stage(nes.width, nes.height);
   stage.begin();
-  nes.drawTo(stage, opts);
+  drawNesTo(nes, stage, opts);
   const got = fnv32(stage.render());
   const hit = nes.sprite0Hit;
   eq(got, fnv32(nes.render()), name);
@@ -75,7 +76,7 @@ const NEW_RULES = [
 function strict(con, name) {
   const stage = new Stage(con.width, con.height, checkOnly(STYLE_NES_STRICT));
   stage.begin();
-  con.drawTo(stage);
+  drawNesTo(con, stage);
   eq(
     stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
     [],
@@ -116,8 +117,8 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   const hitOf = () => {
     const stage = new Stage(256, 240);
     stage.begin();
-    nes.drawTo(stage);
-    return nes.stageDraw.sprite0Hit;
+    drawNesTo(nes, stage);
+    return nesStageDraw(nes).sprite0Hit;
   };
   eq(hitOf(), null, 'no sprite 0 over the background');
   ppu.setOamEntries([{ x: 14, y: 8, tile: 2, attr: 0x20, slot: 0 }]);
@@ -156,7 +157,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   // The console reports whichever path drew last.
   nes.render();
   eq(nes.sprite0Hit, nes.renderer.sprite0Hit);
-  nes.renderPath = 'render2d';
+  useNesRender2d(nes);
   ppu.setScroll(-4, 0);
   nes.render();
   eq(nes.sprite0Hit, null, 'render() through render2d');
@@ -195,10 +196,10 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   nes.ppu.mask.showBackground = true;
   const stage = new Stage(256, 240);
   stage.begin();
-  nes.drawTo(stage);
+  drawNesTo(nes, stage);
   const first = stage.frame().commands.find((c) => c.kind === 'tilemap');
   stage.begin();
-  nes.drawTo(stage);
+  drawNesTo(nes, stage);
   const again = stage.frame().commands.find((c) => c.kind === 'tilemap');
   ok(
     first.map === again.map && first.tileset === again.tileset,
@@ -207,19 +208,19 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   nes.ppu.vram[5] ^= 1;
   nes.ppu.revisions.chr++;
   stage.begin();
-  nes.drawTo(stage);
+  drawNesTo(nes, stage);
   const changed = stage.frame().commands.find((c) => c.kind === 'tilemap');
   ok(changed.map !== first.map && changed.tileset !== first.tileset, 'changed: new ones');
   // Frames with only these commands stay on the GPU; sprite planes are uploaded each frame.
   nes.ppu.mask.showSprites = true;
   stage.begin();
-  nes.drawTo(stage);
+  drawNesTo(nes, stage);
   const f = stage.frame();
   ok(!f.software);
   ok(f.commands.filter((c) => c.kind === 'image').every((c) => c.live));
   // layer moves everything; drawTo can share the frame with other drawing.
   stage.begin();
-  nes.drawTo(stage, { layer: 10 });
+  drawNesTo(nes, stage, { layer: 10 });
   eq(
     [...new Set(stage.frame().commands.map((c) => c.layer))].sort((a, b) => a - b),
     [8, 9, 10, 11].filter((l) => stage.frame().commands.some((c) => c.layer === l)),
@@ -227,7 +228,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   stage.begin();
   stage.view(30, 40);
   stage.clip(1, 1, 2, 2);
-  nes.drawTo(stage);
+  drawNesTo(nes, stage);
   stage.rect(0, 0, 4, 4, rgba(1, 2, 3), { layer: 20 });
   const p = new Uint32Array(stage.render().slice().buffer);
   const n = new Uint32Array(nes.render().slice().buffer);
@@ -236,8 +237,8 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
     [(rgba(1, 2, 3) | 0xff000000) >>> 0, n[300]],
     'view and clip reset; the rect on top',
   );
-  eq(nes.stageDraw.droppedSprites, nes.renderer.droppedSprites, 'the same sprites dropped');
-  throws(() => nes.drawTo(new Stage(256, 224)), /the Stage is 256x224, the PPU 256x240/);
+  eq(nesStageDraw(nes).droppedSprites, nes.renderer.droppedSprites, 'the same sprites dropped');
+  throws(() => drawNesTo(nes, new Stage(256, 224)), /the Stage is 256x224, the PPU 256x240/);
   // A GPU backend draws the NES frame (fake GL: it only has to run).
   const gl = new Proxy(
     {
@@ -251,7 +252,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
     { get: (t, k) => (k in t ? t[k] : /^[A-Z_0-9]+$/.test(k) ? k : () => ({})) },
   );
   stage.begin();
-  nes.drawTo(stage);
+  drawNesTo(nes, stage);
   new StageGl(gl).draw(stage);
   ok(true);
 }

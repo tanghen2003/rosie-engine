@@ -391,7 +391,7 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - SNES：每個 BG 一個 tilemap（16×16 tile 拆成四格，優先權位元用 `frontLayer`），Mode 7 用 affine tilemap；sprite 依優先權和「色盤 4–7 才參與混色」分成最多 8 張圖；main / sub screen、color math（5 位元）、固定色、亮度、force blank、mosaic、window、color window 都用 Phase 11–12 的選項；HDMA 每一種目標都翻成逐行資料，main / sub 的逐行改變把指令切成幾段列（clip）。
 - sprite 的挑選規則從 `PpuRenderer` / `SnesRenderer` 抽成共用函式（`nesSpriteLine` / `snesSpriteLine`），兩條路用同一份，不會分岔。
 - 比對測試：NES 30 個隨機狀態（五種 mirroring、捲動分割、8×16、上限、左邊遮罩、寬畫面），SNES 50 個隨機狀態（mode 0/1/3/7、大 tile、各種 map 大小、HDMA 每種目標、color math、亮度、mosaic、window、寬和高的畫面），全部逐 pixel 相同，丟掉的 sprite 數也相同。
-- 遊戲：console 加 `renderPath: 'render2d'`，`render()` 改經過 Stage；兩個遊戲的 host 加 `?render2d`。`golden-render2d.test.mjs` 用同一份 golden 跑全部 tape：lumen-spire 16,000 幀、saltwind-saga 6,000 幀，全部相同。速度：每幀多約 0.45–0.5 ms（Node，含模擬）。
+- 遊戲：`useNesRender2d` / `useSnesRender2d` 讓 `render()` 改經過 Stage。翻譯層放在獨立入口 `@rosie-engine/nes/render2d`、`@rosie-engine/snes/render2d`，主入口不 import render2d，所以只用舊 renderer 的遊戲不會打包 render2d（之前直接放在 console 裡時，lumen-spire 從 92 KB 變 141 KB，saltwind-saga 從 163 KB 變 214 KB；分開後回到 92 / 163 KB，`clean-source` 測試會檢查）。host 不再提供 `?render2d`，因為那會把 render2d 打包回去。`golden-render2d.test.mjs` 用同一份 golden 跑全部 tape：lumen-spire 16,000 幀、saltwind-saga 6,000 幀，全部相同。速度：每幀多約 0.45–0.5 ms（Node，含模擬）。
 - 已知差異（寫在 `SnesStage.ts`）：mosaic 方塊之內如果 HDMA 改了那一層的捲動、Mode 7 矩陣或 main / sub，結果可能不同。隨機測試避開了這種組合。
 - 聲音：`VirtualApu` / `VirtualSnesAudio` 本來就只依賴 core，不需要 console。新增 `StageOutput(stage, audio)`：render2d 遊戲 present 到它，聲音狀態進 snapshot（倒帶、replay 都對），host 照樣用 `AudioSync.apply(output.audio)` 播。同時播多個效果音仍然要等 `PLAN-limits.md` 的 N11 / S11。`glowmoth-hollow` 還沒有加聲音（需要音效素材）。
 

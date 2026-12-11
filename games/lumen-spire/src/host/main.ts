@@ -77,13 +77,7 @@ const input = bindInput(mapper, {
   },
 });
 
-// ?render2d draws through render2d (NesConsole.drawTo into a Stage): the same pixels.
-const RENDER_PATH = new URLSearchParams(location.search).has('render2d') ? 'render2d' : 'ppu';
-const bareConsole = () => {
-  const c = new NesConsole(SYSTEM_PALETTE, 'four');
-  c.renderPath = RENDER_PATH;
-  return c;
-};
+const bareConsole = () => new NesConsole(SYSTEM_PALETTE, 'four');
 const newConsole = () => {
   const c = bareConsole();
   prepareConsole(c);

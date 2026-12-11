@@ -1,4 +1,4 @@
-// render2d Phase 13, SNES: SnesConsole.drawTo(stage) against SnesConsole.render(), pixel
+// render2d Phase 13, SNES: drawSnesTo(snes, stage) against SnesConsole.render(), pixel
 // for pixel, over random PPU states: modes 0, 1, 3 and 7, 16x16 tiles, every map size,
 // priorities and bg3Priority, sprites of every size and the line limits, main and sub
 // screens, colour math, the fixed colour, brightness and force blank, mosaic, windows and
@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { SnesConsole } from '@rosie-engine/snes';
+import { drawSnesTo, snesStageDraw } from '@rosie-engine/snes/render2d';
 import { Stage, checkOnly, STYLE_SNES_STRICT } from '@rosie-engine/render2d';
 
 let checks = 0;
@@ -124,7 +125,7 @@ function randomize(snes, o = {}) {
 function compare(snes, name) {
   const stage = new Stage(snes.width, snes.height);
   stage.begin();
-  snes.drawTo(stage);
+  drawSnesTo(snes, stage);
   const got = stage.render().slice();
   const want = snes.render();
   if (fnv32(got) !== fnv32(want)) {
@@ -142,7 +143,7 @@ function compare(snes, name) {
     );
   }
   checks++;
-  eq(snes.stageDraw.droppedSprites, snes.renderer.droppedSprites, `${name}: dropped sprites`);
+  eq(snesStageDraw(snes).droppedSprites, snes.renderer.droppedSprites, `${name}: dropped sprites`);
   return stage;
 }
 
@@ -159,7 +160,7 @@ const NEW_RULES = [
 function strict(con, name) {
   const stage = new Stage(con.width, con.height, checkOnly(STYLE_SNES_STRICT));
   stage.begin();
-  con.drawTo(stage);
+  drawSnesTo(con, stage);
   eq(
     stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
     [],
@@ -197,22 +198,22 @@ for (const [w, h] of [
   snes.renderOptions.hideLayers = 0;
   const stage = new Stage(256, 224);
   stage.begin();
-  snes.drawTo(stage);
+  drawSnesTo(snes, stage);
   const maps = stage
     .frame()
     .commands.filter((c) => c.kind === 'tilemap')
     .map((c) => c.map);
   stage.begin();
-  snes.drawTo(stage);
+  drawSnesTo(snes, stage);
   const again = stage
     .frame()
     .commands.filter((c) => c.kind === 'tilemap')
     .map((c) => c.map);
   ok(maps.length > 0 && maps.every((m, i) => m === again[i]), 'unchanged maps are kept');
   stage.begin();
-  snes.drawTo(stage, { layer: 100 });
+  drawSnesTo(snes, stage, { layer: 100 });
   ok(stage.frame().commands.every((c) => c.layer >= 100 && c.layer <= 112));
-  throws(() => snes.drawTo(new Stage(256, 240)), /the Stage is 256x240, the PPU 256x224/);
+  throws(() => drawSnesTo(snes, new Stage(256, 240)), /the Stage is 256x240, the PPU 256x224/);
 }
 
 console.log(`render2d snes: ${checks} checks`);

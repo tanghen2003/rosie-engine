@@ -1,5 +1,5 @@
-// The same tapes drawn through render2d (renderPath 'render2d': NesConsole / SnesConsole
-// drawTo into a Stage) must match the same golden recording frame for frame: the render2d
+// The same tapes drawn through render2d (useNesRender2d / useSnesRender2d: the console
+// drawn into a Stage) must match the same golden recording frame for frame: the render2d
 // translation gives the console renderer's pixels.
 import fs from 'node:fs';
 import { decodeTape, firstBehaviorDifference } from '@rosie-engine/core';

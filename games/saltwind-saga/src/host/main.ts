@@ -79,9 +79,6 @@ const input = bindInput(mapper, {
   onOtherKey: (code) => code === 'KeyM' && (toggleMute(), true),
 });
 
-// ?render2d draws through render2d (SnesConsole.drawTo into a Stage): the same pixels.
-const RENDER_PATH = new URLSearchParams(location.search).has('render2d') ? 'render2d' : 'ppu';
-
 // Picture width: "wide" fits the window's shape (256 to MAX_WIDTH at 224 high), "snes" is
 // the console's own 256. A console's size is fixed, so switching starts a new session.
 type PictureMode = 'wide' | 'snes';
@@ -94,7 +91,6 @@ const pictureWidth = () =>
 const newSession = (width: number) => {
   const newConsole = () => {
     const c = new SnesConsole({ width });
-    c.renderPath = RENDER_PATH;
     prepareConsole(c);
     return c;
   };

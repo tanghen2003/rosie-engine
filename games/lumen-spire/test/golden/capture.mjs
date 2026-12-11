@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { encodeTape, recordBehavior } from '@rosie-engine/core';
 import { NesConsole, NES_BUTTON, observeNesConsole } from '@rosie-engine/nes';
+import { useNesRender2d } from '@rosie-engine/nes/render2d';
 import { LumenSpire, prepareConsole, SYSTEM_PALETTE } from '../../dist/index.js';
 import { createTower, PLATFORM_GAP } from '../../dist/sim/tower.js';
 
@@ -12,13 +13,13 @@ const { A, Left, Right, Start } = NES_BUTTON;
 
 function newConsole(path = 'ppu') {
   const c = new NesConsole(SYSTEM_PALETTE, 'four');
-  c.renderPath = path;
+  if (path === 'render2d') useNesRender2d(c);
   prepareConsole(c);
   return c;
 }
 
 // Observations for a tape.
-// path: 'ppu' or 'render2d' (NesConsole / SnesConsole renderPath).
+// path: 'ppu' or 'render2d' (useNesRender2d: render() through a Stage).
 function observe(tape, path = 'ppu') {
   return recordBehavior(
     LumenSpire,

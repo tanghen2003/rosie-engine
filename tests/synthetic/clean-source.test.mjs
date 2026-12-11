@@ -10,8 +10,9 @@ import path from 'node:path';
 
 const root = fileURLToPath(new URL('../../packages/', import.meta.url));
 // Packages each engine package may import (by entry point). web draws any console, so it
-// depends on core only. nes and snes draw into render2d (drawTo); render2d never imports
-// them, so the layers stay core -> render2d -> consoles.
+// depends on core only. nes and snes draw into render2d, but only from their render2d
+// entry (and the modules only it reaches), so a game that does not use render2d does not
+// bundle it; render2d never imports them, so the layers stay core -> render2d -> consoles.
 const allowed = {
   core: [],
   nes: ['@rosie-engine/core', '@rosie-engine/core/retro', '@rosie-engine/render2d'],
@@ -22,8 +23,8 @@ const allowed = {
 // Entry files (package.json "exports"); every other module is exported from index.ts.
 const entries = {
   core: ['index.ts', 'retro.ts', 'lint.ts'],
-  nes: ['index.ts'],
-  snes: ['index.ts'],
+  nes: ['index.ts', 'render2d.ts'],
+  snes: ['index.ts', 'render2d.ts'],
   web: ['index.ts'],
   render2d: ['index.ts'],
 };
@@ -36,11 +37,16 @@ for (const pkg of Object.keys(allowed)) {
     .filter((f) => f.endsWith('.ts'));
   count += files.length;
   const index = readFileSync(path.join(src, 'index.ts'), 'utf8');
+  const entryText = entries[pkg].map((e) => readFileSync(path.join(src, e), 'utf8')).join('\n');
   for (const f of files) {
     const text = readFileSync(path.join(src, f), 'utf8');
     if (/\$[0-9A-Fa-f]{4}\b/.test(text)) problems.push(`${pkg}/${f}: ROM address annotation`);
-    if (!entries[pkg].includes(f) && !index.includes(`'./${f.replace(/\.ts$/, '.js')}'`))
-      problems.push(`${pkg}/${f}: not exported from index.ts`);
+    const ref = `'./${f.replace(/\.ts$/, '.js')}'`;
+    if (!entries[pkg].includes(f) && !entryText.includes(ref))
+      problems.push(`${pkg}/${f}: not exported from an entry point`);
+    // The main entry never reaches render2d.
+    if (/'@rosie-engine\/render2d'/.test(text) && (f === 'index.ts' || index.includes(ref)))
+      problems.push(`${pkg}/${f}: reached from index.ts but imports render2d`);
     // Imports in code only: comments may show usage examples.
     const code = text.replace(/^\s*\/\/.*$/gm, '');
     for (const m of code.matchAll(/(?:from|import\()\s*'([^']+)'/g)) {

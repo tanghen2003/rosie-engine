@@ -12,8 +12,6 @@ import {
   SnesSpriteLimit,
   snesLineLimits,
 } from './SnesRenderer.js';
-import { SnesStageDraw } from './SnesStage.js';
-import { Stage } from '@rosie-engine/render2d';
 
 const SNES_CONSOLE_SNAPSHOT_VERSION = 1;
 
@@ -40,31 +38,14 @@ class SnesConsole implements RasterOutput, SnapshottableOutput {
     this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 
-  // Draws the current video state into a render2d Stage (the PPU's size) as Stage
-  // commands: the same pixels as render(), mixable with other render2d drawing. Call it
-  // between stage.begin() and stage.render(); see SnesStage.ts. `layer` moves its commands.
-  drawTo(stage: Stage, o: { layer?: number } = {}): void {
-    this.stageDraw.draw(this.ppu, stage, {
-      hideLayers: this.renderOptions.hideLayers,
-      spriteLimit: this.spriteLimit,
-      ...o,
-    });
-  }
-  // drawTo's translation (its droppedSprites: sprites the last drawTo left out).
-  readonly stageDraw = new SnesStageDraw();
-
-  // How render() draws: 'ppu' (the console's own renderer, default) or 'render2d'
-  // (drawTo into a Stage of the console's size: the same pixels). Not part of snapshots.
-  renderPath: 'ppu' | 'render2d' = 'ppu';
-  private stage: Stage | null = null;
+  // Another way for render() to draw `frame` (useSnesRender2d in @rosie-engine/snes/render2d
+  // sets one), or null for the console's own renderer. Not part of snapshots.
+  renderHook: ((frame: Uint8ClampedArray) => void) | null = null;
 
   // Renders the current video state into `frame` (RGBA, width x height).
   render(): Uint8ClampedArray {
-    if (this.renderPath === 'render2d') {
-      const stage = (this.stage ??= new Stage(this.width, this.height));
-      stage.begin();
-      this.drawTo(stage);
-      this.frame.set(stage.render());
+    if (this.renderHook) {
+      this.renderHook(this.frame);
       return this.frame;
     }
     this.renderer.render(this.ppu, this.frame, {

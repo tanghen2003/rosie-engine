@@ -94,20 +94,22 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   combined with or / and / xor / xnor; `composite({ colorWindow })` clips the main colour
   to black or prevents colour math, like the SNES colour window. Tests:
   `tests/synthetic/render2d-windows.test.mjs`.
-- render2d replaces the console renderers' drawing, Phase 13 of the plan:
-  `NesConsole.drawTo(stage)` and `SnesConsole.drawTo(stage)` translate PPU state into
-  Stage commands with the same pixels as `PpuRenderer` / `SnesRenderer` (random-state
-  comparison tests), and `renderPath: 'render2d'` makes `render()` go through them. Both
-  games' golden tapes pass on that path (`golden-render2d.test.mjs`) and their hosts take
-  `?render2d`. `nes` and `snes` now depend on `render2d`. Sprite picking is shared as
+- render2d replaces the console renderers' drawing, Phase 13 of the plan, in new entry
+  points `@rosie-engine/nes/render2d` and `@rosie-engine/snes/render2d`:
+  `drawNesTo(nes, stage)` and `drawSnesTo(snes, stage)` translate PPU state into Stage
+  commands with the same pixels as `PpuRenderer` / `SnesRenderer` (random-state comparison
+  tests; `nesStageDraw` / `snesStageDraw` give the translator), and `useNesRender2d` /
+  `useSnesRender2d` make `render()` go through them (the consoles' new `renderHook`). Both
+  games' golden tapes pass on that path (`golden-render2d.test.mjs`). Only those entries
+  import `render2d`, so games on the console renderers do not bundle it (a layering test
+  checks it). Sprite picking is shared as
   `nesSpriteLine` / `snesSpriteLine`. Images take `live` (re-uploaded each frame on the
   GPU). `StageOutput(stage, audio)` gives render2d games sound state (`VirtualApu` or
   `VirtualSnesAudio`) that snapshots keep. Tests: `tests/synthetic/render2d-nes.test.mjs`,
   `render2d-snes.test.mjs`, `render2d-sound.test.mjs`.
-- The NES render2d translation reports the sprite-0 hit (`stageDraw.sprite0Hit`, same
-  rules as `PpuRenderer`), and `NesConsole.sprite0Hit` gives the hit from whichever path
-  drew last (`render()` on either `renderPath`, or `drawTo`). The old renderers stay as the
-  default and the reference.
+- The NES render2d translation reports the sprite-0 hit (same rules as `PpuRenderer`), and
+  `NesConsole.sprite0Hit` gives the hit from whichever path drew last (`render()`, either
+  way, or `drawNesTo`). The old renderers stay as the default and the reference.
 - render2d style rules for hardware limits past the look: `spritesPerFrame`, `spriteSizes`,
   `tileCount` (check only), `paletteBlock` (shared palette per block, like the NES's 16x16
   attributes), `backgroundLayers` (different maps per frame) and `effects` (which of
@@ -119,7 +121,7 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   `width` or `height` be left out (any value on that side). `STYLE_NES_LOOSE` now asks
   only for 240 rows, so wide NES-style pictures work; `STYLE_SNES` also allows the
   256x239 overscan size. `STYLE_NES` / `STYLE_NES_STRICT` stay at 256x240.
-- `stageToNes(stage)` in `@rosie-engine/nes`: the reverse of the render2d NES translation.
+- `stageToNes(stage)` in `@rosie-engine/nes/render2d`: the reverse of the render2d NES translation.
   It turns a finished 256x240 frame into `VirtualPpu` state (CHR, four-screen nametables,
   attributes, palette RAM, OAM, scroll and splits), or lists why the NES cannot show it.
   `NES_SYSTEM_PALETTE` is `NES_COLORS` as the renderer's `[r, g, b]` list. Random frames

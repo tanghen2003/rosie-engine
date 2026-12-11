@@ -3,7 +3,8 @@
 // draws them to the same pixels as the Stage; frames the NES cannot show give reasons.
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
-import { PpuRenderer, stageToNes, NES_SYSTEM_PALETTE } from '@rosie-engine/nes';
+import { PpuRenderer } from '@rosie-engine/nes';
+import { stageToNes, NES_SYSTEM_PALETTE } from '@rosie-engine/nes/render2d';
 import {
   Stage,
   Image2d,

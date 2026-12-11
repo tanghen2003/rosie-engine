@@ -8,8 +8,6 @@ import { RasterOutput, SnapshottableOutput, snapshotVersion } from '@rosie-engin
 import { VirtualPpu, NesMirroring, PPU_HEIGHT, VirtualPpuOptions } from './VirtualPpu.js';
 import { VirtualApu } from './VirtualApu.js';
 import { PpuRenderer, PpuRenderOptions, SpriteLimit, spritesPerLineLimit } from './PpuRenderer.js';
-import { NesStageDraw } from './NesStage.js';
-import { Stage } from '@rosie-engine/render2d';
 
 type Rgb = readonly number[];
 
@@ -42,45 +40,23 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
     this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 
-  // Draws the current video state into a render2d Stage (the PPU's size) as Stage
-  // commands: the same pixels as render(), mixable with other render2d drawing. Call it
-  // between stage.begin() and stage.render(); see NesStage.ts. `layer` moves its commands.
-  drawTo(stage: Stage, o: { layer?: number } = {}): void {
-    this.stageDraw.draw(this.ppu, this.systemPalette, stage, {
-      ...this.renderOptions,
-      spriteLimit: this.spriteLimit,
-      ...o,
-    });
-    this.lastHit = this.stageDraw.sprite0Hit;
-  }
-  // Where sprite 0 first hit the background in the last render() or drawTo(), whichever
-  // path drew it, or null.
-  get sprite0Hit(): { x: number; y: number } | null {
-    return this.lastHit;
-  }
-  private lastHit: { x: number; y: number } | null = null;
-  // drawTo's translation (its droppedSprites: sprites the last drawTo left out).
-  readonly stageDraw = new NesStageDraw();
-
-  // How render() draws: 'ppu' (the console's own renderer, default) or 'render2d'
-  // (drawTo into a Stage of the console's size: the same pixels). Not part of snapshots.
-  renderPath: 'ppu' | 'render2d' = 'ppu';
-  private stage: Stage | null = null;
+  // Where sprite 0 first hit the background in the last render() (or drawNesTo), or null.
+  sprite0Hit: { x: number; y: number } | null = null;
+  // Another way for render() to draw `frame` (useNesRender2d in @rosie-engine/nes/render2d
+  // sets one), or null for the console's own renderer. Not part of snapshots.
+  renderHook: ((frame: Uint8ClampedArray) => void) | null = null;
 
   // Renders the current video state into `frame` (RGBA, width x height).
   render(): Uint8ClampedArray {
-    if (this.renderPath === 'render2d') {
-      const stage = (this.stage ??= new Stage(this.width, this.height));
-      stage.begin();
-      this.drawTo(stage);
-      this.frame.set(stage.render());
+    if (this.renderHook) {
+      this.renderHook(this.frame);
       return this.frame;
     }
     this.renderer.render(this.ppu, this.systemPalette, this.frame, {
       ...this.renderOptions,
       spriteLimit: this.spriteLimit,
     });
-    this.lastHit = this.renderer.sprite0Hit;
+    this.sprite0Hit = this.renderer.sprite0Hit;
     return this.frame;
   }
 
