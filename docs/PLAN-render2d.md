@@ -352,7 +352,7 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 做法和結果：
 
 - `NesConsole.drawTo(stage)` / `SnesConsole.drawTo(stage)`（`NesStage.ts` / `SnesStage.ts`）把 PPU 狀態翻譯成 Stage 指令。`nes`、`snes` 因此依賴 `render2d`（render2d 不依賴它們，所以分層是 core → render2d → console；`clean-source` 測試的允許清單同步更新）。
-- NES：背景是一個整張捲動平面的 tilemap，捲動分割變成 `lineScrollX` / `Y`，左 8 pixel 遮罩變成 clip；sprite 由翻譯層逐行挑選（每行上限、低 OAM 編號優先、背景後的 sprite 也會擋住後面的 sprite），畫成兩張 indexed 圖（背景前 / 背景後）。sprite-0 hit 不翻譯，仍由 `render()` 提供。
+- NES：背景是一個整張捲動平面的 tilemap，捲動分割變成 `lineScrollX` / `Y`，左 8 pixel 遮罩變成 clip；sprite 由翻譯層逐行挑選（每行上限、低 OAM 編號優先、背景後的 sprite 也會擋住後面的 sprite），畫成兩張 indexed 圖（背景前 / 背景後）。sprite-0 hit 在挑選 sprite 時一起算：拿 tilemap 畫的同一份 tile 和捲動判斷背景是否不透明，規則和 `PpuRenderer` 相同（`stageDraw.sprite0Hit`；`NesConsole.sprite0Hit` 回報最後畫的那條路）。
 - SNES：每個 BG 一個 tilemap（16×16 tile 拆成四格，優先權位元用 `frontLayer`），Mode 7 用 affine tilemap；sprite 依優先權和「色盤 4–7 才參與混色」分成最多 8 張圖；main / sub screen、color math（5 位元）、固定色、亮度、force blank、mosaic、window、color window 都用 Phase 11–12 的選項；HDMA 每一種目標都翻成逐行資料，main / sub 的逐行改變把指令切成幾段列（clip）。
 - sprite 的挑選規則從 `PpuRenderer` / `SnesRenderer` 抽成共用函式（`nesSpriteLine` / `snesSpriteLine`），兩條路用同一份，不會分岔。
 - 比對測試：NES 30 個隨機狀態（五種 mirroring、捲動分割、8×16、上限、左邊遮罩、寬畫面），SNES 50 個隨機狀態（mode 0/1/3/7、大 tile、各種 map 大小、HDMA 每種目標、color math、亮度、mosaic、window、寬和高的畫面），全部逐 pixel 相同，丟掉的 sprite 數也相同。
@@ -427,5 +427,5 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 2. **優先順序**：這份、`PLAN-limits.md`、`PLAN-poly-3d.md` 先做哪一個？`PLAN-limits.md` 的硬體檢查模式和這裡的 Phase 4 可以一起做。
 3. **解析度上限**：已決定 1280×720（`STAGE_MAX_WIDTH` / `STAGE_MAX_HEIGHT`）。手機還沒量。
 4. **`present` 要不要接受浮點數座標**：Phase 1 先只收整數（非整數會丟 RangeError）。只收整數可以保證逐 pixel 一致，但寫起來比較不方便。另一個選項是接受浮點數，在進 renderer 前就取整。
-5. **第二部分要不要做到底**：Phase 13 通過後，`PpuRenderer` / `SnesRenderer` 要保留當對照組，還是移除，讓 render2d 成為唯一的畫法？現況：兩條路逐 pixel 相同；舊 renderer 每幀快約 0.5 ms，而且提供 sprite-0 hit 和 `colors`（BGR555）輸出。建議先保留舊 renderer 當預設和對照組，`renderPath: 'render2d'` 讓遊戲選用；要移除還需要把 sprite-0 hit 和 `colors` 也翻譯過去。
+5. **第二部分要不要做到底**：Phase 13 通過後，`PpuRenderer` / `SnesRenderer` 要保留當對照組，還是移除，讓 render2d 成為唯一的畫法？現況：兩條路逐 pixel 相同；舊 renderer 每幀快約 0.5 ms，而且提供 sprite-0 hit 和 `colors`（BGR555）輸出。**已決定：保留舊 renderer** 當預設和對照組，`renderPath: 'render2d'` 讓遊戲選用。sprite-0 hit 已翻譯到 render2d；`colors`（BGR555）輸出仍只有舊 renderer 有。
 6. **音效**：`render2d` 的遊戲會想同時播多個效果音，這要先做 `PLAN-limits.md` 的 N11 / S11（一般化的音效 command model）。Phase 13 做了 `StageOutput`（一個效果音，和 console 一樣）；多個效果音仍然等 N11 / S11。

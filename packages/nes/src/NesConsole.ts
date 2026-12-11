@@ -51,7 +51,14 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
       spriteLimit: this.spriteLimit,
       ...o,
     });
+    this.lastHit = this.stageDraw.sprite0Hit;
   }
+  // Where sprite 0 first hit the background in the last render() or drawTo(), whichever
+  // path drew it, or null.
+  get sprite0Hit(): { x: number; y: number } | null {
+    return this.lastHit;
+  }
+  private lastHit: { x: number; y: number } | null = null;
   // drawTo's translation (its droppedSprites: sprites the last drawTo left out).
   readonly stageDraw = new NesStageDraw();
 
@@ -73,6 +80,7 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
       ...this.renderOptions,
       spriteLimit: this.spriteLimit,
     });
+    this.lastHit = this.renderer.sprite0Hit;
     return this.frame;
   }
 

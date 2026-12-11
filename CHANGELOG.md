@@ -104,6 +104,10 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   GPU). `StageOutput(stage, audio)` gives render2d games sound state (`VirtualApu` or
   `VirtualSnesAudio`) that snapshots keep. Tests: `tests/synthetic/render2d-nes.test.mjs`,
   `render2d-snes.test.mjs`, `render2d-sound.test.mjs`.
+- The NES render2d translation reports the sprite-0 hit (`stageDraw.sprite0Hit`, same
+  rules as `PpuRenderer`), and `NesConsole.sprite0Hit` gives the hit from whichever path
+  drew last (`render()` on either `renderPath`, or `drawTo`). The old renderers stay as the
+  default and the reference.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

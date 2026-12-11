@@ -14,7 +14,8 @@
 //   drawn above and below the background tilemap.
 // - Colours: one Palette of the 32 palette RAM entries through the system palette.
 // The tiles are made again when the CHR revision changes, the map when its cells change.
-// Not translated: the sprite-0 hit (use PpuRenderer, NesConsole.render(), for that).
+// - Sprite-0 hit: found while picking sprites, against the background's own pixels (the
+//   same tiles and scroll the tilemap draws), with PpuRenderer's rules; in sprite0Hit.
 //
 // The Stage must be the PPU's size. drawTo sets the Stage's view to (0, 0) and its clip
 // to the whole picture; commands go at layers base - 2 .. base + 1 (base 0 by default).
@@ -49,6 +50,8 @@ class NesStageDraw {
   private behind: IndexedImage | null = null;
   // Sprites dropped by the per-line limit in the last drawTo.
   droppedSprites = 0;
+  // Where sprite 0 first hit the background in the last drawTo, or null (as PpuRenderer).
+  sprite0Hit: { x: number; y: number } | null = null;
 
   draw(ppu: VirtualPpu, system: readonly Rgb[], stage: Stage, o: NesStageOptions = {}): void {
     const W = ppu.width,
@@ -66,16 +69,20 @@ class NesStageDraw {
     }
     stage.rect(0, 0, W, H, this.palette.get(0), { layer: base - 2 });
     // Background.
+    const xs = new Int32Array(H),
+      ys = new Int32Array(H);
+    let bgTiles: Tileset | null = null,
+      bgMap: TileMap | null = null;
     if (ppu.mask.showBackground) {
-      const xs = new Int32Array(H),
-        ys = new Int32Array(H);
       for (let y = 0; y < H; y++) {
         const s = o.scanlineScroll?.(y) ?? ppu.scrollAt(y);
         xs[y] = s.x;
         ys[y] = s.y;
       }
       if (!ppu.mask.backgroundLeft) stage.clip(8, 0, W - 8, H);
-      stage.tilemap(this.tileset(ppu), this.background(ppu), {
+      bgTiles = this.tileset(ppu);
+      bgMap = this.background(ppu);
+      stage.tilemap(bgTiles, bgMap, {
         layer: base,
         palette: this.palette,
         paletteSize: 4,
@@ -87,6 +94,17 @@ class NesStageDraw {
     }
     // Sprites.
     this.droppedSprites = 0;
+    this.sprite0Hit = null;
+    // Whether the background has an opaque pixel at (x, y): what the tilemap draws there.
+    const bgOpaque = (x: number, y: number): boolean => {
+      if (!bgTiles || !bgMap || (x < 8 && !ppu.mask.backgroundLeft)) return false;
+      const pw = bgMap.width * 8;
+      const wx = (((xs[y]! + x) % pw) + pw) % pw,
+        wy = (((ys[y]! + y) % 480) + 480) % 480;
+      const t = bgMap.tiles[(wy >> 3) * bgMap.width + (wx >> 3)]! - 1;
+      const img = bgTiles.image as IndexedImage;
+      return img.indices[((t >> 4) * 8 + (wy & 7)) * 128 + (t & 15) * 8 + (wx & 7)] !== 0;
+    };
     if (!ppu.mask.showSprites) return;
     if (!this.front || this.front.width !== W || this.front.height !== H) {
       this.front = new IndexedImage(W, H, undefined, { palette: this.palette });
@@ -99,6 +117,12 @@ class NesStageDraw {
     let any = false;
     for (let y = 0; y < H; y++) {
       this.droppedSprites += nesSpriteLine(ppu, y, perLine, W, sp);
+      if (!this.sprite0Hit && bgTiles)
+        for (let x = 0; x < W - 1; x++)
+          if (sp.zero[x] && bgOpaque(x, y)) {
+            this.sprite0Hit = { x, y };
+            break;
+          }
       const row = y * W;
       for (let x = 0; x < W; x++) {
         const c = sp.index[x]!;

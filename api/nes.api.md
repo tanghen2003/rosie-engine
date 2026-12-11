@@ -216,6 +216,10 @@ declare class NesConsole implements RasterOutput, SnapshottableOutput {
     drawTo(stage: Stage, o?: {
         layer?: number;
     }): void;
+    get sprite0Hit(): {
+        x: number;
+        y: number;
+    } | null;
     readonly stageDraw: NesStageDraw;
     renderPath: 'ppu' | 'render2d';
     render(): Uint8ClampedArray;
@@ -548,6 +552,10 @@ type SpriteRasterTarget = {
 ```ts
 declare class NesStageDraw {
     droppedSprites: number;
+    sprite0Hit: {
+        x: number;
+        y: number;
+    } | null;
     draw(ppu: VirtualPpu, system: readonly Rgb[], stage: Stage, o?: NesStageOptions): void;
 }
 ```

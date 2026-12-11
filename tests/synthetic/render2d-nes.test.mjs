@@ -54,9 +54,13 @@ function compare(nes, name, opts = {}) {
   stage.begin();
   nes.drawTo(stage, opts);
   const got = fnv32(stage.render());
+  const hit = nes.sprite0Hit;
   eq(got, fnv32(nes.render()), name);
+  eq(hit, nes.renderer.sprite0Hit, `${name}: sprite-0 hit`);
+  if (hit) hits++;
   return stage;
 }
+let hits = 0;
 
 // ---- random states ----
 for (const mirroring of ['horizontal', 'vertical', 'single0', 'single1', 'four'])
@@ -76,6 +80,64 @@ for (const [w, h] of [
     nes.spriteLimit = 20;
     compare(nes, `${w}x${h} ${k}`);
   }
+}
+
+ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
+
+// ---- sprite-0 hit, by hand: the hardware-features cases, through drawTo ----
+{
+  const nes = new NesConsole(system);
+  const ppu = nes.ppu;
+  ppu.write(0x0010 + 2, [0b00010000]); // tile 1: one opaque pixel at (3, 2)
+  ppu.write(0x0020, [0xff, 0xff]); // tile 2: opaque rows 0 and 1
+  ppu.write(0x2000 + 1 * 32 + 2, [1]); // cell (2, 1): pixel (19, 10)
+  const hitOf = () => {
+    const stage = new Stage(256, 240);
+    stage.begin();
+    nes.drawTo(stage);
+    return nes.stageDraw.sprite0Hit;
+  };
+  eq(hitOf(), null, 'no sprite 0 over the background');
+  ppu.setOamEntries([{ x: 14, y: 8, tile: 2, attr: 0x20, slot: 0 }]);
+  eq(hitOf(), { x: 19, y: 10 }, 'hit even behind the background');
+  ppu.setOamEntries([
+    { x: 14, y: 8, tile: 0, attr: 0, slot: 0 },
+    { x: 14, y: 8, tile: 2, attr: 0, slot: 1 },
+  ]);
+  eq(hitOf(), null, 'only sprite 0 counts');
+  ppu.setOamEntries([{ x: 14, y: 8, tile: 2, attr: 0, slot: 0 }]);
+  ppu.mask.showBackground = false;
+  eq(hitOf(), null, 'background off: no hit');
+  ppu.mask.showBackground = true;
+  ppu.mask.showSprites = false;
+  eq(hitOf(), null, 'sprites off: no hit');
+  ppu.mask.showSprites = true;
+  // A scroll from scanlineScroll moves the background pixel too.
+  nes.renderOptions.scanlineScroll = () => ({ x: 1, y: 0 });
+  eq(hitOf(), { x: 18, y: 10 }, 'scanlineScroll');
+  nes.renderOptions = {};
+  ppu.write(0x2000 + 1 * 32 + 2, [0]);
+  ppu.write(0x2000 + 1 * 32 + 0, [1]); // pixel (3, 10)
+  ppu.setOamEntries([{ x: 0, y: 8, tile: 2, attr: 0, slot: 0 }]);
+  eq(hitOf(), { x: 3, y: 10 }, 'left edge, no clipping');
+  ppu.mask.backgroundLeft = false;
+  eq(hitOf(), null, 'left edge clipped');
+  ppu.mask.backgroundLeft = true;
+  // Never on the last column.
+  ppu.write(0x2000 + 1 * 32 + 0, [0]);
+  ppu.write(0x2000 + 1 * 32 + 31, [1]); // tile 1 at x 248: pixel (251, 10)
+  ppu.setScroll(-4, 0); // moves it to x 255
+  ppu.setOamEntries([{ x: 248, y: 8, tile: 2, attr: 0, slot: 0 }]);
+  eq(hitOf(), null, 'not on x 255');
+  ppu.setScroll(0, 0);
+  eq(hitOf(), { x: 251, y: 10 });
+  // The console reports whichever path drew last.
+  nes.render();
+  eq(nes.sprite0Hit, nes.renderer.sprite0Hit);
+  nes.renderPath = 'render2d';
+  ppu.setScroll(-4, 0);
+  nes.render();
+  eq(nes.sprite0Hit, null, 'render() through render2d');
 }
 
 // ---- the sprite rules, by hand ----
