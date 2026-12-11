@@ -35,6 +35,10 @@ export {
   STYLE_NES,
   STYLE_NES_LOOSE,
   STYLE_SNES,
+  STYLE_NES_STRICT,
+  STYLE_SNES_STRICT,
+  StyleEffect,
+  STYLE_EFFECTS,
   checkOnly,
   styleReport,
 } from './Style.js';

@@ -126,6 +126,21 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 
 常用組合做成 preset：`STYLE_FREE`（全部關閉）、`STYLE_NES`、`STYLE_SNES`、`STYLE_NES_LOOSE`（NES 的色盤和解析度，但不限制 sprite 數量）。
 
+**畫面以外的硬體限制（已完成，測試在 `tests/synthetic/render2d-style-limits.test.mjs`）：** 開發者可以從自由的一端開始，逐條加上限制，階梯是 `STYLE_FREE → STYLE_NES_LOOSE → STYLE_NES → STYLE_NES_STRICT`（SNES 同理）。
+
+| 規則               | NES（`STYLE_NES_STRICT`）     | SNES（`STYLE_SNES_STRICT`）            | enforce 時                                 |
+| ------------------ | ----------------------------- | -------------------------------------- | ------------------------------------------ |
+| `spritesPerFrame`  | 64                            | 128                                    | 後面超出的圖不畫（前面的先算）             |
+| `spriteSizes`      | 8×8、8×16                     | 8×8、16×16、32×32、64×64、16×32、32×64 | 其他尺寸的圖不畫                           |
+| `tileCount`        | 每個 tileset 每幀 256 種 tile | 1024 種                                | 只能 `check`：要捨棄哪些 tile 是遊戲的選擇 |
+| `paletteBlock`     | 16×16 共用一個色盤號碼        | 不需要（每 tile 一個）                 | 用區塊第一個非空格子的色盤                 |
+| `backgroundLayers` | 1 個 map                      | 4 個 map                               | 超出的 map 不畫；同一個 map 再畫算同一層   |
+| `effects`          | 只允許 `lineScroll`           | 全部允許                               | 不允許的效果被拿掉                         |
+
+`effects` 可以列的效果：`lineScroll`、`paletteLines`、`lineBackground`、`affine`、`colorMath`（含 sub screen）、`brightness`、`mosaic`、`window`。
+
+NES / SNES 的翻譯層（Phase 13）畫出的每一幀都符合自己的 STRICT 新規則：隨機狀態比對時同時檢查（NES 30 個、SNES 40 個），也就是「console 畫得出來的，STRICT 都允許」。反方向（過了 STRICT 一定能轉成 `VirtualPpu` 狀態）還沒做。翻譯層的 sprite 畫成整張平面（`sprite: false`），所以 sprite 的規則由 `nesSpriteLine` / `snesSpriteLine` 本身保證，不經過風格規則。
+
 規則的名稱和 `PLAN-limits.md` 的 `limits` 盡量一致，讓「正統模式」和「風格模式」用同一套詞。
 
 ### 和 NES / SNES PPU 合用（之後）

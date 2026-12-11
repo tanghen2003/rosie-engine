@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
-import { Stage, StageGl, rgba } from '@rosie-engine/render2d';
+import { Stage, StageGl, rgba, checkOnly, STYLE_NES_STRICT } from '@rosie-engine/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
@@ -62,6 +62,27 @@ function compare(nes, name, opts = {}) {
 }
 let hits = 0;
 
+// The translation keeps to the hardware rules of STYLE_NES_STRICT (the ones past the look):
+// what the console draws, the strict style allows.
+const NEW_RULES = [
+  'spritesPerFrame',
+  'spriteSizes',
+  'tileCount',
+  'paletteBlock',
+  'backgroundLayers',
+  'effects',
+];
+function strict(con, name) {
+  const stage = new Stage(con.width, con.height, checkOnly(STYLE_NES_STRICT));
+  stage.begin();
+  con.drawTo(stage);
+  eq(
+    stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
+    [],
+    `${name}: STYLE_NES_STRICT`,
+  );
+}
+
 // ---- random states ----
 for (const mirroring of ['horizontal', 'vertical', 'single0', 'single1', 'four'])
   for (let k = 0; k < 6; k++) {
@@ -69,6 +90,7 @@ for (const mirroring of ['horizontal', 'vertical', 'single0', 'single1', 'four']
     randomize(nes);
     nes.spriteLimit = [true, false, 3][k % 3];
     compare(nes, `${mirroring} ${k}`);
+    strict(nes, `${mirroring} ${k}`);
   }
 for (const [w, h] of [
   [432, 240],

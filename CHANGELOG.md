@@ -108,6 +108,13 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   rules as `PpuRenderer`), and `NesConsole.sprite0Hit` gives the hit from whichever path
   drew last (`render()` on either `renderPath`, or `drawTo`). The old renderers stay as the
   default and the reference.
+- render2d style rules for hardware limits past the look: `spritesPerFrame`, `spriteSizes`,
+  `tileCount` (check only), `paletteBlock` (shared palette per block, like the NES's 16x16
+  attributes), `backgroundLayers` (different maps per frame) and `effects` (which of
+  `STYLE_EFFECTS` a frame may use; enforce leaves the others out). New presets
+  `STYLE_NES_STRICT` and `STYLE_SNES_STRICT` add them to `STYLE_NES` / `STYLE_SNES`, which
+  are unchanged. The NES and SNES translations keep to their strict preset's new rules in
+  every random state. Tests: `tests/synthetic/render2d-style-limits.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

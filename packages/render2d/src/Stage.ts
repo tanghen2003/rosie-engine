@@ -103,6 +103,7 @@ import {
 import { BitmapFont } from './BitmapFont.js';
 import {
   Style,
+  StyleEffect,
   StyleRuleName,
   StyleViolation,
   PaletteMap,
@@ -564,6 +565,8 @@ class Stage implements RasterOutput {
   // A copy of each output()'s picture, kept between frames.
   private readonly outputs = new WeakMap<RasterOutput, Image2d>();
   private dirty = true;
+  // The maps tilemap() drew this frame (backgroundLayers).
+  private layerMaps = new Set<TileMap>();
 
   constructor(
     readonly width: number,
@@ -606,6 +609,7 @@ class Stage implements RasterOutput {
     this.software = false;
     this.comp = null;
     this.spans = null;
+    this.layerMaps = new Set();
     this.dirty = true;
   }
 
@@ -666,6 +670,12 @@ class Stage implements RasterOutput {
     if (st.scale && scale !== 256) {
       this.report('scale', `image drawn at scale ${scale}/256`, sx, sy);
       if (st.scale === 'enforce') scale = 256;
+    }
+    const ss = st.spriteSizes;
+    if (ss && (o.sprite ?? true) && !ss.sizes.some(([w, h]) => w === frame.w && h === frame.h)) {
+      const allowed = ss.sizes.map(([w, h]) => `${w}x${h}`).join(', ');
+      this.report('spriteSizes', `a ${frame.w}x${frame.h} image (allowed: ${allowed})`, sx, sy);
+      if (ss.mode === 'enforce') return;
     }
     this.add({
       kind: 'image',
@@ -780,6 +790,7 @@ class Stage implements RasterOutput {
       );
     const out = new Uint32Array(this.height);
     for (let i = 0; i < out.length; i++) out[i] = (color(colors[i]!) | 0xff000000) >>> 0;
+    if (!this.allows('lineBackground', true)) return;
     this.bgLines = out;
     this.dirty = true;
   }
@@ -821,7 +832,10 @@ class Stage implements RasterOutput {
       if (sp.mode === 'enforce') offset = (Math.floor(offset / sp.size) % sp.count) * sp.size;
     }
     const colors = pal.snapshot();
-    const rows = rowColors(colors, o.paletteLines);
+    const rows = rowColors(
+      colors,
+      this.allows('paletteLines', o.paletteLines) ? o.paletteLines : undefined,
+    );
     if (rows) this.software = true;
     return {
       colors,
@@ -865,8 +879,9 @@ class Stage implements RasterOutput {
         `output picture: ${bytes.length} bytes, expected ${img.pixels.length * 4} for ${source.width}x${source.height}`,
       );
     new Uint8Array(img.pixels.buffer, img.pixels.byteOffset, bytes.length).set(bytes);
+    const n = this.list.length;
     this.image(img.frame(), x, y, { ...o, sprite: o.sprite ?? false });
-    (this.list[this.list.length - 1] as ImageCommand).live = true;
+    if (this.list.length > n) (this.list[n] as ImageCommand).live = true;
   }
 
   tilemap(tileset: Tileset, map: TileMap, o: TilemapOptions = {}): void {
@@ -878,7 +893,17 @@ class Stage implements RasterOutput {
         throw new RangeError(`the style allows ${allowed}-pixel tiles, not ${tileset.size}`);
       this.report('tileSize', `${tileset.size}-pixel tiles (allowed: ${allowed})`);
     }
+    const bl = this.style.backgroundLayers;
+    if (bl && !this.layerMaps.has(map)) {
+      if (this.layerMaps.size >= bl.limit) {
+        this.report('backgroundLayers', `more than ${bl.limit} tilemap layers in a frame`);
+        if (bl.mode === 'enforce') return;
+      }
+      this.layerMaps.add(map);
+    }
     const common = this.common(o);
+    const lineScroll = this.allows('lineScroll', o.lineScrollX || o.lineScrollY);
+    const affine = this.allows('affine', o.affine);
     const front =
       o.frontLayer === undefined
         ? null
@@ -893,9 +918,9 @@ class Stage implements RasterOutput {
       ...wrapAxes(o.wrap),
       ...this.tilePalette(tileset, o),
       cells: front === null ? 0 : 1,
-      lineX: this.lines(o.lineScrollX, 'lineScrollX'),
-      lineY: this.lines(o.lineScrollY, 'lineScrollY'),
-      ...this.affineOption(o),
+      lineX: lineScroll ? this.lines(o.lineScrollX, 'lineScrollX') : null,
+      lineY: lineScroll ? this.lines(o.lineScrollY, 'lineScrollY') : null,
+      ...this.affineOption(affine ? o : { ...o, affine: undefined, affineLines: undefined }),
     };
     this.add(c);
     if (front !== null) this.add({ ...c, layer: front, seq: this.list.length, cells: 2 });
@@ -950,7 +975,10 @@ class Stage implements RasterOutput {
     }
     const cpt = this.style.colorsPerTile;
     const colors = pal.snapshot();
-    const rows = rowColors(colors, o.paletteLines);
+    const rows = rowColors(
+      colors,
+      this.allows('paletteLines', o.paletteLines) ? o.paletteLines : undefined,
+    );
     if (rows) this.software = true;
     return {
       rows,
@@ -1082,38 +1110,112 @@ class Stage implements RasterOutput {
         'resolution',
         `the picture is ${this.width}x${this.height}, the style's ${res.width}x${res.height}`,
       );
-    if (this.style.spritesPerLine) this.spriteLines();
-    if (this.style.colorsPerTile || this.style.subPalettes)
-      for (const c of this.list) if (c.kind === 'tilemap' && c.colors) this.checkCells(c);
+    const st = this.style;
+    const dropped = st.spritesPerFrame ? this.spriteFrame() : null;
+    if (st.spritesPerLine) this.spriteLines(dropped);
+    if (st.colorsPerTile || st.subPalettes || st.paletteBlock || st.tileCount) {
+      const shown = new Map<Tileset, Set<number>>();
+      for (const c of this.list) {
+        if (c.kind !== 'tilemap') continue;
+        const fixes = this.checkCells(c, shown);
+        if (fixes.length && st.paletteBlock!.mode === 'enforce') {
+          const attrs = c.map.attrs.slice();
+          for (let k = 0; k < fixes.length; k += 2)
+            attrs[fixes[k]!] = (attrs[fixes[k]!]! & ~TILE_PALETTE) | fixes[k + 1]!;
+          c.map = { ...c.map, attrs };
+        }
+      }
+      const tc = st.tileCount;
+      if (tc)
+        for (const ids of shown.values())
+          if (ids.size > tc.limit)
+            this.report(
+              'tileCount',
+              `${ids.size} different tiles of one tileset shown; the limit is ${tc.limit}`,
+              undefined,
+              undefined,
+              ids.size - tc.limit,
+            );
+    }
+  }
+
+  // spritesPerFrame: counts the images that show, front-most first; with enforce the
+  // images past the limit are not drawn (every row skipped). Returns those.
+  private spriteFrame(): Set<ImageCommand> {
+    const rule = this.style.spritesPerFrame!;
+    const out = new Set<ImageCommand>();
+    let n = 0;
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const c = this.list[i]!;
+      if (c.kind !== 'image' || !c.sprite) continue;
+      const s = this.span(c);
+      if (!s || ++n <= rule.limit || rule.mode !== 'enforce') continue;
+      c.skip = new Uint8Array(s[1] - s[0]).fill(1);
+      c.skipFrom = s[0];
+      out.add(c);
+    }
+    if (n > rule.limit)
+      this.report(
+        'spritesPerFrame',
+        `${n} images on the picture; the limit is ${rule.limit}`,
+        undefined,
+        undefined,
+        n - rule.limit,
+      );
+    return out;
   }
 
   // An affine map can show any cell: all are checked (maps up to 65536 cells).
-  private checkAllCells(c: TilemapCommand): void {
+  private checkAllCells(c: TilemapCommand, shown: Map<Tileset, Set<number>>): number[] {
     const { width: mw, height: mh } = c.map;
-    if (mw * mh > 65536) return;
-    this.checkCells({
-      ...c,
-      affine: null,
-      lineX: null,
-      lineY: null,
-      wrapX: false,
-      wrapY: false,
-      scrollX: 0,
-      scrollY: 0,
-      clip: { x0: 0, y0: 0, x1: mw * c.tileset.size, y1: mh * c.tileset.size },
-    });
+    if (mw * mh > 65536) return [];
+    return this.checkCells(
+      {
+        ...c,
+        affine: null,
+        lineX: null,
+        lineY: null,
+        wrapX: false,
+        wrapY: false,
+        scrollX: 0,
+        scrollY: 0,
+        clip: { x0: 0, y0: 0, x1: mw * c.tileset.size, y1: mh * c.tileset.size },
+      },
+      shown,
+    );
   }
 
-  // colorsPerTile and subPalettes for the cells of an indexed tilemap that show.
-  private checkCells(c: TilemapCommand): void {
-    if (c.affine) return this.checkAllCells(c);
+  // The cell rules for the cells of a tilemap that show: colorsPerTile, subPalettes and
+  // paletteBlock (indexed tilesets), and tileCount (adds the tiles shown to `shown`).
+  // Returns the paletteBlock fixes: pairs of cell index and the block's palette number.
+  private checkCells(c: TilemapCommand, shown: Map<Tileset, Set<number>>): number[] {
+    if (c.affine) return this.checkAllCells(c, shown);
     const { size, columns, count } = c.tileset,
       img = c.tileset.image as IndexedImage,
       clip = c.clip;
-    if (clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return;
+    const fixes: number[] = [];
+    if (clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return fixes;
     const { width: mw, height: mh, tiles, attrs } = c.map;
-    const sp = this.style.subPalettes,
-      cpt = this.style.colorsPerTile;
+    const indexed = !!c.colors;
+    const sp = indexed ? this.style.subPalettes : undefined,
+      cpt = indexed ? this.style.colorsPerTile : undefined,
+      pb = indexed ? this.style.paletteBlock : undefined;
+    let ids: Set<number> | undefined;
+    if (this.style.tileCount) {
+      ids = shown.get(c.tileset);
+      if (!ids) shown.set(c.tileset, (ids = new Set()));
+    }
+    // paletteBlock: a block is k x k cells; its palette is its first non-empty cell's.
+    const k = pb ? Math.max(1, Math.floor(pb.size / size)) : 1;
+    const blockPalette = (mx: number, my: number): number => {
+      const bx = mx - (mx % k),
+        by = my - (my % k);
+      for (let y = by; y < Math.min(by + k, mh); y++)
+        for (let x = bx; x < Math.min(bx + k, mw); x++)
+          if (tiles[y * mw + x]) return attrs[y * mw + x]! & TILE_PALETTE;
+      return 0;
+    };
+    let badBlock = 0;
     const base = Math.floor(c.offset / c.paletteSize);
     let badRun = 0,
       badTile = 0,
@@ -1149,6 +1251,14 @@ class Stage implements RasterOutput {
         seen[i] = 1;
         if (!id || id > count) continue;
         if ((c.cells === 1 && a & TILE_FRONT) || (c.cells === 2 && !(a & TILE_FRONT))) continue;
+        ids?.add(id);
+        if (pb) {
+          const want = blockPalette(mx, my);
+          if ((a & TILE_PALETTE) !== want) {
+            badBlock++;
+            fixes.push(i, want);
+          }
+        }
         if (sp && base + (a & TILE_PALETTE) >= sp.count) badRun++;
         if (cpt) {
           const t = id - 1;
@@ -1169,6 +1279,15 @@ class Stage implements RasterOutput {
         badRun,
       );
     if (badTile) this.indexLimit(largest, undefined, undefined, badTile);
+    if (badBlock)
+      this.report(
+        'paletteBlock',
+        `cells whose palette differs from their ${pb!.size}x${pb!.size} block's`,
+        undefined,
+        undefined,
+        badBlock,
+      );
+    return fixes;
   }
 
   private report(rule: StyleRuleName, message: string, x?: number, y?: number, n = 1): void {
@@ -1201,12 +1320,12 @@ class Stage implements RasterOutput {
 
   // spritesPerLine: counts images per row, front-most first (rotated by the frame with
   // flicker), and marks the rows past the limit.
-  private spriteLines(): void {
+  private spriteLines(dropped: Set<ImageCommand> | null): void {
     const rule = this.style.spritesPerLine!;
     const sprites: [ImageCommand, number, number][] = [];
     for (let i = this.list.length - 1; i >= 0; i--) {
       const c = this.list[i]!;
-      if (c.kind !== 'image' || !c.sprite) continue;
+      if (c.kind !== 'image' || !c.sprite || dropped?.has(c)) continue;
       c.skip = null;
       const s = this.span(c);
       if (s) sprites.push([c, s[0], s[1]]);
@@ -1291,11 +1410,27 @@ class Stage implements RasterOutput {
     const sc = o.screen ?? 'main';
     if (sc !== 'main' && sc !== 'sub' && sc !== 'both')
       throw new RangeError(`screen must be 'main', 'sub' or 'both', not ${String(sc)}`);
-    const mosaic = checkInt(o.mosaic ?? 1, 'mosaic', 1, 16);
+    let mosaic = checkInt(o.mosaic ?? 1, 'mosaic', 1, 16);
     const screen = sc === 'main' ? 0 : sc === 'sub' ? 1 : 2;
-    const window = checkWindow(o.window, 'window');
+    let window = checkWindow(o.window, 'window');
+    let math = !!o.math;
+    if (!this.allows('colorMath', math || screen !== 0)) math = false;
+    if (!this.allows('mosaic', mosaic > 1)) mosaic = 1;
+    if (!this.allows('window', window)) window = null;
     if (screen !== 0 || mosaic > 1 || window) this.software = true;
-    return { screen, math: !!o.math, mosaic, window };
+    return { screen, math, mosaic, window };
+  }
+
+  // Whether a draw may use an effect (the effects rule): reports one the style does not
+  // allow; with enforce the caller leaves it out. `used` is falsy when it is not used.
+  private allows(effect: StyleEffect, used: unknown): boolean {
+    const rule = this.style.effects;
+    if (!used || !rule || rule.allowed.includes(effect)) return true;
+    this.report(
+      'effects',
+      `${effect} is not allowed (allowed: ${rule.allowed.join(', ') || 'none'})`,
+    );
+    return rule.mode !== 'enforce';
   }
 
   // Colour math, brightness and their precision for this frame (see the header). Until
@@ -1343,8 +1478,11 @@ class Stage implements RasterOutput {
     }
     const cw = o.colorWindow;
     const colorWindow = checkWindow(cw, 'colorWindow');
-    const clip = windowMode(cw?.clip, 'colorWindow clip'),
+    let clip = windowMode(cw?.clip, 'colorWindow clip'),
       prevent = windowMode(cw?.prevent, 'colorWindow prevent');
+    if (!this.allows('colorMath', math)) math = null;
+    if (!this.allows('brightness', brightness)) brightness = null;
+    if (!this.allows('window', clip || (math && prevent))) clip = prevent = 0;
     this.comp =
       math || brightness || clip
         ? { math, brightness, bits, colorWindow, clip: clip, prevent: math ? prevent : 0 }

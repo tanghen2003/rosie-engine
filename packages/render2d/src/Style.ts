@@ -29,6 +29,32 @@
 //                   rounded down to a run and wraps past the last; a cell's palette number
 //                   wraps past `count`.
 //
+// Hardware limits past the look (STYLE_NES_STRICT and STYLE_SNES_STRICT use them):
+//
+//   spritesPerFrame images on the picture (images drawn with sprite: false and text are
+//                   not counted; the front-most count first). enforce: the images behind
+//                   the limit are not drawn.
+//   spriteSizes     the [width, height] an image (sprite: true) may have, as on hardware
+//                   where a bigger character is several sprites. enforce: other sizes are
+//                   not drawn.
+//   tileCount       different tiles of one tileset the tilemaps show in a frame (the tiles
+//                   that fit in video memory). Only 'check': which tiles to leave out is
+//                   the game's choice.
+//   paletteBlock    tilemap cells in one block of size x size pixels (from the map's
+//                   corner) share a palette number, as the NES's 16x16 attribute areas.
+//                   The block's first non-empty cell, row by row, sets it; empty cells do
+//                   not count. Indexed tilesets only. enforce: other cells draw with the
+//                   block's palette.
+//   backgroundLayers different maps the tilemaps draw in a frame: drawing one map again
+//                   (on another screen, with another clip, with a frontLayer) is the same
+//                   layer. enforce: maps past the limit are not drawn.
+//   effects         the effects a frame may use, from StyleEffect: lineScroll
+//                   (lineScrollX/Y), paletteLines, lineBackground, affine (and
+//                   affineLines), colorMath (math, a screen other than main, composite's
+//                   math), brightness, mosaic, window (a command's window, composite's
+//                   colorWindow). enforce: the effect is left out (a sub-screen-only
+//                   command then does not show).
+//
 // colorsPerSprite for RGBA images is a build-time rule only (AssetSpec style): checking
 // colours of transformed, tinted images at run time would say little about the art.
 // Indexed art is checked at run time by colorsPerTile, since the indices are the art.
@@ -38,6 +64,25 @@
 //
 // Coordinates are always whole pixels, so there is no pixelSnap rule.
 type RuleMode = 'check' | 'enforce';
+type StyleEffect =
+  | 'lineScroll'
+  | 'paletteLines'
+  | 'lineBackground'
+  | 'affine'
+  | 'colorMath'
+  | 'brightness'
+  | 'mosaic'
+  | 'window';
+const STYLE_EFFECTS: readonly StyleEffect[] = [
+  'lineScroll',
+  'paletteLines',
+  'lineBackground',
+  'affine',
+  'colorMath',
+  'brightness',
+  'mosaic',
+  'window',
+];
 type Style = {
   resolution?: { mode: RuleMode; width: number; height: number };
   palette?: { mode: RuleMode; colors: readonly number[] | 'bgr555' };
@@ -48,6 +93,12 @@ type Style = {
   tileSize?: { mode: RuleMode; sizes: readonly number[] };
   colorsPerTile?: { mode: RuleMode; limit: number };
   subPalettes?: { mode: RuleMode; count: number; size: number };
+  spritesPerFrame?: { mode: RuleMode; limit: number };
+  spriteSizes?: { mode: RuleMode; sizes: readonly (readonly [number, number])[] };
+  tileCount?: { mode: 'check'; limit: number };
+  paletteBlock?: { mode: RuleMode; size: number };
+  backgroundLayers?: { mode: RuleMode; limit: number };
+  effects?: { mode: RuleMode; allowed: readonly StyleEffect[] };
 };
 type StyleRuleName = keyof Style;
 
@@ -93,6 +144,24 @@ const STYLE_NES_LOOSE: Style = {
   palette: STYLE_NES.palette,
   tileSize: STYLE_NES.tileSize,
 };
+// STYLE_NES with the hardware limits past the look: 64 sprites of 8x8 or 8x16 (the NES
+// shows one of the two sizes per frame; draw bigger characters from several images), 256
+// background tiles, 16x16 attribute areas, one background, and only scroll splits.
+const STYLE_NES_STRICT: Style = {
+  ...STYLE_NES,
+  spritesPerFrame: { mode: 'enforce', limit: 64 },
+  spriteSizes: {
+    mode: 'enforce',
+    sizes: [
+      [8, 8],
+      [8, 16],
+    ],
+  },
+  tileCount: { mode: 'check', limit: 256 },
+  paletteBlock: { mode: 'enforce', size: 16 },
+  backgroundLayers: { mode: 'enforce', limit: 1 },
+  effects: { mode: 'enforce', allowed: ['lineScroll'] },
+};
 const STYLE_SNES: Style = {
   resolution: { mode: 'enforce', width: 256, height: 224 },
   palette: { mode: 'enforce', colors: 'bgr555' },
@@ -102,6 +171,27 @@ const STYLE_SNES: Style = {
   // 4bpp art: backgrounds use runs 0-7, sprites 8-15 (CGRAM 0-127 and 128-255).
   colorsPerTile: { mode: 'enforce', limit: 16 },
   subPalettes: { mode: 'enforce', count: 16, size: 16 },
+};
+
+// STYLE_SNES with the hardware limits past the look: 128 sprites in the sizes OBSEL offers
+// (a frame uses two of them), 1024 tiles per tileset (a 10-bit tile number), four
+// backgrounds. Every effect is allowed.
+const STYLE_SNES_STRICT: Style = {
+  ...STYLE_SNES,
+  spritesPerFrame: { mode: 'enforce', limit: 128 },
+  spriteSizes: {
+    mode: 'enforce',
+    sizes: [
+      [8, 8],
+      [16, 16],
+      [32, 32],
+      [64, 64],
+      [16, 32],
+      [32, 64],
+    ],
+  },
+  tileCount: { mode: 'check', limit: 1024 },
+  backgroundLayers: { mode: 'enforce', limit: 4 },
 };
 
 // The same rules, reporting instead of applying: to see what a style would change.
@@ -198,6 +288,12 @@ function checkStyleRules(style: Style): Style {
         'tileSize',
         'colorsPerTile',
         'subPalettes',
+        'spritesPerFrame',
+        'spriteSizes',
+        'tileCount',
+        'paletteBlock',
+        'backgroundLayers',
+        'effects',
       ].includes(k)
     )
       throw new RangeError(`unknown style rule "${k}"`);
@@ -228,6 +324,44 @@ function checkStyleRules(style: Style): Style {
     if (style.subPalettes.size * style.subPalettes.count > 256)
       throw new RangeError('style subPalettes: count x size is more than 256 colours');
   }
+  if (style.spritesPerFrame) {
+    mode(style.spritesPerFrame.mode, 'spritesPerFrame');
+    ints([style.spritesPerFrame.limit], 'spritesPerFrame limit', 1, 65536);
+  }
+  if (style.spriteSizes) {
+    mode(style.spriteSizes.mode, 'spriteSizes');
+    const sizes = style.spriteSizes.sizes;
+    if (!Array.isArray(sizes) || sizes.length === 0)
+      throw new RangeError('style spriteSizes needs a list');
+    for (const sz of sizes) {
+      if (!Array.isArray(sz) || sz.length !== 2)
+        throw new RangeError('style spriteSizes entries are [width, height]');
+      ints(sz, 'spriteSizes sizes', 1, 4096);
+    }
+  }
+  if (style.tileCount) {
+    if (style.tileCount.mode !== 'check')
+      throw new RangeError(
+        `style tileCount can only be 'check', not ${String(style.tileCount.mode)}`,
+      );
+    ints([style.tileCount.limit], 'tileCount limit', 1, 65536);
+  }
+  if (style.paletteBlock) {
+    mode(style.paletteBlock.mode, 'paletteBlock');
+    ints([style.paletteBlock.size], 'paletteBlock size', 1, 4096);
+  }
+  if (style.backgroundLayers) {
+    mode(style.backgroundLayers.mode, 'backgroundLayers');
+    ints([style.backgroundLayers.limit], 'backgroundLayers limit', 1, 4096);
+  }
+  if (style.effects) {
+    mode(style.effects.mode, 'effects');
+    if (!Array.isArray(style.effects.allowed))
+      throw new RangeError('style effects needs a list (it may be empty)');
+    for (const e of style.effects.allowed)
+      if (!STYLE_EFFECTS.includes(e))
+        throw new RangeError(`unknown style effect "${String(e)}" (${STYLE_EFFECTS.join(', ')})`);
+  }
   return style;
 }
 
@@ -252,6 +386,10 @@ export {
   STYLE_NES,
   STYLE_NES_LOOSE,
   STYLE_SNES,
+  STYLE_NES_STRICT,
+  STYLE_SNES_STRICT,
+  StyleEffect,
+  STYLE_EFFECTS,
   checkOnly,
   styleReport,
   PaletteMap,

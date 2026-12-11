@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { SnesConsole } from '@rosie-engine/snes';
-import { Stage } from '@rosie-engine/render2d';
+import { Stage, checkOnly, STYLE_SNES_STRICT } from '@rosie-engine/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
@@ -146,6 +146,27 @@ function compare(snes, name) {
   return stage;
 }
 
+// The translation keeps to the hardware rules of STYLE_SNES_STRICT (the ones past the look):
+// what the console draws, the strict style allows.
+const NEW_RULES = [
+  'spritesPerFrame',
+  'spriteSizes',
+  'tileCount',
+  'paletteBlock',
+  'backgroundLayers',
+  'effects',
+];
+function strict(con, name) {
+  const stage = new Stage(con.width, con.height, checkOnly(STYLE_SNES_STRICT));
+  stage.begin();
+  con.drawTo(stage);
+  eq(
+    stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
+    [],
+    `${name}: STYLE_SNES_STRICT`,
+  );
+}
+
 // ---- random states ----
 for (const mode of [0, 1, 3, 7])
   for (let k = 0; k < 10; k++) {
@@ -153,6 +174,7 @@ for (const mode of [0, 1, 3, 7])
     randomize(snes, { mode });
     snes.spriteLimit = [true, false, 5][k % 3];
     compare(snes, `mode ${mode} case ${k}`);
+    strict(snes, `${'mode ' + mode} ${k}`);
   }
 for (const [w, h] of [
   [398, 224],
