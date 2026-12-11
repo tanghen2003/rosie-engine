@@ -113,18 +113,18 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - `check`：照畫，但記下違反的地方，在 debug overlay 和測試裡看得到。
 - `enforce`：renderer 直接套用，例如把顏色量化到色盤、超出每行上限的 sprite 不畫。
 
-| 規則                 | NES 風格     | SNES 風格                     | `enforce` 時的行為               |
-| -------------------- | ------------ | ----------------------------- | -------------------------------- |
-| `resolution`         | 256×240      | 256×224                       | 固定內部解析度，web 端整數倍放大 |
-| `palette`            | NES 的 64 色 | BGR555                        | 素材和 `tint` 量化到色盤         |
-| `colorsPerSprite`    | 3 色加透明   | 15 色加透明                   | 只在建置時檢查，不在執行時改圖   |
-| `rotation` / `scale` | 不允許       | 只在 Mode 7 風格的 layer 允許 | 忽略角度和縮放                   |
-| `alpha`              | 不允許       | 只有 50% 和相加               | 改成最接近的允許值               |
-| `spritesPerLine`     | 8            | 32                            | 超出的不畫；可以選擇輪流閃爍     |
-| `tileSize`           | 8×8          | 8×8 或 16×16                  | tilemap 只接受這個尺寸           |
-| `pixelSnap`          | 開           | 開                            | 座標和捲動都對齊整數 pixel       |
+| 規則                 | NES 風格     | SNES 風格                     | `enforce` 時的行為                                        |
+| -------------------- | ------------ | ----------------------------- | --------------------------------------------------------- |
+| `resolution`         | 256×240      | 256×224 或 256×239            | 尺寸不符時 Stage 建不起來；可以列多個尺寸，或只限制寬或高 |
+| `palette`            | NES 的 64 色 | BGR555                        | 素材和 `tint` 量化到色盤                                  |
+| `colorsPerSprite`    | 3 色加透明   | 15 色加透明                   | 只在建置時檢查，不在執行時改圖                            |
+| `rotation` / `scale` | 不允許       | 只在 Mode 7 風格的 layer 允許 | 忽略角度和縮放                                            |
+| `alpha`              | 不允許       | 只有 50% 和相加               | 改成最接近的允許值                                        |
+| `spritesPerLine`     | 8            | 32                            | 超出的不畫；可以選擇輪流閃爍                              |
+| `tileSize`           | 8×8          | 8×8 或 16×16                  | tilemap 只接受這個尺寸                                    |
+| `pixelSnap`          | 開           | 開                            | 座標和捲動都對齊整數 pixel                                |
 
-常用組合做成 preset：`STYLE_FREE`（全部關閉）、`STYLE_NES`、`STYLE_SNES`、`STYLE_NES_LOOSE`（NES 的色盤和解析度，但不限制 sprite 數量）。
+常用組合做成 preset：`STYLE_FREE`（全部關閉）、`STYLE_NES`、`STYLE_SNES`、`STYLE_NES_LOOSE`（NES 的色盤、240 行高、寬度不限，不限制 sprite 數量）。`resolution` 可以寫 `width` / `height`（少寫一邊就是那邊不限）和 `sizes`（多個 `[寬, 高]`），符合任一個就算通過。
 
 **畫面以外的硬體限制（已完成，測試在 `tests/synthetic/render2d-style-limits.test.mjs`）：** 開發者可以從自由的一端開始，逐條加上限制，階梯是 `STYLE_FREE → STYLE_NES_LOOSE → STYLE_NES → STYLE_NES_STRICT`（SNES 同理）。
 

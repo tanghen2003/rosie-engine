@@ -115,6 +115,10 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   `STYLE_NES_STRICT` and `STYLE_SNES_STRICT` add them to `STYLE_NES` / `STYLE_SNES`, which
   are unchanged. The NES and SNES translations keep to their strict preset's new rules in
   every random state. Tests: `tests/synthetic/render2d-style-limits.test.mjs`.
+- The `resolution` style rule takes `sizes` (a list of `[width, height]`) and lets
+  `width` or `height` be left out (any value on that side). `STYLE_NES_LOOSE` now asks
+  only for 240 rows, so wide NES-style pictures work; `STYLE_SNES` also allows the
+  256x239 overscan size. `STYLE_NES` / `STYLE_NES_STRICT` stay at 256x240.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

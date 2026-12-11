@@ -108,6 +108,8 @@ import {
   StyleViolation,
   PaletteMap,
   checkStyleRules,
+  resolutionAllows,
+  resolutionText,
   nearestLevel,
   hex,
 } from './Style.js';
@@ -577,9 +579,9 @@ class Stage implements RasterOutput {
     checkInt(height, 'stage height', 1, STAGE_MAX_HEIGHT);
     this.style = checkStyleRules(style);
     const res = style.resolution;
-    if (res?.mode === 'enforce' && (res.width !== width || res.height !== height))
+    if (res?.mode === 'enforce' && !resolutionAllows(res, width, height))
       throw new RangeError(
-        `the style's resolution is ${res.width}x${res.height}, not ${width}x${height}`,
+        `the style's resolution is ${resolutionText(res)}, not ${width}x${height}`,
       );
     this.paletteMap = style.palette ? new PaletteMap(style.palette.colors) : null;
     this.pixels = new Uint32Array(width * height).fill(this.background);
@@ -1105,10 +1107,10 @@ class Stage implements RasterOutput {
     this.open = false;
     this.list.sort((a, b) => a.layer - b.layer || a.seq - b.seq);
     const res = this.style.resolution;
-    if (res && (res.width !== this.width || res.height !== this.height))
+    if (res && !resolutionAllows(res, this.width, this.height))
       this.report(
         'resolution',
-        `the picture is ${this.width}x${this.height}, the style's ${res.width}x${res.height}`,
+        `the picture is ${this.width}x${this.height}, the style's ${resolutionText(res)}`,
       );
     const st = this.style;
     const dropped = st.spritesPerFrame ? this.spriteFrame() : null;

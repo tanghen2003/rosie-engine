@@ -901,8 +901,12 @@ type RuleMode = 'check' | 'enforce';
 type Style = {
     resolution?: {
         mode: RuleMode;
-        width: number;
-        height: number;
+        width?: number;
+        height?: number;
+        sizes?: readonly (readonly [
+            number,
+            number
+        ])[];
     };
     palette?: {
         mode: RuleMode;

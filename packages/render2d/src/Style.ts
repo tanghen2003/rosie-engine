@@ -4,8 +4,11 @@
 // entry per broken rule, for tests ("no violations in strict mode") and debug overlays
 // (`styleReport`).
 //
-//   resolution      the Stage's size. check: reported every frame; enforce: the
-//                   constructor refuses another size.
+//   resolution      the Stage's size: `width` and `height` (leave one out to allow any,
+//                   e.g. height 240 at any width for a wide picture), and/or `sizes`, a
+//                   list of [width, height]; a size that matches either is allowed.
+//                   check: reported every frame; enforce: the constructor refuses
+//                   another size.
 //   palette         the finished picture's colours: a list of RGBA colours (alpha ignored)
 //                   or 'bgr555' (5 bits per channel). enforce: each pixel becomes the
 //                   nearest colour (squared RGB distance; ties go to the earlier colour).
@@ -84,7 +87,12 @@ const STYLE_EFFECTS: readonly StyleEffect[] = [
   'window',
 ];
 type Style = {
-  resolution?: { mode: RuleMode; width: number; height: number };
+  resolution?: {
+    mode: RuleMode;
+    width?: number;
+    height?: number;
+    sizes?: readonly (readonly [number, number])[];
+  };
   palette?: { mode: RuleMode; colors: readonly number[] | 'bgr555' };
   rotation?: RuleMode;
   scale?: RuleMode;
@@ -138,9 +146,10 @@ const STYLE_NES: Style = {
   colorsPerTile: { mode: 'enforce', limit: 4 },
   subPalettes: { mode: 'enforce', count: 8, size: 4 },
 };
-// The NES look (palette, resolution, tiles) without its limits on effects and sprites.
+// The NES look (palette, 240 rows, tiles) without its limits on effects and sprites, at
+// any width (wide pictures welcome).
 const STYLE_NES_LOOSE: Style = {
-  resolution: STYLE_NES.resolution,
+  resolution: { mode: 'enforce', height: 240 },
   palette: STYLE_NES.palette,
   tileSize: STYLE_NES.tileSize,
 };
@@ -163,7 +172,14 @@ const STYLE_NES_STRICT: Style = {
   effects: { mode: 'enforce', allowed: ['lineScroll'] },
 };
 const STYLE_SNES: Style = {
-  resolution: { mode: 'enforce', width: 256, height: 224 },
+  // 224 rows, or 239 with the SNES's overscan setting.
+  resolution: {
+    mode: 'enforce',
+    sizes: [
+      [256, 224],
+      [256, 239],
+    ],
+  },
   palette: { mode: 'enforce', colors: 'bgr555' },
   alpha: { mode: 'enforce', levels: [0, 8, 16] },
   spritesPerLine: { mode: 'enforce', limit: 32 },
@@ -297,7 +313,23 @@ function checkStyleRules(style: Style): Style {
       ].includes(k)
     )
       throw new RangeError(`unknown style rule "${k}"`);
-  if (style.resolution) mode(style.resolution.mode, 'resolution');
+  if (style.resolution) {
+    const r = style.resolution;
+    mode(r.mode, 'resolution');
+    if (r.width === undefined && r.height === undefined && r.sizes === undefined)
+      throw new RangeError('style resolution needs a width, a height or sizes');
+    if (r.width !== undefined) ints([r.width], 'resolution width', 1, 4096);
+    if (r.height !== undefined) ints([r.height], 'resolution height', 1, 4096);
+    if (r.sizes !== undefined) {
+      if (!Array.isArray(r.sizes) || r.sizes.length === 0)
+        throw new RangeError('style resolution sizes needs a list');
+      for (const sz of r.sizes) {
+        if (!Array.isArray(sz) || sz.length !== 2)
+          throw new RangeError('style resolution sizes entries are [width, height]');
+        ints(sz, 'resolution sizes', 1, 4096);
+      }
+    }
+  }
   if (style.palette) mode(style.palette.mode, 'palette');
   if (style.rotation) mode(style.rotation, 'rotation');
   if (style.scale) mode(style.scale, 'scale');
@@ -365,6 +397,20 @@ function checkStyleRules(style: Style): Style {
   return style;
 }
 
+// Whether a picture size keeps to a resolution rule, and the sizes it allows, in words.
+function resolutionAllows(r: NonNullable<Style['resolution']>, w: number, h: number): boolean {
+  if (r.sizes?.some(([sw, sh]) => sw === w && sh === h)) return true;
+  if (r.width === undefined && r.height === undefined) return false;
+  return (r.width === undefined || r.width === w) && (r.height === undefined || r.height === h);
+}
+function resolutionText(r: NonNullable<Style['resolution']>): string {
+  const out = (r.sizes ?? []).map(([w, h]) => `${w}x${h}`);
+  if (r.width !== undefined && r.height !== undefined) out.push(`${r.width}x${r.height}`);
+  else if (r.width !== undefined) out.push(`width ${r.width}`);
+  else if (r.height !== undefined) out.push(`height ${r.height}`);
+  return out.join(' or ');
+}
+
 // The allowed level nearest to a (ties go to the larger).
 function nearestLevel(levels: readonly number[], a: number): number {
   let best = levels[0]!;
@@ -394,6 +440,8 @@ export {
   styleReport,
   PaletteMap,
   checkStyleRules,
+  resolutionAllows,
+  resolutionText,
   nearestLevel,
   hex,
 };

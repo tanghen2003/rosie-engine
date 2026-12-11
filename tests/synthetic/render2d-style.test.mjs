@@ -85,6 +85,29 @@ const BOX = solid(4, 4, WHITE);
     { rule: 'resolution', count: 1, message: "the picture is 100x50, the style's 256x240" },
   ]);
   ok(new Stage(256, 240, STYLE_NES));
+  // LOOSE: 240 rows at any width.
+  ok(new Stage(432, 240, STYLE_NES_LOOSE), 'a wide NES-style picture');
+  ok(new Stage(1280, 240, STYLE_NES_LOOSE));
+  throws(() => new Stage(256, 224, STYLE_NES_LOOSE), /resolution is height 240, not 256x224/);
+  // SNES: 224 rows or the 239-row overscan.
+  ok(new Stage(256, 239, STYLE_SNES));
+  throws(() => new Stage(256, 240, STYLE_SNES), /resolution is 256x224 or 256x239, not 256x240/);
+  // Width only, and a list together with a side.
+  const w = new Stage(320, 200, { resolution: { mode: 'check', width: 256 } });
+  w.begin();
+  eq(w.violations[0].message, "the picture is 320x200, the style's width 256");
+  const both = { mode: 'enforce', sizes: [[320, 180]], height: 240 };
+  ok(new Stage(320, 180, { resolution: both }));
+  ok(new Stage(400, 240, { resolution: both }));
+  throws(() => new Stage(400, 180, { resolution: both }), /320x180 or height 240, not 400x180/);
+  // Validation.
+  const bad = (r, re) => throws(() => new Stage(8, 8, { resolution: r }), re);
+  bad({ mode: 'check' }, /needs a width, a height or sizes/);
+  bad({ mode: 'check', height: 0 }, /resolution height values must be integers 1..4096/);
+  bad({ mode: 'check', width: 1.5 }, /resolution width values/);
+  bad({ mode: 'check', sizes: [] }, /resolution sizes needs a list/);
+  bad({ mode: 'check', sizes: [[8]] }, /entries are \[width, height\]/);
+  bad({ mode: 'check', sizes: [[8, -1]] }, /resolution sizes values/);
 }
 
 // ---- palette ----
