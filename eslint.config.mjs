@@ -7,6 +7,30 @@ const gameCode = {
   message: 'Engine packages must not import game code.',
 };
 
+// Code length (CLAUDE.md): the hard limits, lines as written, comments included.
+const LENGTH_OPTIONS = { skipBlankLines: false, skipComments: false };
+const lengthRules = (fn, file) => ({
+  'max-lines-per-function': ['error', { max: fn, IIFEs: true, ...LENGTH_OPTIONS }],
+  'max-lines': ['error', { max: file, ...LENGTH_OPTIONS }],
+});
+// Known debt: code that was over the limits when they came in, with its longest function
+// and its length then, so it can shrink but never grow. Lower a number when a split lands;
+// drop the row once the file is under 100 / 800. [file, longest function, file lines]
+const LENGTH_DEBT = [
+  ['games/lumen-spire/src/host/inspector.ts', 229, null],
+  ['games/saltwind-saga/src/present/battle.ts', 183, null],
+  ['games/saltwind-saga/src/present/field.ts', 117, null],
+  ['packages/nes/src/StageToNes.ts', 206, null],
+  ['packages/render2d/src/GlPlan.ts', 138, null],
+  ['packages/render2d/src/Png.ts', 144, null],
+  ['packages/render2d/src/SoftwareRenderer.ts', 102, null],
+  ['packages/render2d/src/Stage.ts', null, 1041],
+  ['packages/render2d/src/Style.ts', 163, null],
+  ['packages/render2d/src/StyleChecker.ts', 119, null],
+  ['packages/snes/src/SnesRenderer.ts', 114, null],
+  ['packages/snes/src/SnesStage.ts', 169, null],
+].map(([file, fn, lines]) => ({ files: [file], rules: lengthRules(fn ?? 100, lines ?? 800) }));
+
 export default tseslint.config(
   { ignores: ['**/dist/**', 'node_modules/**', 'coverage/**', 'out/**'] },
   ...tseslint.configs.recommended,
@@ -205,4 +229,11 @@ export default tseslint.config(
     ignores: ['packages/core/src/ReplaySession.ts', 'packages/nes/src/SpriteAtlas.ts'],
     rules: DETERMINISM_RULES,
   },
+  // Code length: content data files are exempt; LENGTH_DEBT follows.
+  {
+    files: ['packages/*/src/**/*.ts', 'games/*/src/**/*.ts'],
+    ignores: ['games/*/src/content/**'],
+    rules: lengthRules(100, 800),
+  },
+  ...LENGTH_DEBT,
 );
