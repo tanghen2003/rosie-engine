@@ -126,10 +126,21 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   and scanned all columns. A line now packs each column into one byte (`pixels`, with the
   `LINE_INDEX`, `LINE_BEHIND` and `LINE_ZERO` bits) and records the columns its sprites
   touch (`from`, `to`), so only those are cleared and merged. Pixels are unchanged.
+- `nesPalette(source, colors)` takes a system palette as `[r, g, b]` entries too, the form
+  `NesConsole` takes, so a game with its own palette passes it as it is. A test draws with
+  a custom palette both ways and gets PpuRenderer's pixels.
+- Lumen Spire's tsconfig references `@rosie-engine/web`, which its host imports: building
+  the game on its own (`tsc -b games/lumen-spire`) failed with TS2307 when web was not
+  built yet. `clean-source.test.mjs` now checks that every package's and game's tsconfig
+  references each engine package its code imports.
 - `docs/EVALUATE-render2d-for-nes-games.md`: a game-agnostic instruction to evaluate
   whether a 0.12 NES game can draw through render2d with every frame unchanged (level A:
   `useNesRender2d`; B: render2d drawing beside the NES picture; C: parts of `present` as
   Stage commands from the game's own tiles and palettes), with what to measure and report.
+  After a first evaluation it also covers games whose picture does not come from
+  `NesConsole.render()` (a PPU projection first, A0, then render2d, A1), custom system
+  palettes (the `STYLE_NES*` presets enforce `NES_COLORS`), and missing tooling (record it,
+  carry on, mark results provisional).
 - NES art as render2d assets, in `@rosie-engine/nes/render2d` (experimental): `nesTileset`
   (tiles as drawn rows, what `setTile` takes), `chrTileset` (CHR bytes), `tileFrame` (a
   tile as an image frame, for sprites) and `nesPalette` (a `PaletteSet` or palette RAM as a

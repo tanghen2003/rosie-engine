@@ -16,7 +16,7 @@ declare function chrTileset(chr: ArrayLike<number>, palette?: Palette): Tileset;
 ### nesPalette (experimental)
 
 ```ts
-declare function nesPalette(source: PaletteSet | ArrayLike<number>, colors?: readonly number[]): Palette;
+declare function nesPalette(source: PaletteSet | ArrayLike<number>, colors?: readonly (number | readonly number[])[]): Palette;
 ```
 
 ### nesTileset (experimental)

@@ -47,14 +47,26 @@ Read first, in the engine copy:
   report it (file, error, what you tried).
 - Work on the branch `<EVAL_BRANCH>`; do not merge it. Commit each step separately so the
   report can point at commits.
-- Keep the simulation (`<SIM_SOURCE_DIRS>`) untouched. Every level here changes drawing
-  only; if a level seems to need a sim change, that is a finding.
+- Keep the simulation (`<SIM_SOURCE_DIRS>`) and the audio untouched. Every level here
+  changes drawing only; if a level seems to need a sim or audio change, that is a finding.
+- Keep the game's own system palette (the 64 RGB colours it gives `NesConsole`, or its
+  equivalent). Pass it everywhere a colour table is taken: `nesPalette(source, colors)`
+  accepts it as `[r, g, b]` entries. The `STYLE_NES*` presets enforce the engine's default
+  `NES_COLORS`, which will not match a custom palette: use them with `checkOnly(...)`, or
+  replace their `palette` rule with the game's colours
+  (`{ ...STYLE_NES, palette: { mode: 'enforce', colors: system.map(([r, g, b]) => rgba(r, g, b)) } }`).
+  A colour change of any size is a difference, not a rounding detail.
 - Measure, do not estimate, wherever the step says to measure.
 
 ### 0. Baseline
 
 1. Run the game's full check on 0.12.0 and record it: `<GAME_TEST_COMMAND>` and
-   `<GAME_BUILD_COMMAND>`. If anything fails, stop: the evaluation starts from green.
+   `<GAME_BUILD_COMMAND>`. If the game's own checks fail, stop: the evaluation starts
+   from green. If only tooling around them is unavailable (a locked dependency install
+   that cannot reach its registry, a test runner not installed), do not stop: record
+   exactly what could not run and why, continue with the checks that do run, and mark
+   every later result that depends on the missing ones as **provisional**. An evaluation
+   that measures nothing helps no one; one that says what it could not verify does.
 2. Record the golden / replay hashes and, for each tape in `<EXISTING_TAPES>`, its frame
    count.
 3. Record the bundle size (`<GAME_BUILD_COMMAND>` output) and the time of one full golden
@@ -65,7 +77,8 @@ Read first, in the engine copy:
 Follow `docs/UPGRADE-0.6-to-0.13.md` step 1 for the 0.13.0 package rename
 (`@retro-engine/*` → `@rosie-engine/*`), then point the game at `<ENGINE_COPY_PATH>`. From
 0.13.0 to this copy the NES API only gained exports, so no other code change is expected.
-Add `@rosie-engine/render2d` as a dependency (the `nes/render2d` entry needs it).
+Add `@rosie-engine/render2d` as a dependency (the `nes/render2d` entry needs it). Build the
+engine copy from its root (`npm install`, then `npx tsc -b`), not one package at a time.
 
 Run the full check. Every hash must match step 0. Record the bundle size and replay time
 again: this isolates the cost of the engine update from the cost of render2d. Commit.
@@ -86,6 +99,22 @@ List, with file:line, every way the game produces a picture, and mark each one a
 Also record: how the host creates the console and output (`createOutput`, `prepare`),
 whether the game saves snapshots (`<SAVED_SNAPSHOT_FIXTURES>`), and whether it uses
 rewind or netplay.
+
+**If the picture does not come from `NesConsole.render()`** (it is composed by the game's
+own presentation code: `SheetRenderer`, sprite caches, canvas layers), `useNesRender2d`
+changes nothing, and Level A becomes two steps:
+
+- **A0, a PPU projection.** Write (or reuse, if the game has one for tests) an adapter
+  that fills a `VirtualPpu` from the game's published picture state each frame: CHR,
+  nametables and attributes, palette RAM, OAM, scroll and splits. Keep every layer the
+  PPU cannot express (overlays, text, masks, transitions) on its existing path, and
+  composite as today. Compare the **whole** frame, as the player sees it, to the current
+  output; list each layer kept outside the PPU and which frames it touched. Comparing the
+  PPU layer alone does not show the game looks the same.
+- **A1, render2d.** Draw the projected PPU with `NesStageDraw`
+  (`new NesStageDraw().draw(ppu, systemPalette, stage, options)`, the same code
+  `useNesRender2d` runs) or through a `NesConsole` around that PPU, and compare the whole
+  frame again. A0 and A1 are separate commits and separate results in the report.
 
 ### 3. Level A: the same game, drawn through render2d
 
@@ -127,8 +156,9 @@ commands from the game's existing data, without redrawing any art:
 
 - Tiles: `nesTileset(<TILE_TABLE>, pal)` for tiles kept as drawn rows (what `setTile`
   takes), or `chrTileset(bytes, pal)` for CHR bytes. Tile n is tileset tile n + 1.
-- Palettes: `nesPalette(<PALETTE_SET>)` (a `PaletteSet`, or the 32 palette RAM numbers):
-  entries 0-15 background, 16-31 sprites; begin the Stage with `pal.get(0)`.
+- Palettes: `nesPalette(<PALETTE_SET>, <SYSTEM_PALETTE>)` (a `PaletteSet`, or the 32
+  palette RAM numbers, and the game's system palette): entries 0-15 background, 16-31
+  sprites; begin the Stage with `pal.get(0)`.
 - Background: a `tileMap` of tile numbers + 1 and `tileAttr({ palette })` per cell, drawn
   with `stage.tilemap(set, map, { paletteSize: 4 })`.
 - Sprites: `stage.image(tileFrame(set, tile + 1), x, y + 1, { paletteOffset: 16 + 4 *
@@ -177,24 +207,25 @@ Write `<REPORT_PATH>` in `<REPORT_LANGUAGE>` with:
 
 ## Placeholders
 
-| Placeholder                     | Meaning                                                    |
-| ------------------------------- | ---------------------------------------------------------- |
-| `<GAME_NAME>`                   | The game's name                                            |
-| `<GAME_REPO_PATH>`              | Path to the game's repository                              |
-| `<ENGINE_COPY_PATH>`            | Where the engine zip was unpacked                          |
-| `<EVAL_BRANCH>`                 | Throwaway branch for the evaluation                        |
-| `<GAME_TEST_COMMAND>`           | The game's full test command                               |
-| `<GAME_BUILD_COMMAND>`          | The game's build command                                   |
-| `<SIM_SOURCE_DIRS>`             | The game's simulation folders, which must not change       |
-| `<EXISTING_TAPES>`              | Recorded replay tapes and golden files the game keeps      |
-| `<SAVED_SNAPSHOT_FIXTURES>`     | Snapshot files saved before, or "none"                     |
-| `<BROWSER_TARGETS>`             | Browsers and devices to measure on, slowest first          |
-| `<PLAY_SCENARIO>`               | A tape or play path that is heavy on sprites and scrolling |
-| `<FRAME_BUDGET_MS>`             | The frame time the game must stay under (16.7 for 60 fps)  |
-| `<EVALUATE_LEVEL_B: yes/no>`    | Whether to do step 4                                       |
-| `<LEVEL_B_EXAMPLE>`             | The addition to prototype in step 4                        |
-| `<EVALUATE_LEVEL_C: yes/no>`    | Whether to do step 5                                       |
-| `<LEVEL_C_PART>`                | The part of the picture to convert in step 5               |
-| `<TILE_TABLE>`, `<PALETTE_SET>` | Where the game keeps its tiles and palettes                |
-| `<REPORT_PATH>`                 | Where the report goes                                      |
-| `<REPORT_LANGUAGE>`             | The report's language                                      |
+| Placeholder                     | Meaning                                                        |
+| ------------------------------- | -------------------------------------------------------------- |
+| `<GAME_NAME>`                   | The game's name                                                |
+| `<GAME_REPO_PATH>`              | Path to the game's repository                                  |
+| `<ENGINE_COPY_PATH>`            | Where the engine zip was unpacked                              |
+| `<EVAL_BRANCH>`                 | Throwaway branch for the evaluation                            |
+| `<GAME_TEST_COMMAND>`           | The game's full test command                                   |
+| `<GAME_BUILD_COMMAND>`          | The game's build command                                       |
+| `<SIM_SOURCE_DIRS>`             | The game's simulation folders, which must not change           |
+| `<EXISTING_TAPES>`              | Recorded replay tapes and golden files the game keeps          |
+| `<SAVED_SNAPSHOT_FIXTURES>`     | Snapshot files saved before, or "none"                         |
+| `<BROWSER_TARGETS>`             | Browsers and devices to measure on, slowest first              |
+| `<PLAY_SCENARIO>`               | A tape or play path that is heavy on sprites and scrolling     |
+| `<FRAME_BUDGET_MS>`             | The frame time the game must stay under (16.7 for 60 fps)      |
+| `<EVALUATE_LEVEL_B: yes/no>`    | Whether to do step 4                                           |
+| `<LEVEL_B_EXAMPLE>`             | The addition to prototype in step 4                            |
+| `<EVALUATE_LEVEL_C: yes/no>`    | Whether to do step 5                                           |
+| `<LEVEL_C_PART>`                | The part of the picture to convert in step 5                   |
+| `<SYSTEM_PALETTE>`              | The game's 64-colour system palette (as given to `NesConsole`) |
+| `<TILE_TABLE>`, `<PALETTE_SET>` | Where the game keeps its tiles and palettes                    |
+| `<REPORT_PATH>`                 | Where the report goes                                          |
+| `<REPORT_LANGUAGE>`             | The report's language                                          |

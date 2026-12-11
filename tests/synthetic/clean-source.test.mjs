@@ -2,7 +2,9 @@
 // - no ROM address annotations such as $C0D7 in comments or code;
 // - relative imports stay inside their own package;
 // - packages import only the entry points listed in `allowed` (core imports no package);
-// - every source file is reachable from the package's public index.
+// - every source file is reachable from the package's public index;
+// - each package's and game's tsconfig references every engine package its code imports,
+//   so `tsc -b` on that project alone builds what it needs.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +60,29 @@ for (const pkg of Object.keys(allowed)) {
       } else if (!allowed[pkg].includes(spec)) problems.push(`${pkg}/${f}: imports ${spec}`);
     }
   }
+}
+// Project references: a package or game imported in code must be in the tsconfig, or
+// building that project on its own fails (TS2307) when the package is not built yet.
+const repo = path.join(root, '..');
+const projects = [
+  ...Object.keys(allowed).map((p) => `packages/${p}`),
+  ...readdirSync(path.join(repo, 'games')).map((g) => `games/${g}`),
+];
+for (const proj of projects) {
+  const dir = path.join(repo, proj);
+  const config = JSON.parse(readFileSync(path.join(dir, 'tsconfig.json'), 'utf8'));
+  const refs = new Set((config.references ?? []).map((r) => path.basename(r.path)));
+  const used = new Set();
+  for (const f of readdirSync(path.join(dir, 'src'), { recursive: true })) {
+    if (!f.endsWith('.ts')) continue;
+    const code = readFileSync(path.join(dir, 'src', f), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    for (const m of code.matchAll(/(?:from|import\()\s*'@rosie-engine\/([a-z0-9]+)/g))
+      used.add(m[1]);
+  }
+  const own = proj.startsWith('packages/') ? path.basename(proj) : null;
+  for (const u of used)
+    if (u !== own && !refs.has(u)) problems.push(`${proj}/tsconfig.json: no reference to ${u}`);
+  count++;
 }
 assert.deepEqual(problems, []);
 console.log(`PASS clean engine packages (${count} files)`);

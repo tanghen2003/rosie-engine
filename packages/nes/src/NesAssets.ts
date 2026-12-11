@@ -11,7 +11,7 @@
 //
 // Colour 0 of every tile is transparent, as on the NES. The Stage draws what it is given:
 // keep to the NES's rules (STYLE_NES_STRICT reports what does not) for the NES's picture.
-import { ImageFrame, IndexedImage, Palette, Tileset, tileset } from '@rosie-engine/render2d';
+import { ImageFrame, IndexedImage, Palette, Tileset, rgba, tileset } from '@rosie-engine/render2d';
 import { TileRows, encodeTile } from './ChrTiles.js';
 import { PaletteSet } from './PaletteSetup.js';
 import { NES_COLORS } from './NesStyle.js';
@@ -77,11 +77,13 @@ function tileFrame(set: Tileset, n: number): ImageFrame {
 }
 
 // The 32 palette RAM entries as a render2d Palette: from a PaletteSet (as setPalettes
-// writes it) or 32 NES colour numbers (ppu.palette). `colors` gives each NES colour's RGBA
-// (NES_COLORS by default). Entry 0 is the backdrop: begin the Stage with it.
+// writes it) or 32 NES colour numbers (ppu.palette). `colors` is the system palette: each
+// NES colour as RGBA (NES_COLORS, the default) or as [r, g, b], the form NesConsole takes.
+// A game with its own system palette must pass it, or its colours change. Entry 0 is the
+// backdrop: begin the Stage with it.
 function nesPalette(
   source: PaletteSet | ArrayLike<number>,
-  colors: readonly number[] = NES_COLORS,
+  colors: readonly (number | readonly number[])[] = NES_COLORS,
 ): Palette {
   let ram: number[];
   if ('backdrop' in source) {
@@ -105,6 +107,7 @@ function nesPalette(
       if (!Number.isInteger(v) || v < 0 || v > 0x3f) throw new RangeError(`colour ${v}`);
       const c = colors[v];
       if (c === undefined) throw new RangeError(`no RGBA for NES colour ${v}`);
+      if (typeof c !== 'number') return rgba(c[0]!, c[1]!, c[2]!);
       return (c | 0xff000000) >>> 0;
     }),
   );

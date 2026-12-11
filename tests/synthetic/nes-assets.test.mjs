@@ -12,7 +12,7 @@ import {
   NES_COLORS,
   NES_SYSTEM_PALETTE,
 } from '@rosie-engine/nes/render2d';
-import { Stage, tileMap } from '@rosie-engine/render2d';
+import { Stage, tileMap, rgba } from '@rosie-engine/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
@@ -156,6 +156,36 @@ const ram = Array.from({ length: 32 }, (_, i) => i + 0x40); // high bits ignored
 eq(nesPalette(ram).get(3), NES_COLORS[3], 'palette RAM, masked to 6 bits');
 const custom = Array.from({ length: 64 }, (_, i) => 0xff000000 + i);
 eq(nesPalette(ram, custom).get(9), 0xff000009, 'another system palette');
+// A system palette as [r, g, b] (what NesConsole takes) gives the console's own colours.
+const rgb = Array.from({ length: 64 }, (_, i) => [i * 4, 255 - i, i]);
+eq(nesPalette(ram, rgb).get(9), rgba(36, 246, 9), 'a system palette as [r, g, b]');
+{
+  // The custom system palette drawn both ways: PpuRenderer and the Stage agree.
+  const nes = new NesConsole(rgb, 'horizontal');
+  for (const [t, rows] of Object.entries(BG)) setTile(nes.ppu, 0, Number(t), rows);
+  setPalettes(nes.ppu, PALETTES);
+  nes.ppu.write(0x2000, cells.slice(0, 64));
+  nes.ppu.mask.backgroundLeft = true;
+  const a = nes.render();
+  const p = nesPalette(PALETTES, rgb);
+  const st = new Stage(256, 240);
+  st.begin(p.get(0));
+  st.tilemap(
+    nesTileset(BG, p),
+    tileMap(
+      32,
+      2,
+      cells.slice(0, 64).map((t) => t + 1),
+    ),
+    {
+      paletteSize: 4,
+    },
+  );
+  const b = st.render();
+  let d = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++;
+  eq(d, 0, 'a custom system palette matches PpuRenderer');
+}
 
 // Errors.
 throws(() => nesTileset({ 0: ['1234....'] }), /8x8/, 'a tile that is not 8x8');
