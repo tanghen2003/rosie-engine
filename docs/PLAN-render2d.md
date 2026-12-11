@@ -1,0 +1,235 @@
+# 計劃：一般用途的 2D renderer，可選用 NES / SNES 風格規則
+
+狀態（2026-12-11）：只有計劃，還沒開始。
+
+相關計劃：
+
+- `PLAN-limits.md`：NES / SNES PPU 的可選硬體限制。那份處理「正統模式」，這份處理「自由模式加風格規則」。
+- `PLAN-poly-3d.md`：3D 的 virtual console。它跟這份一樣是「在 core 上面加一種 output」。
+
+## 方向
+
+ROSIE 定位為**有決定性、replay 和 netplay 的 web game engine，可以選用 NES / SNES 的限制來做懷舊風格**：
+
+- 不想受限的遊戲用 `render2d`：任意解析度、RGBA 圖片、旋轉縮放、半透明。
+- 想要懷舊風格的遊戲，在 `render2d` 上逐項打開風格規則，例如解析度、色盤、每行 sprite 數。
+- 想要正統感的遊戲照舊用 `nes` / `snes` 的 PPU。
+
+懷舊風格有兩種做法，兩種都保留：
+
+| 做法        | 用什麼畫                                   | 優點                 | 缺點                                     |
+| ----------- | ------------------------------------------ | -------------------- | ---------------------------------------- |
+| A. 結構限制 | `nes` / `snes` 的 PPU（tile、調色盤、OAM） | 正統，一定符合硬體   | 美術要照規則準備                         |
+| B. 風格規則 | `render2d`，加上可以逐項打開的規則         | 容易上手，素材限制少 | attribute 染色這類結構上的特徵模仿不出來 |
+
+## 目標與非目標
+
+**目標**
+
+- 一個一般用途、決定性友善的 2D renderer，遊戲照樣寫 `init` / `step` / `present`。
+- 風格規則可以逐項選擇，每項有三段：關閉、只檢查、強制套用。
+- 軟體 renderer 的輸出逐 pixel 一致，可以跨瀏覽器做 golden 圖片測試。
+- 現有的 `nes`、`snes`、遊戲、tape 和 golden 完全不受影響。
+
+**非目標**
+
+- 不跟 Phaser、PixiJS 比功能多寡。不做物理引擎、場景編輯器、UI 框架。
+- 不在 `render2d` 裡重做 PPU。要正統的 tile 和調色盤行為就用 `nes` / `snes`。
+- 不改 core 的公開 API（目前看起來不需要）。
+
+## 現有架構可以直接沿用的部分
+
+| 現有                                                                            | 用途                                                                  |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `GameModule` / `GameHarness` / `ReplaySession` / `RollbackSession` / `TapeFile` | 完全不變。replay、rewind、存檔和 netplay 對 `render2d` 的遊戲一樣有效 |
+| `RasterOutput`                                                                  | `Stage` 實作它，`web` 的 `ConsoleCanvas` 不用改就能畫                 |
+| `SnapshottableOutput`                                                           | 不需要：`Stage` 每幀重畫（見〈設計〉），沒有要存的畫面狀態            |
+| `DeterministicMath`（`fixedSin`、`fixedCos`、`ANGLE_UNITS`）                    | 旋轉用，讓軟體 renderer 的結果逐 pixel 一致                           |
+| `ScrollCamera`                                                                  | camera 跟隨和捲動                                                     |
+| `Animation`、`ObjectTable`、`SlotPool`                                          | 動畫和物件管理，本來就和硬體無關                                      |
+| `AudioSink` / `AudioSync` / `ChipAudioSink`                                     | 音效沿用 command model                                                |
+| `core/lint` 的 `DETERMINISM_RULES`                                              | 繼續保護模擬程式碼                                                    |
+| `web` 的 `DebugOverlay`、`SaveSlots`、`broadcastLink`                           | 直接用；風格檢查的結果也顯示在 overlay                                |
+
+依賴規則：`render2d` 只 import `core`。
+
+## 設計
+
+### 架構
+
+```
+game step()   ──(整數 state)──▶ snapshot / hash（不受畫面影響）
+game present() ─▶ Stage（每幀重建 draw list）
+                   ├─ 素材：atlas、bitmap font、tileset（在 prepare 載入，之後不變）
+                   ├─ draw list：image、rect、line、tilemap、text，各自屬於某個 layer
+                   ├─ 風格規則：解析度、色盤、座標對齊、旋轉、半透明、每行 sprite…
+                   ├─ 軟體 renderer → RGBA（RasterOutput.render），逐 pixel 一致
+                   └─ 之後：WebGL 後端（較快，但不保證逐 pixel 一致）
+```
+
+### Immediate mode：每幀重畫
+
+`present` 每幀把要畫的東西全部重新加進 draw list，`Stage` 不保留上一幀的狀態。
+
+- 好處：沒有畫面狀態要 snapshot，rewind 和讀檔之後的第一幀一定正確。
+- 跟 NES 的 OAM 一樣：sprite 本來就是每幀重建。
+- 代價：每幀都要重建 draw list。物件不多的 2D 遊戲不構成問題，Phase 0 會量。
+
+### 繪圖指令（初稿）
+
+```ts
+stage.image(atlas.frame('hero-run', 2), x, y, {
+  flipX,
+  flipY,
+  angle, // ANGLE_UNITS（4096 = 一圈），整數
+  scale, // 8.8 fixed point，256 = 1 倍
+  alpha, // 0..16
+  tint, // RGBA 或 undefined
+  layer, // 數字小的先畫
+});
+stage.tilemap(tileset, map, { scrollX, scrollY, layer });
+stage.text(font, 'SCORE 000100', x, y, { layer });
+stage.rect(x, y, w, h, color, { layer });
+stage.line(x0, y0, x1, y1, color, { layer });
+stage.clip(x, y, w, h); // 之後的指令只畫在這個範圍內
+```
+
+所有座標和參數都是整數。`present` 本身不影響 state，但軟體 renderer 要逐 pixel 一致，輸入就得是整數。
+
+### 素材
+
+PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不同瀏覽器的結果不保證一樣。所以：
+
+- 在建置時用腳本把 PNG 轉成 ROSIE 自己的格式（RGBA 或索引色，加上 atlas 的位置資料）。遊戲在 `prepare` 讀的是轉好的檔案，Node 測試也能直接讀。
+- 同一支腳本也是做風格檢查的好地方，例如「這張圖用了 5 種顏色，NES 風格最多 3 色加透明」。這就是 `PLAN-limits.md` 提到的「素材轉換工具」。
+
+### 風格規則
+
+每條規則有三段：
+
+- `off`：不管。
+- `check`：照畫，但記下違反的地方，在 debug overlay 和測試裡看得到。
+- `enforce`：renderer 直接套用，例如把顏色量化到色盤、超出每行上限的 sprite 不畫。
+
+| 規則                 | NES 風格     | SNES 風格                     | `enforce` 時的行為               |
+| -------------------- | ------------ | ----------------------------- | -------------------------------- |
+| `resolution`         | 256×240      | 256×224                       | 固定內部解析度，web 端整數倍放大 |
+| `palette`            | NES 的 64 色 | BGR555                        | 素材和 `tint` 量化到色盤         |
+| `colorsPerSprite`    | 3 色加透明   | 15 色加透明                   | 只在建置時檢查，不在執行時改圖   |
+| `rotation` / `scale` | 不允許       | 只在 Mode 7 風格的 layer 允許 | 忽略角度和縮放                   |
+| `alpha`              | 不允許       | 只有 50% 和相加               | 改成最接近的允許值               |
+| `spritesPerLine`     | 8            | 32                            | 超出的不畫；可以選擇輪流閃爍     |
+| `tileSize`           | 8×8          | 8×8 或 16×16                  | tilemap 只接受這個尺寸           |
+| `pixelSnap`          | 開           | 開                            | 座標和捲動都對齊整數 pixel       |
+
+常用組合做成 preset：`STYLE_FREE`（全部關閉）、`STYLE_NES`、`STYLE_SNES`、`STYLE_NES_LOOSE`（NES 的色盤和解析度，但不限制 sprite 數量）。
+
+規則的名稱和 `PLAN-limits.md` 的 `limits` 盡量一致，讓「正統模式」和「風格模式」用同一套詞。
+
+### 和 NES / SNES PPU 合用（之後）
+
+`Stage` 可以把任何 `RasterOutput`（例如 `NesConsole`）當成一個 layer 畫進來。例如：
+
+- 遊戲畫面用 NES PPU 畫，暫停選單和對話框用 `render2d` 畫在上面。
+- 3D 計劃的 `PolyConsole` 也可以用同樣的方式加上 2D 的 HUD。
+
+## 分期
+
+時間都是粗估，Phase 0 之後再修正。
+
+### Phase 0：Spike（1 週）
+
+- 軟體 renderer 原型：在 640×360 和 1280×720 下畫 N 個 sprite，包括旋轉、縮放和半透明。
+- 在 Node 和 Chromium 量每幀時間，比對兩邊 600 幀的畫面 hash chain。
+- 產出：軟體 renderer 可以撐到多大的解析度、多少個 sprite，結果寫在 `spikes/render2d-phase0/RESULTS.md`。
+- 如果 1280×720 撐不住，Phase 1 的上限就設在 640×360，大畫面等 Phase 6 的 WebGL。
+
+### Phase 1：`Stage` 和繪圖指令（2–3 週）
+
+- `Stage`：實作 `RasterOutput`，提供 image、rect、line、text、clip、layer。
+- 軟體 renderer，整數運算，逐 pixel 一致。
+- 測試：每種指令的 golden 圖片，以及 rewind 和讀檔之後畫面正確。
+
+### Phase 2：素材流程（2 週）
+
+- 建置腳本：PNG → atlas、bitmap font、tileset。
+- 執行時的讀取 API，在 `prepare` 用。
+- 建置時的風格檢查（`colorsPerSprite`、`tileSize`），錯誤訊息要指出是哪張圖、哪個位置。
+
+### Phase 3：Tilemap 和 camera（1–2 週）
+
+- `stage.tilemap`：大地圖只畫看得到的部分。
+- 搭配 `ScrollCamera`，視差捲動用多個 layer 各自的捲動量。
+
+### Phase 4：風格規則（2 週）
+
+- 上面表格的規則和 preset，`off` / `check` / `enforce` 三段。
+- 檢查結果的報告格式，在 `DebugOverlay` 顯示，也可以在測試裡斷言「strict 模式下沒有任何違反」。
+- 這份報告和 `PLAN-limits.md` 的「硬體檢查模式」用同一個格式。
+
+### Phase 5：範例遊戲（2–3 週）
+
+- 一個小型原創遊戲，用 `STYLE_NES_LOOSE`，包含 golden 測試和 bot 玩到結尾的測試。
+- 目的是驗證 API 好不好用，不是做大遊戲。
+
+### Phase 6：WebGL 後端（3–4 週，可以延後）
+
+- 同一套 draw list 的 WebGL 版本，處理大解析度和大量物件。
+- WebGL 不保證逐 pixel 一致，所以 golden 圖片測試只跑軟體 renderer。state hash 和 replay 不受影響。
+
+### Phase 7：和 NES / SNES / poly 合用（1 週，可以延後）
+
+- `stage.output(nesConsole, x, y, { layer })`：把其他 `RasterOutput` 當成 layer 畫進來。
+
+## 時程總覽
+
+| Phase | 內容               | 粗估   | 可以延後 |
+| ----- | ------------------ | ------ | -------- |
+| 0     | Spike              | 1 週   |          |
+| 1     | `Stage` 和繪圖指令 | 2–3 週 |          |
+| 2     | 素材流程           | 2 週   |          |
+| 3     | Tilemap 和 camera  | 1–2 週 |          |
+| 4     | 風格規則           | 2 週   |          |
+| 5     | 範例遊戲           | 2–3 週 |          |
+| 6     | WebGL 後端         | 3–4 週 | 是       |
+| 7     | 和其他 output 合用 | 1 週   | 是       |
+
+不含 Phase 6、7 大約 10–13 週。
+
+## 涉及改動
+
+### 新 package 的登記
+
+和其他 package 一樣：
+
+- 根目錄 `package.json` 的 workspaces、`tsconfig` 的 references。
+- `scripts/api-report.mjs`：新增 `render2d` 的報告，所有模組先放進 `EXPERIMENTAL`。
+- `clean-source` 測試：每個原始檔都要從 `index.ts` 匯出。
+- 測試放在 `tests/synthetic/render2d-*.test.mjs`，只用 package 名稱 import。
+- coverage 門檻照舊（lines 95%、branches 90%、functions 90%）。
+- README 的 package 表格和 CHANGELOG。
+
+### 不會改的東西
+
+- `packages/core`：公開 API 不變。如果 Phase 1 發現需要改，必須是新增的選填欄位。
+- `packages/nes`、`packages/snes`：完全不動。
+- `games/lumen-spire`、`games/saltwind-saga`：原始碼、tape、golden 不變。
+- `packages/web`：`ConsoleCanvas` 已經能畫任何 `RasterOutput`。只有 Phase 4 會在 `DebugOverlay` 加風格檢查的顯示。
+
+## 主要風險
+
+| 風險                                        | 影響                          | 應對                                                     |
+| ------------------------------------------- | ----------------------------- | -------------------------------------------------------- |
+| 範圍不斷擴大，變成什麼都做的通用 engine     | 做不完，也比不過現有的 engine | 嚴守非目標；新功能先問「沒有它，範例遊戲做不出來嗎？」   |
+| 軟體 renderer 太慢                          | 大解析度只能等 WebGL          | Phase 0 先量，依結果訂上限                               |
+| PNG 解碼在不同瀏覽器結果不同                | golden 圖片測試跨瀏覽器失敗   | 建置時轉檔，執行時不解碼 PNG                             |
+| `present` 裡的浮點數流進 state              | replay 分岔                   | `present` 的 API 只收整數；lint 規則繼續套在模擬程式碼上 |
+| 風格規則和 PPU 的正統限制，命名和行為不一致 | 使用者混淆                    | 兩份計劃共用一套名稱，檢查報告共用格式                   |
+
+## 待決事項
+
+1. **名稱**：`render2d`、`Stage` 都是工作名稱。
+2. **優先順序**：這份、`PLAN-limits.md`、`PLAN-poly-3d.md` 先做哪一個？`PLAN-limits.md` 的硬體檢查模式和這裡的 Phase 4 可以一起做。
+3. **解析度上限**：等 Phase 0 的結果再定。
+4. **`present` 要不要接受浮點數座標**：只收整數可以保證逐 pixel 一致，但寫起來比較不方便。另一個選項是接受浮點數，在進 renderer 前就取整。
+5. **音效**：`render2d` 的遊戲會想同時播多個效果音，這要先做 `PLAN-limits.md` 的 N11 / S11（一般化的音效 command model）。要放在哪個計劃裡？
