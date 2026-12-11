@@ -40,6 +40,15 @@
 //           Per-line effects (raster effects, a console's scroll splits and HDMA):
 //           lineScrollX / lineScrollY add one value per picture row to the scroll (a
 //           status bar that does not scroll, wavy water, parallax bands).
+//   affine (tilemaps): a 2x2 matrix in 8.8 turning and scaling the map about a centre, for
+//           rotating maps and (with affineLines, one matrix per row) perspective floors.
+//           The integer steps are the SNES's Mode 7, so a SNES picture translates exactly:
+//           for picture row y and column x (flipped when asked),
+//             hx = scrollX - centerX, vy = scrollY - centerY (per row with lineScroll)
+//             px = (q(a*hx) + q(b*vy) + q(b*y) + centerX*256 + a*x) >> 8
+//             py = (q(c*hx) + q(d*vy) + q(d*y) + centerY*256 + c*x) >> 8
+//           where q rounds down to a multiple of 64. Outside the map: 'wrap' (default),
+//           'clear', or a tile number shown everywhere outside. `wrap` is not used.
 //   paletteLines (images and tilemaps with indexed art): palette colour changes that
 //           apply from a picture row down (a sky gradient, water below a line).
 //   lineBackground(colors): one background colour per picture row.
@@ -118,6 +127,27 @@ type TilemapOptions = LayerOption & {
   // height). Copied when the command is added.
   lineScrollX?: ArrayLike<number>;
   lineScrollY?: ArrayLike<number>;
+  affine?: Affine;
+  // One matrix [a, b, c, d] per picture row, used instead of affine's (which must still
+  // be given, for the centre and the rest).
+  affineLines?: ArrayLike<readonly [number, number, number, number]>;
+};
+
+type Affine = {
+  // 8.8 fixed point (256 = 1), -32768..32767.
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  // World point the matrix turns about.
+  centerX?: number;
+  centerY?: number;
+  outside?: 'wrap' | 'clear' | number;
+  // Mirror the picture's columns / rows before the matrix (rows about flipHeight, default
+  // the picture's height).
+  flipX?: boolean;
+  flipY?: boolean;
+  flipHeight?: number;
 };
 
 // Palette colour changes by picture row: each sets one palette entry from its line to the
@@ -219,6 +249,21 @@ type TilemapCommand = Common & {
   // Per-row scroll added to scrollX / scrollY (lineScrollX / Y), or null.
   lineX: Int32Array | null;
   lineY: Int32Array | null;
+  // The affine option, checked; outside: -1 wrap, 0 clear, else a tile number.
+  affine: {
+    a: number;
+    b: number;
+    c: number;
+    d: number;
+    cx: number;
+    cy: number;
+    outside: number;
+    flipX: boolean;
+    flipY: boolean;
+    flipHeight: number;
+  } | null;
+  // affineLines as a, b, c, d per row, or null.
+  affineRows: Int32Array | null;
 };
 type RectCommand = Common & {
   kind: 'rect';
@@ -502,6 +547,79 @@ class Stage implements RasterOutput {
     return out;
   }
 
+  private affineOption(o: TilemapOptions): Pick<TilemapCommand, 'affine' | 'affineRows'> {
+    if (!o.affine) {
+      if (o.affineLines) throw new RangeError('affineLines needs the affine option');
+      return { affine: null, affineRows: null };
+    }
+    const f = o.affine;
+    const m = (v: number, n: string) => checkInt(v, `affine ${n}`, -32768, 32767);
+    const affine = {
+      a: m(f.a, 'a'),
+      b: m(f.b, 'b'),
+      c: m(f.c, 'c'),
+      d: m(f.d, 'd'),
+      cx: coord(f.centerX ?? 0, 'affine centerX'),
+      cy: coord(f.centerY ?? 0, 'affine centerY'),
+      outside:
+        f.outside === undefined || f.outside === 'wrap'
+          ? -1
+          : f.outside === 'clear'
+            ? 0
+            : checkInt(f.outside, 'affine outside tile', 0, 65535),
+      flipX: !!f.flipX,
+      flipY: !!f.flipY,
+      flipHeight: checkInt(f.flipHeight ?? this.height, 'affine flipHeight', 1, 4096),
+    };
+    let rows: Int32Array | null = null;
+    if (o.affineLines) {
+      const v = o.affineLines;
+      if (v.length !== this.height)
+        throw new RangeError(`affineLines: ${v.length} matrices, one per row (${this.height})`);
+      rows = new Int32Array(this.height * 4);
+      for (let y = 0; y < this.height; y++)
+        for (let k = 0; k < 4; k++) rows[y * 4 + k] = m(v[y]![k]!, `line ${y}`);
+    }
+    // Style: a turned or scaled map is reported like a turned or scaled image.
+    const turned = (A: number, B: number, C: number, D: number) => B !== 0 || C !== 0 || A !== D;
+    const scaled = (A: number, D: number) => A !== 256 || D !== 256;
+    let isTurned = turned(affine.a, affine.b, affine.c, affine.d),
+      isScaled = scaled(affine.a, affine.d);
+    if (rows)
+      for (let y = 0; y < this.height; y++) {
+        const [A, B, C, D] = rows.subarray(y * 4, y * 4 + 4) as unknown as number[];
+        isTurned ||= turned(A!, B!, C!, D!);
+        isScaled ||= scaled(A!, D!);
+      }
+    const st = this.style;
+    let drop = false;
+    if (st.rotation && isTurned) {
+      this.report('rotation', 'tilemap drawn turned (affine)');
+      drop ||= st.rotation === 'enforce';
+    }
+    if (st.scale && isScaled) {
+      this.report('scale', 'tilemap drawn scaled (affine)');
+      drop ||= st.scale === 'enforce';
+    }
+    if (drop) return { affine: null, affineRows: null };
+    // The GPU computes in 32-bit integers: past that, the frame is drawn in software.
+    const most = (v: ArrayLike<number> | undefined) => {
+      let n = 0;
+      if (v) for (let i = 0; i < v.length; i++) n = Math.max(n, Math.abs(v[i]!));
+      return n;
+    };
+    const reach =
+      Math.max(
+        Math.abs((o.scrollX ?? 0) - affine.cx) + most(o.lineScrollX),
+        Math.abs((o.scrollY ?? 0) - affine.cy) + most(o.lineScrollY),
+        Math.abs(affine.cx) + this.width,
+        Math.abs(this.viewX) + Math.abs(this.viewY) + Math.abs(affine.cx),
+        Math.abs(affine.cy) + this.height,
+      ) * 32768;
+    if (reach >= 0x40000000) this.software = true;
+    return { affine, affineRows: rows };
+  }
+
   // One background colour per picture row, under everything (a sky gradient, a backdrop
   // that changes colour below the horizon). Alpha is ignored. Until the next begin().
   lineBackground(colors: ArrayLike<number>): void {
@@ -627,6 +745,7 @@ class Stage implements RasterOutput {
       cells: front === null ? 0 : 1,
       lineX: this.lines(o.lineScrollX, 'lineScrollX'),
       lineY: this.lines(o.lineScrollY, 'lineScrollY'),
+      ...this.affineOption(o),
     };
     this.add(c);
     if (front !== null) this.add({ ...c, layer: front, seq: this.list.length, cells: 2 });
@@ -757,8 +876,10 @@ class Stage implements RasterOutput {
       if (c.kind === 'image') {
         if (c.angle === 0 && c.scale === 256) this.drawPlain(c);
         else this.drawTransformed(c);
-      } else if (c.kind === 'tilemap') this.drawTilemap(c);
-      else if (c.kind === 'rect') this.drawRect(c);
+      } else if (c.kind === 'tilemap') {
+        if (c.affine) this.drawAffine(c);
+        else this.drawTilemap(c);
+      } else if (c.kind === 'rect') this.drawRect(c);
       else this.drawLine(c);
     }
     if (this.paletteMap) this.applyPalette(this.paletteMap, this.style.palette!.mode);
@@ -799,8 +920,26 @@ class Stage implements RasterOutput {
       for (const c of this.list) if (c.kind === 'tilemap' && c.colors) this.checkCells(c);
   }
 
+  // An affine map can show any cell: all are checked (maps up to 65536 cells).
+  private checkAllCells(c: TilemapCommand): void {
+    const { width: mw, height: mh } = c.map;
+    if (mw * mh > 65536) return;
+    this.checkCells({
+      ...c,
+      affine: null,
+      lineX: null,
+      lineY: null,
+      wrapX: false,
+      wrapY: false,
+      scrollX: 0,
+      scrollY: 0,
+      clip: { x0: 0, y0: 0, x1: mw * c.tileset.size, y1: mh * c.tileset.size },
+    });
+  }
+
   // colorsPerTile and subPalettes for the cells of an indexed tilemap that show.
   private checkCells(c: TilemapCommand): void {
+    if (c.affine) return this.checkAllCells(c);
     const { size, columns, count } = c.tileset,
       img = c.tileset.image as IndexedImage,
       clip = c.clip;
@@ -1179,6 +1318,92 @@ class Stage implements RasterOutput {
     }
   }
 
+  // A tilemap through its matrix: one texel per picture pixel.
+  private drawAffine(c: TilemapCommand): void {
+    const m = c.affine!;
+    const { image, size, columns, count } = c.tileset;
+    const indexed = c.colors !== null;
+    const src = indexed ? null : (image as Image2d).pixels,
+      idx = indexed ? (image as IndexedImage).indices : null,
+      sw = image.width,
+      dst = this.pixels,
+      W = this.width,
+      clip = c.clip;
+    const { width: mw, height: mh, tiles, attrs } = c.map;
+    const pw = mw * size,
+      ph = mh * size;
+    const { lineX, lineY, rows, cells, affineRows } = c;
+    let luts: (Uint32Array | undefined)[] = [],
+      rowColorsNow = c.colors;
+    const tz = indexed && (image as IndexedImage).transparentZero;
+    const lutOf = (p: number): Uint32Array =>
+      (luts[p] ??= lutFor(
+        rowColorsNow!,
+        c.paletteCount
+          ? ((Math.floor(c.offset / c.paletteSize) + p) % c.paletteCount) * c.paletteSize
+          : c.offset + p * c.paletteSize,
+        tz,
+        c.limit,
+      ));
+    const q = (v: number) => Math.floor(v / 64) * 64;
+    for (let y = clip.y0; y < clip.y1; y++) {
+      if (rows) {
+        const now = colorsAt(rows, y);
+        if (now !== rowColorsNow) {
+          rowColorsNow = now;
+          luts = [];
+        }
+      }
+      const A = affineRows ? affineRows[y * 4]! : m.a,
+        B = affineRows ? affineRows[y * 4 + 1]! : m.b,
+        C = affineRows ? affineRows[y * 4 + 2]! : m.c,
+        D = affineRows ? affineRows[y * 4 + 3]! : m.d;
+      const hx = c.scrollX + (lineX ? lineX[y]! : 0) - m.cx,
+        vy = c.scrollY + (lineY ? lineY[y]! : 0) - m.cy;
+      const sy = m.flipY ? m.flipHeight - 1 - y : y;
+      const baseX = q(A * hx) + q(B * vy) + q(B * sy) + m.cx * 256,
+        baseY = q(C * hx) + q(D * vy) + q(D * sy) + m.cy * 256;
+      for (let x = clip.x0; x < clip.x1; x++) {
+        const sx = m.flipX ? W - 1 - x : x;
+        let px = Math.floor((baseX + A * sx) / 256),
+          py = Math.floor((baseY + C * sx) / 256);
+        let id: number,
+          a = 0;
+        if (px < 0 || py < 0 || px >= pw || py >= ph) {
+          if (m.outside === 0) continue;
+          if (m.outside > 0) {
+            id = m.outside;
+            px = ((px % size) + size) % size;
+            py = ((py % size) + size) % size;
+          } else {
+            px = ((px % pw) + pw) % pw;
+            py = ((py % ph) + ph) % ph;
+            const cell = Math.floor(py / size) * mw + Math.floor(px / size);
+            id = tiles[cell]!;
+            a = attrs[cell]!;
+          }
+        } else {
+          const cell = Math.floor(py / size) * mw + Math.floor(px / size);
+          id = tiles[cell]!;
+          a = attrs[cell]!;
+        }
+        if (!id || id > count) continue;
+        if ((cells === 1 && a & TILE_FRONT) || (cells === 2 && !(a & TILE_FRONT))) continue;
+        let lx = px % size,
+          ly = py % size;
+        if (a & TILE_FLIP_X) lx = size - 1 - lx;
+        if (a & TILE_FLIP_Y) ly = size - 1 - ly;
+        const t = id - 1;
+        const si = (Math.floor(t / columns) * size + ly) * sw + (t % columns) * size + lx;
+        const p = indexed ? lutOf(a & TILE_PALETTE)[idx![si]!]! : src![si]!,
+          pa = p >>> 24;
+        const di = y * W + x;
+        if (pa === 255) dst[di] = p;
+        else if (pa) dst[di] = blend(dst[di]!, p, pa + (pa >> 7));
+      }
+    }
+  }
+
   private drawRect(c: RectCommand): void {
     const clip = c.clip,
       dst = this.pixels,
@@ -1226,6 +1451,7 @@ export {
   lutFor,
   PaletteLines,
   paletteLines,
+  Affine,
   RowColors,
   colorsAt,
   turnedBox,

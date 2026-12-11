@@ -79,6 +79,11 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   per-line scroll and backgrounds on the GPU; a frame with `paletteLines` is drawn by the
   software renderer and shown through the GPU (`StageFrame.software`). Tests:
   `tests/synthetic/render2d-lines.test.mjs`.
+- render2d affine tilemaps, Phase 10 of the plan: the `affine` option turns and scales a
+  tilemap through an 8.8 matrix about a centre, with `affineLines` for a matrix per row
+  (perspective floors) and `outside` for wrap, clear or a fill tile. The integer steps are
+  the SNES's Mode 7, and the tests match `SnesRenderer`'s Mode 7 pixel for pixel. `StageGl`
+  draws it in the tilemap shader. Tests: `tests/synthetic/render2d-affine.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

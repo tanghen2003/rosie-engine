@@ -173,6 +173,35 @@ const SCENES = {
       ]),
     });
   },
+  'affine: turned map, outside tile': (s) => {
+    s.begin(rgba(0, 0, 0));
+    s.tilemap(ts, map, {
+      scrollX: 20,
+      scrollY: 10,
+      affine: {
+        a: 181,
+        b: -120,
+        c: 140,
+        d: 200,
+        centerX: 100,
+        centerY: 60,
+        outside: 2,
+        flipX: true,
+      },
+    });
+  },
+  'affine: perspective floor': (s) => {
+    s.begin(rgba(30, 40, 90));
+    s.tilemap(tileset(sheet, 8), imap, {
+      paletteSize: 4,
+      scrollY: 40,
+      affine: { a: 256, b: 0, c: 0, d: 256, centerX: 128, centerY: 200, outside: 'clear' },
+      affineLines: Array.from({ length: 128 }, (_, y) => {
+        const k = y < 30 ? 2048 : Math.round((256 * 40) / (y - 20));
+        return [k, Math.round(k / 4), -Math.round(k / 6), k];
+      }),
+    });
+  },
   'a virtual NES inside a Stage': (s) => {
     s.begin(rgba(30, 20, 50));
     s.output(nes, 16, 16);

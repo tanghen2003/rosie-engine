@@ -296,12 +296,20 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - 測試的驗收方式：同一張畫面，用「每行一個 clip、各自的捲動和顏色」逐行畫出來，必須逐 pixel 相同。
 - WebGL：逐行捲動用一張 1×高度 的貼圖，背景用每行一個 rect；有 `paletteLines` 的幀改用軟體畫，再交給 GPU 顯示（`StageFrame.software`），所以一定相同，速度和軟體一樣。比較頁：逐行捲動和背景在 GPU 上只差 1。
 
-### Phase 10：仿射 tilemap（Mode 7）（2 週）
+### Phase 10：仿射 tilemap（Mode 7）（2 週）——已完成，測試在 `tests/synthetic/render2d-affine.test.mjs`
 
 - tilemap 指令加 2×2 矩陣、中心點和平移；加上逐行矩陣（由 Phase 9 提供），就能做透視地板。
 - 超出 map 範圍時：重複、透明或填一個 tile，對應 SNES 的三種設定。
 - 運算照 SNES 的定點數規則，讓翻譯結果逐 pixel 相同。
 - 驗收：賽車和地圖旋轉的範例；SNES mode 7 翻譯比對。
+
+做法：
+
+- `affine: {a, b, c, d, centerX, centerY, outside, flipX, flipY, flipHeight}`，矩陣是 8.8 定點數；`affineLines` 給每行一個矩陣。捲動照用 `scrollX` / `scrollY`（也可加 `lineScrollX` / `Y`）。
+- 整數步驟和 SNES 的 Mode 7 完全相同（乘積先捨到 64 的倍數），測試直接拿 `SnesRenderer` 的 Mode 7 輸出來比：旋轉、縮放、三種超出模式、左右 / 上下翻轉、HDMA 逐行矩陣，逐 pixel 相同。
+- 樣式規則：轉了報 `rotation`、縮放報 `scale`（enforce 時照不轉不縮畫）；顏色規則檢查整張 map 的每一格（65536 格以下）。
+- WebGL：同一套整數運算寫在 tilemap shader 裡，逐行矩陣用 1×高度 的貼圖；數值大到可能超出 32 位元時改用軟體畫。比較頁兩個場景都只差 1。
+- 順便修了 tilemap shader 的 sampler 都預設在 unit 0 的問題（不同種類的 sampler 不能共用一個 unit，有些驅動會讓整個 draw 失敗）。
 
 ### Phase 11：混色、合成、亮度、mosaic（2–3 週）
 

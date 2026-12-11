@@ -83,19 +83,40 @@ void main(){v=corner;gl_Position=vec4(corner*2.0-1.0,0.0,1.0);}`;
 // flipped, and for indexed tilesets coloured through the palette.
 const tilemapFs = (indexed: boolean) => `${HEAD}
 uniform highp usampler2D map;uniform ${indexed ? 'highp usampler2D' : 'sampler2D'} tiles;
-uniform ivec2 scroll,mapSize;uniform int size,columns,count,cells;uniform ivec2 wrap;uniform float screenH;
+uniform ivec2 scroll,mapSize;uniform int size,columns,count,cells;uniform ivec2 wrap;
+uniform float screenW,screenH;
 uniform sampler2D pal;uniform int offset,psize,pcount,limit,tz;
 uniform highp isampler2D lines;uniform int useLines;
+uniform int affine,outside,flipH,useRows;uniform ivec4 mat;uniform ivec2 center,aflip;
+uniform highp isampler2D rows;
 out vec4 o;
 int fmod(int a,int b){return a-b*int(floor(float(a)/float(b)));}
 void main(){
   ivec2 p=ivec2(int(gl_FragCoord.x),int(screenH-gl_FragCoord.y));
-  ivec2 w=p+scroll,pw=mapSize*size;
-  if(useLines==1)w+=texelFetch(lines,ivec2(0,p.y),0).rg;
-  if(wrap.x==1)w.x=fmod(w.x,pw.x);else if(w.x<0||w.x>=pw.x)discard;
-  if(wrap.y==1)w.y=fmod(w.y,pw.y);else if(w.y<0||w.y>=pw.y)discard;
-  uint v=texelFetch(map,w/size,0).r;
-  int id=int(v&0xffffu),a=int(v>>16);
+  ivec2 pw=mapSize*size,sc=scroll;
+  if(useLines==1)sc+=texelFetch(lines,ivec2(0,p.y),0).rg;
+  ivec2 w;int forced=0;
+  if(affine==1){
+    // The software renderer's (and the SNES's Mode 7) integer steps.
+    ivec4 M=useRows==1?texelFetch(rows,ivec2(0,p.y),0):mat;
+    int hx=sc.x-center.x,vy=sc.y-center.y;
+    int sy=aflip.y==1?flipH-1-p.y:p.y,sx=aflip.x==1?int(screenW)-1-p.x:p.x;
+    int bx=((M.x*hx)&~63)+((M.y*vy)&~63)+((M.y*sy)&~63)+(center.x<<8);
+    int by=((M.z*hx)&~63)+((M.w*vy)&~63)+((M.w*sy)&~63)+(center.y<<8);
+    w=ivec2((bx+M.x*sx)>>8,(by+M.z*sx)>>8);
+    if(w.x<0||w.y<0||w.x>=pw.x||w.y>=pw.y){
+      if(outside==0)discard;
+      if(outside>0){forced=outside;w=ivec2(fmod(w.x,size),fmod(w.y,size));}
+      else w=ivec2(fmod(w.x,pw.x),fmod(w.y,pw.y));
+    }
+  }else{
+    w=p+sc;
+    if(wrap.x==1)w.x=fmod(w.x,pw.x);else if(w.x<0||w.x>=pw.x)discard;
+    if(wrap.y==1)w.y=fmod(w.y,pw.y);else if(w.y<0||w.y>=pw.y)discard;
+  }
+  int id,a;
+  if(forced>0){id=forced;a=0;}
+  else{uint v=texelFetch(map,w/size,0).r;id=int(v&0xffffu);a=int(v>>16);}
   if(id==0||id>count)discard;
   if((cells==1&&(a&64)!=0)||(cells==2&&(a&64)==0))discard;
   int lx=w.x-w.x/size*size,ly=w.y-w.y/size*size;
@@ -383,13 +404,34 @@ class StageGl {
       if (c.lineX || c.lineY) {
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D, this.linesTexture(c.lineX, c.lineY, H));
-        gl.uniform1i(uniform(gl, p, 'lines'), 3);
       }
+      // Every sampler on its own unit, used or not: samplers of different kinds may not
+      // share one.
+      gl.uniform1i(uniform(gl, p, 'lines'), 3);
+      gl.uniform1i(uniform(gl, p, 'rows'), 4);
+      gl.uniform1i(uniform(gl, p, 'pal'), 2);
       gl.uniform1i(uniform(gl, p, 'useLines'), c.lineX || c.lineY ? 1 : 0);
+      gl.uniform1f(uniform(gl, p, 'screenW'), W);
+      const m = c.affine;
+      gl.uniform1i(uniform(gl, p, 'affine'), m ? 1 : 0);
+      if (m) {
+        gl.uniform4i(uniform(gl, p, 'mat'), m.a, m.b, m.c, m.d);
+        gl.uniform2i(uniform(gl, p, 'center'), m.cx, m.cy);
+        gl.uniform2i(uniform(gl, p, 'aflip'), m.flipX ? 1 : 0, m.flipY ? 1 : 0);
+        gl.uniform1i(uniform(gl, p, 'flipH'), m.flipHeight);
+        gl.uniform1i(uniform(gl, p, 'outside'), m.outside);
+        if (c.affineRows) {
+          gl.activeTexture(gl.TEXTURE4);
+          gl.bindTexture(
+            gl.TEXTURE_2D,
+            this.frameTexture(gl.RGBA32I, gl.RGBA_INTEGER, gl.INT, 1, H, c.affineRows),
+          );
+        }
+        gl.uniform1i(uniform(gl, p, 'useRows'), c.affineRows ? 1 : 0);
+      }
       if (c.colors) {
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D, this.colorsTexture(c.colors));
-        gl.uniform1i(uniform(gl, p, 'pal'), 2);
         gl.uniform1i(uniform(gl, p, 'offset'), c.offset);
         gl.uniform1i(uniform(gl, p, 'psize'), c.paletteSize);
         gl.uniform1i(uniform(gl, p, 'pcount'), c.paletteCount);
@@ -496,6 +538,21 @@ class StageGl {
     return tex;
   }
 
+  // A texture for this frame only, freed after it.
+  private frameTexture(
+    internal: number,
+    format: number,
+    type: number,
+    w: number,
+    h: number,
+    data: ArrayBufferView,
+  ): WebGLTexture {
+    const tex = this.texture();
+    this.gl.texImage2D(this.gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+    this.frameTextures.push(tex);
+    return tex;
+  }
+
   // Per-row scroll (x, y) as a 1 x height texture, made for each tilemap that has it.
   private linesTexture(x: Int32Array | null, y: Int32Array | null, h: number): WebGLTexture {
     const gl = this.gl;
@@ -504,10 +561,7 @@ class StageGl {
       data[i * 2] = x ? x[i]! : 0;
       data[i * 2 + 1] = y ? y[i]! : 0;
     }
-    const tex = this.texture();
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32I, 1, h, 0, gl.RG_INTEGER, gl.INT, data);
-    this.frameTextures.push(tex);
-    return tex;
+    return this.frameTexture(gl.RG32I, gl.RG_INTEGER, gl.INT, 1, h, data);
   }
 
   // An indexed draw's palette colours (256) as a row of texels.
