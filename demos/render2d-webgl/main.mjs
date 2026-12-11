@@ -2,6 +2,7 @@
 // pixel; then a timing run at 1280x720. Results also go to window.__results.
 import {
   BitmapFont,
+  NES_COLORS,
   Image2d,
   STYLE_NES,
   STYLE_SNES,
@@ -11,6 +12,14 @@ import {
   tileMap,
   tileset,
 } from '@rosie-engine/render2d';
+import { NesConsole } from '@rosie-engine/nes';
+
+// A virtual NES with a checkered background, for stage.output().
+const nes = new NesConsole(NES_COLORS.map((c) => [c & 255, (c >>> 8) & 255, (c >>> 16) & 255]));
+nes.ppu.write(0x3f00, [0x0f, 0x2a, 0x16, 0x30]);
+nes.ppu.chr.fill(0xff, 16, 24); // tile 1: colour 1
+nes.ppu.chr.fill(0xff, 32, 48); // tile 2: colour 3
+for (let i = 0; i < 960; i++) nes.ppu.write(0x2000 + i, ((i >> 5) + i) % 3);
 
 // ---- assets, made in code ----
 const ball = new Image2d(24, 24);
@@ -89,6 +98,14 @@ const SCENES = {
     s.image(arrow.frame(), 40, 90, { angle: 1024 });
     s.image(arrow.frame(), 120, 90, { angle: 512, scale: 512, flipY: true });
   },
+  'a virtual NES inside a Stage': (s) => {
+    s.begin(rgba(30, 20, 50));
+    s.output(nes, 16, 16);
+    s.output(nes, 300, 40, { scale: 128 });
+    s.output(nes, 300, 160, { scale: 128, alpha: 8, angle: 300 });
+    s.rect(0, 120, 512, 6, rgba(255, 200, 0), { layer: 1 });
+    s.image(ball.frame(), 100, 100, { layer: 2 });
+  },
   'STYLE_NES: palette, sprites per line': (s) => {
     s.begin(rgba(0, 0, 0));
     for (let i = 0; i < 12; i++) s.image(bar.frame(), 8 + i * 18, 50 + (i % 3));
@@ -102,6 +119,7 @@ const SCENES = {
   },
 };
 const SIZES = {
+  'a virtual NES inside a Stage': [512, 272, undefined],
   'STYLE_NES: palette, sprites per line': [256, 240, STYLE_NES],
   'STYLE_SNES: bgr555': [256, 224, STYLE_SNES],
 };

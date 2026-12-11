@@ -224,9 +224,17 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - 同一套 draw list 的 WebGL 版本，處理大解析度和大量物件。
 - WebGL 不保證逐 pixel 一致，所以 golden 圖片測試只跑軟體 renderer。state hash 和 replay 不受影響。
 
-### Phase 7：和 NES / SNES / poly 合用（1 週，可以延後）
+### Phase 7：和 NES / SNES / poly 合用（1 週，可以延後）——已完成：`stage.output`，測試在 `tests/synthetic/render2d-output.test.mjs`
 
 - `stage.output(nesConsole, x, y, { layer })`：把其他 `RasterOutput` 當成 layer 畫進來。
+
+做法：
+
+- **當成一張圖畫。** `output` 在呼叫時讀來源的 `render()`，複製到 Stage 為每個來源保留的 `Image2d`，再當成一般 image 指令。所以 image 的選項（layer、scale、alpha、翻轉、旋轉）和風格規則全部適用，軟體和 WebGL 兩個後端都不用另寫畫法。不縮放、不透明時逐 pixel 和來源相同。
+- **預設不算 sprite**：一整個畫面不該被 `spritesPerLine` 算進去；要算就給 `sprite: true`。
+- **在呼叫時讀畫面**：來源要先 present。同一幀畫同一個來源兩次，兩次都是同一張畫面。
+- **WebGL**：這種圖每幀會變，`planFrame` 標成 `live`，`StageGl` 每幀重新上傳一次（同一張圖在同一幀只傳一次）。
+- **沒做的**：poly（3D）還沒有 `RasterOutput` 可以試；core 的 audio 仍然由各 console 自己管，Stage 不混音。
 
 ## 時程總覽
 

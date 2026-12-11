@@ -211,7 +211,15 @@ class StageGl {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.enable(gl.SCISSOR_TEST);
-    for (const op of planFrame(f)) this.run(op, f.width, f.height);
+    const fresh = new Set<Image2d>();
+    for (const op of planFrame(f)) {
+      // Pictures from stage.output() change every frame: upload each once per frame.
+      if (op.op === 'images' && op.live && !fresh.has(op.image)) {
+        fresh.add(op.image);
+        this.refresh(op.image);
+      }
+      this.run(op, f.width, f.height);
+    }
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.BLEND);
     this.last = { w: f.width, h: f.height, palette: f.palette };

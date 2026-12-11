@@ -56,6 +56,12 @@ breaking changes are listed under **Breaking**.
   `planFrame` turns it into GPU operations. Golden tests stay on the software renderer.
   `demos/render2d-webgl` compares the two in a browser; Glowmoth Hollow takes `?gl`.
   Tests: `tests/synthetic/render2d-gl.test.mjs`.
+- render2d with the virtual consoles, Phase 7 of the plan: `stage.output(source, x, y,
+options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`) as an
+  image, with the image options (`layer`, `scale`, `alpha`, flips, ...) and style rules.
+  The picture is read when it is called; outputs are not sprites unless `sprite: true`.
+  `StageGl` uploads an output's picture again each frame. Tests:
+  `tests/synthetic/render2d-output.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

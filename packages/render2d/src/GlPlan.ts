@@ -24,7 +24,15 @@ const IMAGE_FLOATS = 16;
 const RECT_FLOATS = 8;
 
 type GlOp =
-  | { op: 'images'; image: Image2d; clip: Clip; count: number; data: Float32Array }
+  | {
+      op: 'images';
+      image: Image2d;
+      clip: Clip;
+      count: number;
+      data: Float32Array;
+      // The image is an output's picture copied this frame: upload it again.
+      live: boolean;
+    }
   | { op: 'tilemap'; command: TilemapCommand }
   | { op: 'rects'; clip: Clip; count: number; data: Float32Array };
 
@@ -79,7 +87,8 @@ function imageInstance(c: ImageCommand): number[] {
 // The draw list as GPU operations, in drawing order.
 function planFrame(frame: StageFrame): GlOp[] {
   const ops: GlOp[] = [];
-  let images: { image: Image2d; clip: Clip; count: number; floats: Floats } | null = null;
+  let images: { image: Image2d; clip: Clip; count: number; floats: Floats; live: boolean } | null =
+    null;
   let rects: { clip: Clip; count: number; floats: Floats } | null = null;
   const closeImages = () => {
     if (images)
@@ -89,6 +98,7 @@ function planFrame(frame: StageFrame): GlOp[] {
         clip: images.clip,
         count: images.count,
         data: images.floats.take(),
+        live: images.live,
       });
     images = null;
   };
@@ -101,8 +111,9 @@ function planFrame(frame: StageFrame): GlOp[] {
     closeRects();
     if (!images || images.image !== c.frame.image || !sameClip(images.clip, clip)) {
       closeImages();
-      images = { image: c.frame.image, clip, count: 0, floats: new Floats() };
+      images = { image: c.frame.image, clip, count: 0, floats: new Floats(), live: false };
     }
+    if (c.live) images.live = true;
     images.floats.push(...imageInstance(c));
     images.count++;
   };

@@ -41,7 +41,7 @@
 // back to screen coordinates. `visible(x, y, w, h)` says whether a world rectangle would
 // show, for skipping objects off screen. begin() resets both.
 import { fixedCos, fixedSin, RasterOutput } from '@rosie-engine/core';
-import { ImageFrame, Tileset, TileMap, checkInt } from './Image2d.js';
+import { Image2d, ImageFrame, Tileset, TileMap, checkInt } from './Image2d.js';
 import { BitmapFont } from './BitmapFont.js';
 import {
   Style,
@@ -70,6 +70,8 @@ type ImageOptions = LayerOption & {
   sprite?: boolean;
 };
 type TextOptions = LayerOption & { alpha?: number; tint?: number };
+// Like an image's; an output is not a sprite unless `sprite: true`.
+type OutputOptions = ImageOptions;
 type ShapeOptions = LayerOption & { alpha?: number };
 type TilemapOptions = LayerOption & {
   scrollX?: number;
@@ -95,6 +97,9 @@ type ImageCommand = Common & {
   // Rows not drawn (spritesPerLine), from the first row of the image's span.
   skip: Uint8Array | null;
   skipFrom: number;
+  // The pixels are another output's picture, copied this frame (stage.output): a GPU
+  // backend uploads them again.
+  live: boolean;
 };
 type TilemapCommand = Common & {
   kind: 'tilemap';
@@ -221,6 +226,8 @@ class Stage implements RasterOutput {
   private viewY = 0;
   private open = false;
   private prepared = false;
+  // A copy of each output()'s picture, kept between frames.
+  private readonly outputs = new WeakMap<RasterOutput, Image2d>();
   private dirty = true;
 
   constructor(
@@ -335,7 +342,30 @@ class Stage implements RasterOutput {
       sprite: o.sprite ?? true,
       skip: null,
       skipFrom: 0,
+      live: false,
     });
+  }
+
+  // Draws another RasterOutput's picture (a virtual NES or SNES, another Stage, ...) as an
+  // image with its top-left at (x, y): it takes the image options (layer, scale, alpha,
+  // flips, ...) and the style rules like any image. The picture is read now, so present
+  // the source first; drawing one source twice in a frame shows the same picture twice.
+  output(source: RasterOutput, x: number, y: number, o: OutputOptions = {}): void {
+    this.check();
+    if (source === this) throw new Error('a Stage cannot draw itself');
+    const bytes = source.render();
+    let img = this.outputs.get(source);
+    if (!img || img.width !== source.width || img.height !== source.height) {
+      img = new Image2d(source.width, source.height);
+      this.outputs.set(source, img);
+    }
+    if (bytes.length !== img.pixels.length * 4)
+      throw new RangeError(
+        `output picture: ${bytes.length} bytes, expected ${img.pixels.length * 4} for ${source.width}x${source.height}`,
+      );
+    new Uint8Array(img.pixels.buffer, img.pixels.byteOffset, bytes.length).set(bytes);
+    this.image(img.frame(), x, y, { ...o, sprite: o.sprite ?? false });
+    (this.list[this.list.length - 1] as ImageCommand).live = true;
   }
 
   tilemap(tileset: Tileset, map: TileMap, o: TilemapOptions = {}): void {
@@ -761,6 +791,7 @@ export {
   turnedBox,
   ImageOptions,
   TextOptions,
+  OutputOptions,
   ShapeOptions,
   TilemapOptions,
   STAGE_MAX_WIDTH,
