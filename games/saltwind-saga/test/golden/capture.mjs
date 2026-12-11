@@ -8,18 +8,25 @@ import { SnesConsole, observeSnesConsole } from '@rosie-engine/snes';
 import { SaltwindSaga, prepareConsole } from '../../dist/index.js';
 import { createBot } from '../bot.mjs';
 
-function newConsole() {
+function newConsole(path = 'ppu') {
   const c = new SnesConsole();
+  c.renderPath = path;
   prepareConsole(c);
   return c;
 }
 
-function observe(tape) {
-  return recordBehavior(SaltwindSaga, newConsole, tape.seed, tape.inputs, (c, events) =>
-    observeSnesConsole(
-      c,
-      events.map((e) => e.type),
-    ),
+// path: 'ppu' or 'render2d' (NesConsole / SnesConsole renderPath).
+function observe(tape, path = 'ppu') {
+  return recordBehavior(
+    SaltwindSaga,
+    () => newConsole(path),
+    tape.seed,
+    tape.inputs,
+    (c, events) =>
+      observeSnesConsole(
+        c,
+        events.map((e) => e.type),
+      ),
   );
 }
 

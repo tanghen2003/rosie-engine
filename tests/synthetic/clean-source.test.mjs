@@ -10,11 +10,12 @@ import path from 'node:path';
 
 const root = fileURLToPath(new URL('../../packages/', import.meta.url));
 // Packages each engine package may import (by entry point). web draws any console, so it
-// depends on core only.
+// depends on core only. nes and snes draw into render2d (drawTo); render2d never imports
+// them, so the layers stay core -> render2d -> consoles.
 const allowed = {
   core: [],
-  nes: ['@rosie-engine/core', '@rosie-engine/core/retro'],
-  snes: ['@rosie-engine/core', '@rosie-engine/core/retro'],
+  nes: ['@rosie-engine/core', '@rosie-engine/core/retro', '@rosie-engine/render2d'],
+  snes: ['@rosie-engine/core', '@rosie-engine/core/retro', '@rosie-engine/render2d'],
   web: ['@rosie-engine/core'],
   render2d: ['@rosie-engine/core'],
 };

@@ -37,12 +37,89 @@ type PpuRenderOptions = {
   indices?: Uint8Array;
 };
 
+// One picture line's sprites, as the PPU picks them (shared with the render2d translation).
+type SpriteLine = {
+  // Palette RAM index (17..31) of the sprite pixel that wins each column, or 0.
+  index: Uint8Array;
+  // 1 where that sprite is behind the background.
+  behind: Uint8Array;
+  // 1 where OAM sprite 0 has an opaque pixel (for the sprite-0 hit).
+  zero: Uint8Array;
+  selected: Int16Array;
+};
+const newSpriteLine = (): SpriteLine => ({
+  index: new Uint8Array(PPU_MAX_WIDTH),
+  behind: new Uint8Array(PPU_MAX_WIDTH),
+  zero: new Uint8Array(PPU_MAX_WIDTH),
+  selected: new Int16Array(64),
+});
+
+// Fills `out` for line y: sprites in OAM order, the first `perLine` on the line; the lower
+// OAM index wins a column even when it is behind the background. Returns how many were
+// dropped by the limit. Nothing (and 0) when sprites are off.
+function nesSpriteLine(
+  ppu: VirtualPpu,
+  y: number,
+  perLine: number,
+  width: number,
+  out: SpriteLine,
+): number {
+  const { chr, oam, oamXHigh, oamYHigh, control, mask } = ppu;
+  const { index, behind, zero, selected } = out;
+  index.fill(0, 0, width);
+  behind.fill(0, 0, width);
+  zero.fill(0, 0, width);
+  if (!mask.showSprites) return 0;
+  const spriteHeight = control.spriteHeight;
+  let count = 0,
+    dropped = 0;
+  for (let i = 0; i < 64; i++) {
+    const top = (oam[i * 4]! | (oamYHigh[i]! << 8)) + 1;
+    if (y < top || y >= top + spriteHeight) continue;
+    if (count === perLine) {
+      dropped++;
+      continue;
+    }
+    selected[count++] = i;
+  }
+  for (let k = 0; k < count; k++) {
+    const i = selected[k]!;
+    const top = (oam[i * 4]! | (oamYHigh[i]! << 8)) + 1,
+      tileByte = oam[i * 4 + 1]!,
+      attr = oam[i * 4 + 2]!,
+      left = oam[i * 4 + 3]! | (oamXHigh[i]! << 8);
+    let row = y - top;
+    if (attr & 0x80) row = spriteHeight - 1 - row;
+    let base: number;
+    if (spriteHeight === 16) {
+      const tile = (tileByte & 0xfe) + (row >= 8 ? 1 : 0);
+      base = (tileByte & 1) * 4096 + tile * 16 + (row & 7);
+    } else base = control.spriteTable * 4096 + tileByte * 16 + row;
+    const lo = chr[base]!,
+      hi = chr[base + 8]!;
+    const back = attr & 0x20 ? 1 : 0,
+      pal = 0x10 + (attr & 3) * 4;
+    for (let px = 0; px < 8; px++) {
+      const x = left + px;
+      if (x >= width) break;
+      if (index[x]) continue;
+      const bit = attr & 0x40 ? px : 7 - px;
+      const c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+      if (!c) continue;
+      if (x < 8 && !mask.spritesLeft) continue;
+      index[x] = pal + c;
+      behind[x] = back;
+      if (i === 0) zero[x] = 1;
+    }
+  }
+  return dropped;
+}
+
 class PpuRenderer {
   // Sized for the widest picture; a frame uses the first `ppu.width` entries.
   private readonly bgColor = new Uint8Array(PPU_MAX_WIDTH); // 0 = transparent, else 1..3
   private readonly line = new Uint8Array(PPU_MAX_WIDTH); // palette RAM index 0..31
-  private readonly claimed = new Uint8Array(PPU_MAX_WIDTH);
-  private readonly selected = new Int16Array(64);
+  private readonly sprites = newSpriteLine();
   private readonly lut = new Uint32Array(32);
   // Sprites dropped because a line was already full (for diagnostics).
   droppedSprites = 0;
@@ -58,9 +135,8 @@ class PpuRenderer {
     const width = ppu.width,
       height = ppu.height;
     if (out.length < width * height * 4) throw new RangeError('output too small');
-    const { chr, palette, oam, oamXHigh, oamYHigh, control, mask } = ppu;
+    const { palette, mask } = ppu;
     const perLine = spritesPerLineLimit(options.spriteLimit ?? true);
-    const spriteHeight = control.spriteHeight;
     this.droppedSprites = 0;
     this.sprite0Hit = null;
     const bgOn = ppu.mask.showBackground;
@@ -80,54 +156,18 @@ class PpuRenderer {
         sy = scroll.y;
       this.drawBackground(ppu, y, sx, sy, width);
       const bg = this.bgColor,
-        line = this.line,
-        claimed = this.claimed;
+        line = this.line;
       line.set(bg.subarray(0, width));
-      if (mask.showSprites) {
-        let count = 0;
-        for (let i = 0; i < 64; i++) {
-          const top = (oam[i * 4]! | (oamYHigh[i]! << 8)) + 1;
-          if (y < top || y >= top + spriteHeight) continue;
-          if (count === perLine) {
-            this.droppedSprites++;
-            continue;
-          }
-          this.selected[count++] = i;
+      const sp = this.sprites;
+      this.droppedSprites += nesSpriteLine(ppu, y, perLine, width, sp);
+      if (mask.showSprites)
+        for (let x = 0; x < width; x++) {
+          const c = sp.index[x]!;
+          if (!c) continue;
+          if (sp.zero[x] && bgOn && bg[x] && x !== width - 1 && !this.sprite0Hit)
+            this.sprite0Hit = { x, y };
+          if (!(sp.behind[x] && bg[x])) line[x] = c;
         }
-        claimed.fill(0);
-        for (let k = 0; k < count; k++) {
-          const i = this.selected[k]!;
-          const top = (oam[i * 4]! | (oamYHigh[i]! << 8)) + 1,
-            tileByte = oam[i * 4 + 1]!,
-            attr = oam[i * 4 + 2]!,
-            left = oam[i * 4 + 3]! | (oamXHigh[i]! << 8);
-          let row = y - top;
-          if (attr & 0x80) row = spriteHeight - 1 - row;
-          let base: number;
-          if (spriteHeight === 16) {
-            const tile = (tileByte & 0xfe) + (row >= 8 ? 1 : 0);
-            base = (tileByte & 1) * 4096 + tile * 16 + (row & 7);
-          } else base = control.spriteTable * 4096 + tileByte * 16 + row;
-          const lo = chr[base]!,
-            hi = chr[base + 8]!;
-          const behind = attr & 0x20,
-            pal = 0x10 + (attr & 3) * 4;
-          for (let px = 0; px < 8; px++) {
-            const x = left + px;
-            if (x >= width) break;
-            if (claimed[x]) continue;
-            const bit = attr & 0x40 ? px : 7 - px;
-            const c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
-            if (!c) continue;
-            if (x < 8 && !mask.spritesLeft) continue;
-            if (i === 0 && bgOn && bg[x] && x !== width - 1 && !this.sprite0Hit)
-              this.sprite0Hit = { x, y };
-            claimed[x] = 1;
-            if (behind && bg[x]) continue;
-            line[x] = pal + c;
-          }
-        }
-      }
       const row = y * width;
       if (options.indices)
         for (let x = 0; x < width; x++) options.indices[row + x] = palette[line[x]!]! & 0x3f;
@@ -182,4 +222,13 @@ class PpuRenderer {
   }
 }
 
-export { PpuRenderer, PpuRenderOptions, ScanlineScroll, SpriteLimit, spritesPerLineLimit };
+export {
+  PpuRenderer,
+  PpuRenderOptions,
+  ScanlineScroll,
+  SpriteLimit,
+  spritesPerLineLimit,
+  SpriteLine,
+  newSpriteLine,
+  nesSpriteLine,
+};

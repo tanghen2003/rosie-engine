@@ -10,19 +10,26 @@ import { createTower, PLATFORM_GAP } from '../../dist/sim/tower.js';
 
 const { A, Left, Right, Start } = NES_BUTTON;
 
-function newConsole() {
+function newConsole(path = 'ppu') {
   const c = new NesConsole(SYSTEM_PALETTE, 'four');
+  c.renderPath = path;
   prepareConsole(c);
   return c;
 }
 
 // Observations for a tape.
-function observe(tape) {
-  return recordBehavior(LumenSpire, newConsole, tape.seed, tape.inputs, (c, events) =>
-    observeNesConsole(
-      c,
-      events.map((e) => e.type),
-    ),
+// path: 'ppu' or 'render2d' (NesConsole / SnesConsole renderPath).
+function observe(tape, path = 'ppu') {
+  return recordBehavior(
+    LumenSpire,
+    () => newConsole(path),
+    tape.seed,
+    tape.inputs,
+    (c, events) =>
+      observeNesConsole(
+        c,
+        events.map((e) => e.type),
+      ),
   );
 }
 

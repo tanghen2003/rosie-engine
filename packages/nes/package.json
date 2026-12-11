@@ -18,7 +18,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.14.0"
+    "@rosie-engine/core": "0.14.0",
+    "@rosie-engine/render2d": "0.14.0"
   },
   "engines": {
     "node": ">=20"

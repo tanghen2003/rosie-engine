@@ -20,6 +20,7 @@ export {
 } from './Image2d.js';
 export * from './BitmapFont.js';
 export * from './Stage.js';
+export * from './StageOutput.js';
 export * from './Png.js';
 export * from './AssetPack.js';
 export * from './AssetBuild.js';

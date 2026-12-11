@@ -227,6 +227,9 @@ type ImageOptions = LayerOption & {
   palette?: Palette;
   paletteOffset?: number;
   paletteLines?: PaletteLines;
+  // The image's pixels change every frame (a picture made by code): a GPU backend
+  // uploads it again each frame instead of keeping the first upload.
+  live?: boolean;
 };
 type TextOptions = LayerOption & { alpha?: number; tint?: number };
 // Like an image's; an output is not a sprite unless `sprite: true`.
@@ -679,7 +682,7 @@ class Stage implements RasterOutput {
       sprite: o.sprite ?? true,
       skip: null,
       skipFrom: 0,
-      live: false,
+      live: !!o.live,
       ...this.paletted(frame, o, sx, sy),
     });
   }

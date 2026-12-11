@@ -8,6 +8,8 @@ import { RasterOutput, SnapshottableOutput, snapshotVersion } from '@rosie-engin
 import { VirtualPpu, NesMirroring, PPU_HEIGHT, VirtualPpuOptions } from './VirtualPpu.js';
 import { VirtualApu } from './VirtualApu.js';
 import { PpuRenderer, PpuRenderOptions, SpriteLimit, spritesPerLineLimit } from './PpuRenderer.js';
+import { NesStageDraw } from './NesStage.js';
+import { Stage } from '@rosie-engine/render2d';
 
 type Rgb = readonly number[];
 
@@ -40,8 +42,33 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
     this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 
+  // Draws the current video state into a render2d Stage (the PPU's size) as Stage
+  // commands: the same pixels as render(), mixable with other render2d drawing. Call it
+  // between stage.begin() and stage.render(); see NesStage.ts. `layer` moves its commands.
+  drawTo(stage: Stage, o: { layer?: number } = {}): void {
+    this.stageDraw.draw(this.ppu, this.systemPalette, stage, {
+      ...this.renderOptions,
+      spriteLimit: this.spriteLimit,
+      ...o,
+    });
+  }
+  // drawTo's translation (its droppedSprites: sprites the last drawTo left out).
+  readonly stageDraw = new NesStageDraw();
+
+  // How render() draws: 'ppu' (the console's own renderer, default) or 'render2d'
+  // (drawTo into a Stage of the console's size: the same pixels). Not part of snapshots.
+  renderPath: 'ppu' | 'render2d' = 'ppu';
+  private stage: Stage | null = null;
+
   // Renders the current video state into `frame` (RGBA, width x height).
   render(): Uint8ClampedArray {
+    if (this.renderPath === 'render2d') {
+      const stage = (this.stage ??= new Stage(this.width, this.height));
+      stage.begin();
+      this.drawTo(stage);
+      this.frame.set(stage.render());
+      return this.frame;
+    }
     this.renderer.render(this.ppu, this.systemPalette, this.frame, {
       ...this.renderOptions,
       spriteLimit: this.spriteLimit,

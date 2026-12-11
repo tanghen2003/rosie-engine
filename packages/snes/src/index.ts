@@ -6,6 +6,7 @@ export * from './SnesDebugViews.js';
 export * from './SnesMode7.js';
 export * from './SnesObservation.js';
 export * from './SnesRenderer.js';
+export * from './SnesStage.js';
 export * from './SnesTiles.js';
 export * from './VirtualSnesAudio.js';
 export * from './VirtualSnesPpu.js';

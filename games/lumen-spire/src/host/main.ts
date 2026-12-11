@@ -77,15 +77,22 @@ const input = bindInput(mapper, {
   },
 });
 
-const newConsole = () => {
+// ?render2d draws through render2d (NesConsole.drawTo into a Stage): the same pixels.
+const RENDER_PATH = new URLSearchParams(location.search).has('render2d') ? 'render2d' : 'ppu';
+const bareConsole = () => {
   const c = new NesConsole(SYSTEM_PALETTE, 'four');
+  c.renderPath = RENDER_PATH;
+  return c;
+};
+const newConsole = () => {
+  const c = bareConsole();
   prepareConsole(c);
   return c;
 };
 const session = new ReplaySession<State, GameEvent, NesConsole, FrameInput>({
   game: LumenSpire,
   output: newConsole(),
-  createOutput: () => new NesConsole(SYSTEM_PALETTE, 'four'), // a replay restores the console snapshot
+  createOutput: bareConsole, // a replay restores the console snapshot
   seed: crypto.getRandomValues(new Uint32Array(1))[0]!,
   frameMs: 1000 / 60,
   readInput: () => mapper.sampleFrame(),

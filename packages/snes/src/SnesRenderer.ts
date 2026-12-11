@@ -102,21 +102,115 @@ const OBJ = 4,
 const s13 = (v: number) => ((v & 0x1fff) ^ 0x1000) - 0x1000;
 const clip10 = (v: number) => (v & 0x2000 ? v | ~0x3ff : v & 0x3ff);
 
+// Sprites on line y into out.index / prio (CGRAM index 128..255 or 0, priority 0..3);
+// lower OAM index wins. Returns the sprites and slivers dropped by `limits`. Shared with
+// the render2d translation.
+type SnesSpriteLine = {
+  index: Uint8Array;
+  prio: Uint8Array;
+  owner: Int16Array;
+  list: Int16Array;
+};
+const newSnesSpriteLine = (): SnesSpriteLine => ({
+  index: new Uint8Array(SNES_MAX_WIDTH),
+  prio: new Uint8Array(SNES_MAX_WIDTH),
+  owner: new Int16Array(SNES_MAX_WIDTH),
+  list: new Int16Array(128),
+});
+function snesSpriteLine(
+  ppu: VirtualSnesPpu,
+  y: number,
+  limits: { sprites: number; slivers: number },
+  width: number,
+  out: SnesSpriteLine,
+): number {
+  const ix = out.index,
+    pr = out.prio,
+    owner = out.owner;
+  let dropped = 0;
+  ix.fill(0);
+  owner.fill(-1);
+  const sizes = [ppu.spriteSize(false), ppu.spriteSize(true)];
+  const oam = ppu.oam;
+  // Sprite Y wraps at 256, or 512 on a tall picture.
+  const yWrap = ppu.tall ? 511 : 255;
+  let count = 0;
+  for (let i = 0; i < 128; i++) {
+    const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
+    const size = sizes[hi >> 1]!;
+    const left = ppu.spriteX(i);
+    if (left <= -size || left >= width) continue;
+    const row = (y - ppu.spriteY(i)) & yWrap;
+    if (row >= size) continue;
+    if (count === limits.sprites) {
+      dropped++;
+      continue;
+    }
+    out.list[count++] = i;
+  }
+  const tableBase = ppu.obj.chars,
+    second = ppu.obj.chars + (ppu.obj.gap + 1) * 0x1000;
+  let slivers = 0;
+  for (let k = 0; k < count; k++) {
+    const i = out.list[k]!;
+    const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
+    const size = sizes[hi >> 1]!;
+    const left = ppu.spriteX(i);
+    const attr = oam[i * 4 + 3]!;
+    const name = oam[i * 4 + 2]!;
+    const base = attr & 1 ? second : tableBase;
+    let r = (y - ppu.spriteY(i)) & yWrap;
+    if (attr & 0x80) r = size - 1 - r;
+    const pal = 128 + ((attr >> 1) & 7) * 16;
+    const prio = (attr >> 4) & 3;
+    const hflip = attr & 0x40;
+    const col0 = name & 15,
+      row0 = name >> 4;
+    const tileRow = ((row0 + (r >> 3)) & 15) << 4;
+    for (let tx = 0; tx < size; tx += 8) {
+      const sxl = left + tx;
+      if (sxl <= -8 || sxl >= width) continue;
+      if (slivers === limits.slivers) {
+        dropped++;
+        break;
+      }
+      slivers++;
+      const ptx = hflip ? size - 8 - tx : tx;
+      const tile = tileRow | ((col0 + (ptx >> 3)) & 15);
+      const addr = (base + tile * 16) & 0x7fff;
+      const w0 = ppu.vram[(addr + (r & 7)) & 0x7fff]!,
+        w1 = ppu.vram[(addr + 8 + (r & 7)) & 0x7fff]!;
+      for (let px = 0; px < 8; px++) {
+        const x = sxl + px;
+        if (x < 0 || x >= width || owner[x]! !== -1) continue;
+        const bit = hflip ? px : 7 - px;
+        const c =
+          ((w0 >> bit) & 1) |
+          (((w0 >> (bit + 8)) & 1) << 1) |
+          (((w1 >> bit) & 1) << 2) |
+          (((w1 >> (bit + 8)) & 1) << 3);
+        if (!c) continue;
+        owner[x] = i;
+        ix[x] = pal + c;
+        pr[x] = prio;
+      }
+    }
+  }
+  return dropped;
+}
+
 class SnesRenderer {
   // Line buffers, sized for the widest picture; a frame uses the first `w` entries.
   // Per layer: CGRAM index (0 = transparent) and the tile priority bit.
   private readonly bgIndex = [0, 1, 2, 3].map(() => new Uint8Array(SNES_MAX_WIDTH));
   private readonly bgPrio = [0, 1, 2, 3].map(() => new Uint8Array(SNES_MAX_WIDTH));
-  private readonly objIndex = new Uint8Array(SNES_MAX_WIDTH);
-  private readonly objPrio = new Uint8Array(SNES_MAX_WIDTH);
-  private readonly objOwner = new Int16Array(SNES_MAX_WIDTH);
+  private readonly obj = newSnesSpriteLine();
   private readonly mainColor = new Uint8Array(SNES_MAX_WIDTH);
   private readonly mainDepth = new Int8Array(SNES_MAX_WIDTH);
   private readonly mainSource = new Uint8Array(SNES_MAX_WIDTH);
   private readonly subColor = new Uint8Array(SNES_MAX_WIDTH);
   private readonly subDepth = new Int8Array(SNES_MAX_WIDTH);
   private readonly cgram = new Uint16Array(256);
-  private readonly lineSprites = new Int16Array(128);
   // Per pixel of the line: bit n = layer n (BG1..BG4, OBJ, color) is inside its window.
   private readonly win = new Uint8Array(SNES_MAX_WIDTH);
   // Width of the frame being rendered.
@@ -196,7 +290,7 @@ class SnesRenderer {
         }
       }
       const objShown = (shown & 16) !== 0;
-      if (objShown) this.drawSprites(ppu, y, limits);
+      if (objShown) this.droppedSprites += snesSpriteLine(ppu, y, limits, width, this.obj);
       if (windowsUsed) this.windowLine(winRegs, spans);
       else this.win.fill(0);
 
@@ -305,8 +399,8 @@ class SnesRenderer {
       }
     }
     if (objShown && mask & 16) {
-      const ix = this.objIndex,
-        pr = this.objPrio;
+      const ix = this.obj.index,
+        pr = this.obj.prio;
       const cut = windowed & 16;
       for (let x = 0; x < this.w; x++) {
         const c = ix[x]!;
@@ -504,85 +598,16 @@ class SnesRenderer {
       ix[x] = vram[tile * 64 + (ty & 7) * 8 + (tx & 7)]! >> 8;
     }
   }
-
-  // Sprites on line y into objIndex/objPrio; lower OAM index wins.
-  private drawSprites(
-    ppu: VirtualSnesPpu,
-    y: number,
-    limits: { sprites: number; slivers: number },
-  ) {
-    const ix = this.objIndex,
-      pr = this.objPrio,
-      owner = this.objOwner;
-    ix.fill(0);
-    owner.fill(-1);
-    const sizes = [ppu.spriteSize(false), ppu.spriteSize(true)];
-    const oam = ppu.oam;
-    // Sprite Y wraps at 256, or 512 on a tall picture.
-    const yWrap = ppu.tall ? 511 : 255;
-    let count = 0;
-    for (let i = 0; i < 128; i++) {
-      const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
-      const size = sizes[hi >> 1]!;
-      const left = ppu.spriteX(i);
-      if (left <= -size || left >= this.w) continue;
-      const row = (y - ppu.spriteY(i)) & yWrap;
-      if (row >= size) continue;
-      if (count === limits.sprites) {
-        this.droppedSprites++;
-        continue;
-      }
-      this.lineSprites[count++] = i;
-    }
-    const tableBase = ppu.obj.chars,
-      second = ppu.obj.chars + (ppu.obj.gap + 1) * 0x1000;
-    let slivers = 0;
-    for (let k = 0; k < count; k++) {
-      const i = this.lineSprites[k]!;
-      const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
-      const size = sizes[hi >> 1]!;
-      const left = ppu.spriteX(i);
-      const attr = oam[i * 4 + 3]!;
-      const name = oam[i * 4 + 2]!;
-      const base = attr & 1 ? second : tableBase;
-      let r = (y - ppu.spriteY(i)) & yWrap;
-      if (attr & 0x80) r = size - 1 - r;
-      const pal = 128 + ((attr >> 1) & 7) * 16;
-      const prio = (attr >> 4) & 3;
-      const hflip = attr & 0x40;
-      const col0 = name & 15,
-        row0 = name >> 4;
-      const tileRow = ((row0 + (r >> 3)) & 15) << 4;
-      for (let tx = 0; tx < size; tx += 8) {
-        const sxl = left + tx;
-        if (sxl <= -8 || sxl >= this.w) continue;
-        if (slivers === limits.slivers) {
-          this.droppedSprites++;
-          break;
-        }
-        slivers++;
-        const ptx = hflip ? size - 8 - tx : tx;
-        const tile = tileRow | ((col0 + (ptx >> 3)) & 15);
-        const addr = (base + tile * 16) & 0x7fff;
-        const w0 = ppu.vram[(addr + (r & 7)) & 0x7fff]!,
-          w1 = ppu.vram[(addr + 8 + (r & 7)) & 0x7fff]!;
-        for (let px = 0; px < 8; px++) {
-          const x = sxl + px;
-          if (x < 0 || x >= this.w || owner[x]! !== -1) continue;
-          const bit = hflip ? px : 7 - px;
-          const c =
-            ((w0 >> bit) & 1) |
-            (((w0 >> (bit + 8)) & 1) << 1) |
-            (((w1 >> bit) & 1) << 2) |
-            (((w1 >> (bit + 8)) & 1) << 3);
-          if (!c) continue;
-          owner[x] = i;
-          ix[x] = pal + c;
-          pr[x] = prio;
-        }
-      }
-    }
-  }
 }
 
-export { SnesRenderer, SnesRenderOptions, SnesSpriteLimit, snesLineLimits };
+export {
+  SnesRenderer,
+  SnesRenderOptions,
+  SnesSpriteLimit,
+  snesLineLimits,
+  depthTable as snesDepthTable,
+  LAYER_BPP as SNES_LAYER_BPP,
+  SnesSpriteLine,
+  newSnesSpriteLine,
+  snesSpriteLine,
+};

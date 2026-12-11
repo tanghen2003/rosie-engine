@@ -94,6 +94,16 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   combined with or / and / xor / xnor; `composite({ colorWindow })` clips the main colour
   to black or prevents colour math, like the SNES colour window. Tests:
   `tests/synthetic/render2d-windows.test.mjs`.
+- render2d replaces the console renderers' drawing, Phase 13 of the plan:
+  `NesConsole.drawTo(stage)` and `SnesConsole.drawTo(stage)` translate PPU state into
+  Stage commands with the same pixels as `PpuRenderer` / `SnesRenderer` (random-state
+  comparison tests), and `renderPath: 'render2d'` makes `render()` go through them. Both
+  games' golden tapes pass on that path (`golden-render2d.test.mjs`) and their hosts take
+  `?render2d`. `nes` and `snes` now depend on `render2d`. Sprite picking is shared as
+  `nesSpriteLine` / `snesSpriteLine`. Images take `live` (re-uploaded each frame on the
+  GPU). `StageOutput(stage, audio)` gives render2d games sound state (`VirtualApu` or
+  `VirtualSnesAudio`) that snapshots keep. Tests: `tests/synthetic/render2d-nes.test.mjs`,
+  `render2d-snes.test.mjs`, `render2d-sound.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 
