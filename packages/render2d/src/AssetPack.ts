@@ -10,6 +10,8 @@
 //   const run = assets.group('hero');            // every frame of the hero image, in order
 //   stage.text(assets.font('small'), 'HELLO', 8, 8);
 //   stage.tilemap(assets.tileset('ground'), map);
+//   const water = assets.palette('water');       // a Palette, changed in present
+//   stage.image(assets.frame('fish'), x, y, { palette: water });   // an indexed image
 //
 // The file is the pixels exactly as built: no PNG decoding (and so no colour management) at
 // run time, the same bytes in Node and every browser.
@@ -21,13 +23,24 @@
 //   the rest    pixel data: for each image, at its offset from here, either RGBA (4 bytes a
 //               pixel, r g b a) or indexed (1 byte a pixel into the image's palette, given
 //               as packed RGBA numbers). Images with at most 256 colours are indexed.
+//               An IndexedImage (kind "indexed") is its indices, one byte a pixel, kept
+//               as indices: drawn with a Palette at run time.
 //   header      { version: 1,
-//                 images: [{ name, width, height, offset, palette? }],
+//                 images: [{ name, width, height, offset, palette?,
+//                            kind?: "indexed", colors?, transparentZero? }],
+//                 palettes?: { name: [packed RGBA] },
 //                 frames: { name: [image, sx, sy, w, h] },     image: index into images
 //                 groups: { name: [frame names] },
 //                 fonts: { name: { image, width, height, chars, advance, lineHeight } },
 //                 tilesets: { name: { image, size } } }
-import { Image2d, ImageFrame, Tileset, tileset as makeTileset } from './Image2d.js';
+import {
+  Image2d,
+  ImageFrame,
+  IndexedImage,
+  Palette,
+  Tileset,
+  tileset as makeTileset,
+} from './Image2d.js';
 import { BitmapFont } from './BitmapFont.js';
 
 const PACK_MAGIC = 'R2DPACK1';
@@ -44,7 +57,9 @@ type PackFont = {
 
 // A pack's contents with images by name: what encodeAssetPack writes and AssetPack holds.
 type AssetPackData = {
-  images: Record<string, Image2d>;
+  images: Record<string, Image2d | IndexedImage>;
+  // Named palettes (RGBA colours), each a Palette at run time.
+  palettes?: Record<string, number[]>;
   frames: Record<string, { image: string; sx: number; sy: number; w: number; h: number }>;
   groups: Record<string, string[]>;
   fonts: Record<string, PackFont>;
@@ -53,7 +68,17 @@ type AssetPackData = {
 
 type Header = {
   version: number;
-  images: { name: string; width: number; height: number; offset: number; palette?: number[] }[];
+  images: {
+    name: string;
+    width: number;
+    height: number;
+    offset: number;
+    palette?: number[];
+    kind?: 'indexed';
+    colors?: number[];
+    transparentZero?: boolean;
+  }[];
+  palettes?: Record<string, number[]>;
   frames: Record<string, [number, number, number, number, number]>;
   groups: Record<string, string[]>;
   fonts: Record<string, Omit<PackFont, 'image'> & { image: number }>;
@@ -75,6 +100,21 @@ function encodeAssetPack(data: AssetPackData): Uint8Array {
   let offset = 0;
   const images: Header['images'] = names.map((name) => {
     const img = data.images[name]!;
+    if (img instanceof IndexedImage) {
+      chunks.push(img.indices.slice());
+      const own = img.palette;
+      const entry = {
+        name,
+        width: img.width,
+        height: img.height,
+        offset,
+        kind: 'indexed' as const,
+        ...(own ? { colors: Array.from({ length: own.length }, (_, i) => own.get(i)) } : {}),
+        ...(img.transparentZero ? {} : { transparentZero: false }),
+      };
+      offset += img.indices.length;
+      return entry;
+    }
     const colors = new Map<number, number>();
     for (const p of img.pixels) {
       if (!colors.has(p)) colors.set(p, colors.size);
@@ -109,6 +149,7 @@ function encodeAssetPack(data: AssetPackData): Uint8Array {
   const header: Header = {
     version: PACK_VERSION,
     images,
+    ...(data.palettes ? { palettes: data.palettes } : {}),
     frames: Object.fromEntries(
       Object.entries(data.frames).map(([k, f]) => [
         k,
@@ -160,8 +201,17 @@ function decodeHeader(bytes: Uint8Array): AssetPackData {
   const names = h.images.map((i) => i.name);
   const name = (i: number, what: string) =>
     names[i] ?? bad(`${what} uses image ${i}, which does not exist`);
-  const images: Record<string, Image2d> = {};
+  const images: Record<string, Image2d | IndexedImage> = {};
   for (const e of h.images) {
+    if (e.kind === 'indexed') {
+      const count = e.width * e.height;
+      if (e.offset < 0 || e.offset + count > blob.length) bad(`image "${e.name}" data ends early`);
+      images[e.name] = new IndexedImage(e.width, e.height, blob.slice(e.offset, e.offset + count), {
+        transparentZero: e.transparentZero ?? true,
+        ...(e.colors ? { palette: new Palette(e.colors) } : {}),
+      });
+      continue;
+    }
     const img = new Image2d(e.width, e.height);
     const count = e.width * e.height;
     const size = e.palette ? count : count * 4;
@@ -186,6 +236,7 @@ function decodeHeader(bytes: Uint8Array): AssetPackData {
   }
   return {
     images,
+    ...(h.palettes ? { palettes: h.palettes } : {}),
     frames: Object.fromEntries(
       Object.entries(h.frames).map(([k, [i, sx, sy, w, hh]]) => [
         k,
@@ -206,7 +257,8 @@ function decodeHeader(bytes: Uint8Array): AssetPackData {
 }
 
 class AssetPack {
-  private readonly images = new Map<string, Image2d>();
+  private readonly images = new Map<string, Image2d | IndexedImage>();
+  private readonly paletteMap = new Map<string, Palette>();
   private readonly frameMap = new Map<string, ImageFrame>();
   private readonly groupMap = new Map<string, ImageFrame[]>();
   private readonly fontMap = new Map<string, BitmapFont>();
@@ -214,6 +266,8 @@ class AssetPack {
 
   constructor(data: AssetPackData) {
     for (const [k, img] of Object.entries(data.images)) this.images.set(k, img);
+    for (const [k, colors] of Object.entries(data.palettes ?? {}))
+      this.paletteMap.set(k, new Palette(colors));
     const img = (n: string, what: string) =>
       this.images.get(n) ?? bad(`${what} uses image "${n}", which is not in the pack`);
     for (const [k, f] of Object.entries(data.frames))
@@ -227,8 +281,11 @@ class AssetPack {
             bad(`group "${k}" lists frame "${f}", which is not in the pack`),
         ),
       );
-    for (const [k, f] of Object.entries(data.fonts))
-      this.fontMap.set(k, new BitmapFont(img(f.image, `font "${k}"`), f));
+    for (const [k, f] of Object.entries(data.fonts)) {
+      const im = img(f.image, `font "${k}"`);
+      if (im instanceof IndexedImage) bad(`font "${k}" uses indexed image "${f.image}"`);
+      this.fontMap.set(k, new BitmapFont(im, f));
+    }
     for (const [k, t] of Object.entries(data.tilesets))
       this.tilesetMap.set(k, makeTileset(img(t.image, `tileset "${k}"`), t.size));
   }
@@ -244,6 +301,7 @@ class AssetPack {
     groups: string[];
     fonts: string[];
     tilesets: string[];
+    palettes: string[];
   } {
     const sorted = (m: Map<string, unknown>) => [...m.keys()].sort();
     return {
@@ -252,11 +310,27 @@ class AssetPack {
       groups: sorted(this.groupMap),
       fonts: sorted(this.fontMap),
       tilesets: sorted(this.tilesetMap),
+      palettes: sorted(this.paletteMap),
     };
   }
 
+  // An RGBA image; indexed() for an IndexedImage.
   image(name: string): Image2d {
-    return this.get(this.images, name, 'image');
+    const img = this.get(this.images, name, 'image');
+    if (img instanceof IndexedImage)
+      throw new RangeError(`image "${name}" is indexed: use indexed("${name}")`);
+    return img;
+  }
+  indexed(name: string): IndexedImage {
+    const img = this.get(this.images, name, 'image');
+    if (!(img instanceof IndexedImage))
+      throw new RangeError(`image "${name}" is not indexed: use image("${name}")`);
+    return img;
+  }
+  // The pack's palette of that name: one Palette, shared by every caller (change it in
+  // present, from the game's state).
+  palette(name: string): Palette {
+    return this.get(this.paletteMap, name, 'palette');
   }
   frame(name: string): ImageFrame {
     return this.get(this.frameMap, name, 'frame');

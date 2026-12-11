@@ -10,14 +10,20 @@
 //       "ground": { "file": "art/ground.png", "tileset": 8 },
 //       "small": { "file": "art/font.png", "font": { "width": 8, "height": 8,
 //                  "chars": " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" } },
-//       "title": { "file": "art/title.png", "style": false }
-//     }
+//       "title": { "file": "art/title.png", "style": false },
+//       "fish":  { "file": "art/fish.png", "indexed": "sea" }
+//     },
+//     "palettes": { "sea": ["transparent", "#102040", "#2060a0", "#80c0ff"] }
 //   }
 //
 // Each image becomes one Image2d. With `frames`, its grid cells become frames named
 // "<image>/<name>" (names default to 0, 1, 2 ...) and the group "<image>" lists them in
 // order; without, the whole image is the frame "<image>". `tileset` makes a tileset and
-// `font` a BitmapFont, both named like the image.
+// `font` a BitmapFont, both named like the image. `indexed` names a palette of the spec:
+// the image is stored as indices into it (an IndexedImage whose own palette it is), so a
+// game can recolour it at run time; every visible colour must be in the palette, and
+// transparent pixels become index 0. Palettes ("#rrggbb" or "transparent") go into the
+// pack by name.
 //
 // Style rules (spec-wide `style`, overridden per image, `false` to skip an image) are
 // checked per frame, tile or glyph:
@@ -26,7 +32,7 @@
 //   alpha            "binary": every pixel fully transparent or fully opaque
 //   palette          every visible pixel is one of these "#rrggbb" colours
 // Problems are returned, not thrown: the caller decides whether they fail the build.
-import { Image2d } from './Image2d.js';
+import { Image2d, IndexedImage, Palette } from './Image2d.js';
 import { imageFromPng } from './Png.js';
 import { AssetPackData, encodeAssetPack } from './AssetPack.js';
 
@@ -42,10 +48,29 @@ type ImageSpec = {
   frames?: { width: number; height: number; names?: string[]; count?: number };
   tileset?: number;
   font?: { width: number; height: number; chars: string; advance?: number; lineHeight?: number };
+  indexed?: string;
   style?: StyleRules | false;
 };
 
-type AssetSpec = { style?: StyleRules; images: Record<string, ImageSpec> };
+type AssetSpec = {
+  style?: StyleRules;
+  images: Record<string, ImageSpec>;
+  palettes?: Record<string, string[]>;
+};
+
+// A spec palette's colours as packed RGBA ("transparent" is 0).
+function specPalette(name: string, list: string[]): number[] {
+  if (!Array.isArray(list) || list.length === 0 || list.length > 256)
+    throw new RangeError(`palette "${name}": 1 to 256 colours`);
+  return list.map((s) => {
+    if (s === 'transparent') return 0;
+    const m = /^#([0-9a-fA-F]{6})$/.exec(s);
+    if (!m)
+      throw new RangeError(`palette "${name}" colour "${s}": must be "#rrggbb" or "transparent"`);
+    const v = parseInt(m[1]!, 16);
+    return ((v >> 16) | (v & 0xff00) | ((v & 255) << 16) | 0xff000000) >>> 0;
+  });
+}
 
 type StyleRule = 'colorsPerSprite' | 'tileSize' | 'alpha' | 'palette';
 type StyleProblem = {
@@ -145,6 +170,9 @@ function buildAssetPack(
 ): { bytes: Uint8Array; data: AssetPackData; problems: StyleProblem[] } {
   const data: AssetPackData = { images: {}, frames: {}, groups: {}, fonts: {}, tilesets: {} };
   const problems: StyleProblem[] = [];
+  const palettes: Record<string, number[]> = {};
+  for (const [n, list] of Object.entries(spec.palettes ?? {})) palettes[n] = specPalette(n, list);
+  if (spec.palettes) data.palettes = palettes;
   for (const [name, s] of Object.entries(spec.images)) {
     if (name.includes('/')) throw new RangeError(`image name "${name}": "/" separates frame names`);
     const kinds = [s.frames, s.tileset, s.font].filter((k) => k !== undefined).length;
@@ -155,7 +183,16 @@ function buildAssetPack(
     } catch (e) {
       throw new Error(`image "${name}" (${s.file}): ${(e as Error).message}`);
     }
-    data.images[name] = image;
+    if (s.indexed !== undefined) {
+      const colors = palettes[s.indexed];
+      if (!colors) throw new RangeError(`image "${name}": no palette "${s.indexed}" in the spec`);
+      if (s.font) throw new RangeError(`image "${name}": a font cannot be indexed`);
+      try {
+        data.images[name] = IndexedImage.fromImage(image, new Palette(colors));
+      } catch (e) {
+        throw new Error(`image "${name}" (${s.file}): ${(e as Error).message}`);
+      }
+    } else data.images[name] = image;
     const regions: Region[] = [];
     if (s.frames) {
       const cells = image.frames(s.frames.width, s.frames.height);

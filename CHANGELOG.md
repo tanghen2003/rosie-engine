@@ -62,6 +62,16 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   The picture is read when it is called; outputs are not sprites unless `sprite: true`.
   `StageGl` uploads an output's picture again each frame. Tests:
   `tests/synthetic/render2d-output.test.mjs`.
+- render2d palettes and indexed art, Phase 8 of the plan: `Palette` (up to 256 colours;
+  `set`, `setAll`, `cycle`; each command keeps the colours it was added with) and
+  `IndexedImage` (one index a pixel, index 0 transparent unless `transparentZero: false`,
+  `fromImage`). Images and tilemaps take `palette` and `paletteOffset`; tilemaps also
+  `paletteSize` and `frontLayer`. Tile maps gain per-cell attributes (`attrs`, `tileAttr`:
+  palette number, flips, front) and `setTile` takes them. Style rules `colorsPerTile` and
+  `subPalettes` check or enforce indexed art at run time; `STYLE_NES` and `STYLE_SNES` set
+  them. Asset packs keep indexed images (`pack.indexed`) and named palettes
+  (`pack.palette`); the build spec takes `palettes` and `indexed`. `StageGl` draws indexed
+  art with index and palette textures. Tests: `tests/synthetic/render2d-palette.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

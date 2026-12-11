@@ -259,7 +259,7 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - **整數運算。** 和 Phase 1 一樣，同樣的指令在每個 engine 都畫出同樣的 pixel。
 - **不用的人不付代價。** 沒有用到新能力的指令，畫法和速度都和現在一樣。
 
-### Phase 8：索引色圖片和色盤（2–3 週）
+### Phase 8：索引色圖片和色盤（2–3 週）——已完成，測試在 `tests/synthetic/render2d-palette.test.mjs`
 
 - `IndexedImage`：每個 pixel 存色盤索引（8 位元），0 號可以設成透明。
 - `Palette`：一組顏色，可以在 `present` 裡每幀改；圖片和 tilemap 畫的時候才查色盤。
@@ -269,6 +269,15 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - WebGL：索引圖存成 R8 貼圖，色盤存成一列貼圖，在 shader 裡查。
 - Style：`colorsPerTile`、`subPalettes`（例如 NES 背景 4 組、每組 3 色加共用的背景色），在執行時檢查。
 - 驗收：色盤循環、同一張圖換色、受傷閃色的範例；NES 色盤 RAM 的「0x10 / 0x00 共用」規則可以用 Style 表達。
+
+做法：
+
+- **指令保留加入時的顏色**：`Palette` 是 copy-on-write，指令拿的是當下的顏色快照，同一幀裡改色盤，前後兩個指令各用各的顏色（之後逐行換色也靠這個）。
+- **每格屬性放在 `map.attrs`**（另一個 `Uint8Array`），不擠進 tile 編號：低 4 位元是色盤號碼，再來是左右翻轉、上下翻轉、front。
+- **front 由 `frontLayer` 決定**：給了 `frontLayer`，同一張 map 會變成兩個指令，一個畫一般格子、一個畫 front 格子。
+- **enforce 的做法照硬體**：超過 `colorsPerTile` 的索引取餘數（像多的位元不存在），色盤 offset 往下對齊到一組、超過組數就繞回。RGBA 圖片照舊只在建置時檢查顏色數。
+- **NES 的共用背景色**：index 0 透明，露出 Stage 的背景色，就是 NES 的 0x3F00 / 0x3F10 共用；不需要另一條規則。
+- WebGL 和軟體在比較頁上 99.9% 相同，其餘只差 1。
 
 ### Phase 9：逐行參數（2–3 週）
 

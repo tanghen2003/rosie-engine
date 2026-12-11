@@ -398,6 +398,7 @@ const rgbaAt = (d, x, y) =>
     groups: ['small'],
     fonts: ['tiny'],
     tilesets: ['ground'],
+    palettes: [],
   });
   throws(
     () => pack.frame('small/c'),

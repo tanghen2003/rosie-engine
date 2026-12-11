@@ -7,7 +7,7 @@
 //   tilemap  one full-clip draw; the shader looks the tiles up.
 //   rects    rects and lines (Bresenham, the same pixels as the software renderer) as quads.
 import { fixedCos, fixedSin } from '@rosie-engine/core';
-import { Image2d } from './Image2d.js';
+import { Image2d, IndexedImage } from './Image2d.js';
 import {
   Clip,
   DrawCommand,
@@ -18,7 +18,7 @@ import {
 } from './Stage.js';
 
 // Floats per image instance: x, y, w, h, sx, sy, flipX, flipY, cos, sin, scale, alpha
-// (0..16), tint r, g, b (each 1..256), (unused).
+// (0..16), tint r, g, b (each 1..256), palette offset (indexed images).
 const IMAGE_FLOATS = 16;
 // Floats per rect: x, y, w, h, r, g, b, alpha.
 const RECT_FLOATS = 8;
@@ -26,7 +26,9 @@ const RECT_FLOATS = 8;
 type GlOp =
   | {
       op: 'images';
-      image: Image2d;
+      image: Image2d | IndexedImage;
+      // Indexed images: the palette's colours and the index limit (256: none).
+      palette: { colors: Uint32Array; limit: number } | null;
       clip: Clip;
       count: number;
       data: Float32Array;
@@ -80,21 +82,29 @@ function imageInstance(c: ImageCommand): number[] {
     t(0),
     t(8),
     t(16),
-    0,
+    c.offset,
   ];
 }
 
 // The draw list as GPU operations, in drawing order.
 function planFrame(frame: StageFrame): GlOp[] {
   const ops: GlOp[] = [];
-  let images: { image: Image2d; clip: Clip; count: number; floats: Floats; live: boolean } | null =
-    null;
+  let images: {
+    image: Image2d | IndexedImage;
+    clip: Clip;
+    colors: Uint32Array | null;
+    limit: number;
+    count: number;
+    floats: Floats;
+    live: boolean;
+  } | null = null;
   let rects: { clip: Clip; count: number; floats: Floats } | null = null;
   const closeImages = () => {
     if (images)
       ops.push({
         op: 'images',
         image: images.image,
+        palette: images.colors ? { colors: images.colors, limit: images.limit } : null,
         clip: images.clip,
         count: images.count,
         data: images.floats.take(),
@@ -109,9 +119,23 @@ function planFrame(frame: StageFrame): GlOp[] {
   };
   const addImage = (c: ImageCommand, clip: Clip) => {
     closeRects();
-    if (!images || images.image !== c.frame.image || !sameClip(images.clip, clip)) {
+    if (
+      !images ||
+      images.image !== c.frame.image ||
+      images.colors !== c.colors ||
+      images.limit !== c.limit ||
+      !sameClip(images.clip, clip)
+    ) {
       closeImages();
-      images = { image: c.frame.image, clip, count: 0, floats: new Floats(), live: false };
+      images = {
+        image: c.frame.image,
+        clip,
+        colors: c.colors,
+        limit: c.limit,
+        count: 0,
+        floats: new Floats(),
+        live: false,
+      };
     }
     if (c.live) images.live = true;
     images.floats.push(...imageInstance(c));

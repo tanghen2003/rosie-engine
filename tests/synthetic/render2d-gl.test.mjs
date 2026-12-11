@@ -259,7 +259,7 @@ const named = (calls, name) => calls.filter((c) => c[0] === name);
     ],
     'picture target, image, map, tileset',
   );
-  eq(uploads[2][3], 'GL_R16UI', 'tile numbers as integers');
+  eq(uploads[2][3], 'GL_R32UI', 'tile numbers and attributes as integers');
   eq(
     named(gl.calls, 'uniform1i')
       .filter((c) => c[1]?.name === 'mode')

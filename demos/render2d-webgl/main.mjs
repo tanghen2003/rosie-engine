@@ -2,6 +2,9 @@
 // pixel; then a timing run at 1280x720. Results also go to window.__results.
 import {
   BitmapFont,
+  IndexedImage,
+  Palette,
+  tileAttr,
   NES_COLORS,
   Image2d,
   STYLE_NES,
@@ -20,6 +23,40 @@ nes.ppu.write(0x3f00, [0x0f, 0x2a, 0x16, 0x30]);
 nes.ppu.chr.fill(0xff, 16, 24); // tile 1: colour 1
 nes.ppu.chr.fill(0xff, 32, 48); // tile 2: colour 3
 for (let i = 0; i < 960; i++) nes.ppu.write(0x2000 + i, ((i >> 5) + i) % 3);
+
+// Indexed art: a 16x16 sprite sheet of two tiles and a palette of four runs of four.
+const pal = new Palette([
+  0,
+  rgba(240, 80, 40),
+  rgba(250, 200, 60),
+  rgba(255, 255, 255),
+  0,
+  rgba(40, 120, 240),
+  rgba(80, 220, 250),
+  rgba(20, 30, 60),
+  0,
+  rgba(60, 200, 90),
+  rgba(20, 90, 40),
+  rgba(250, 250, 180),
+  0,
+  rgba(200, 60, 200, 160),
+  rgba(120, 40, 160),
+  rgba(255, 200, 255),
+]);
+const sheet = new IndexedImage(16, 8, undefined, { palette: pal });
+for (let y = 0; y < 8; y++)
+  for (let x = 0; x < 16; x++)
+    sheet.set(x, y, x < 8 ? (x + y) % 4 : x - 8 + y > 6 ? 0 : 1 + (x % 3));
+const imap = tileMap(32, 16);
+for (let i = 0; i < imap.tiles.length; i++) {
+  imap.tiles[i] = 1 + ((i >> 2) & 1);
+  imap.attrs[i] = tileAttr({
+    palette: i % 4,
+    flipX: !!(i & 1),
+    flipY: !!(i & 8),
+    front: i % 7 === 0,
+  });
+}
 
 // ---- assets, made in code ----
 const ball = new Image2d(24, 24);
@@ -97,6 +134,18 @@ const SCENES = {
       s.image(ball.frame(), 10 + i * 40, 20, { angle: i * 300, scale: 200 + i * 60 });
     s.image(arrow.frame(), 40, 90, { angle: 1024 });
     s.image(arrow.frame(), 120, 90, { angle: 512, scale: 512, flipY: true });
+  },
+  'indexed art: palettes, flips, front cells': (s) => {
+    s.begin(rgba(10, 10, 20));
+    s.tilemap(tileset(sheet, 8), imap, { paletteSize: 4, frontLayer: 3, scrollX: 5 });
+    for (let i = 0; i < 12; i++)
+      s.image(sheet.frame(0, 0, 8, 8), 10 + i * 20, 40 + (i % 3) * 10, {
+        layer: 1,
+        paletteOffset: (i % 4) * 4,
+        flipX: !!(i & 1),
+        angle: i > 8 ? i * 200 : 0,
+      });
+    s.image(sheet.frame(8, 0, 8, 8), 200, 90, { layer: 2, scale: 768 });
   },
   'a virtual NES inside a Stage': (s) => {
     s.begin(rgba(30, 20, 50));

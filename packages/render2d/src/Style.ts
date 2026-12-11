@@ -19,9 +19,22 @@
 //                   with flicker, the order rotates with begin's frame so every image
 //                   shows some of the time.
 //   tileSize        tilemap tile sizes. enforce: tilemap() refuses other sizes.
+//   colorsPerTile   indexed art (IndexedImage): the indices a sprite frame or a tile may
+//                   use, 0 included (NES: 4, a SNES 4bpp tile: 16). enforce: an index
+//                   past the limit wraps (index mod limit), as if the extra bits were not
+//                   there.
+//   subPalettes     indexed art: the palette is `count` runs of `size` colours and a draw
+//                   picks one run (an image's paletteOffset, a tilemap's paletteOffset plus
+//                   each cell's palette number times paletteSize). enforce: an offset is
+//                   rounded down to a run and wraps past the last; a cell's palette number
+//                   wraps past `count`.
 //
-// colorsPerSprite is a build-time rule only (AssetSpec style): checking colours of
-// transformed, tinted images at run time would say little about the art.
+// colorsPerSprite for RGBA images is a build-time rule only (AssetSpec style): checking
+// colours of transformed, tinted images at run time would say little about the art.
+// Indexed art is checked at run time by colorsPerTile, since the indices are the art.
+// On the NES index 0 of every sub-palette shows the shared backdrop: with
+// transparentZero images (the default) and the Stage's background as the backdrop, that
+// is what a Stage draws.
 //
 // Coordinates are always whole pixels, so there is no pixelSnap rule.
 type RuleMode = 'check' | 'enforce';
@@ -33,6 +46,8 @@ type Style = {
   alpha?: { mode: RuleMode; levels: readonly number[] };
   spritesPerLine?: { mode: RuleMode; limit: number; flicker?: boolean };
   tileSize?: { mode: RuleMode; sizes: readonly number[] };
+  colorsPerTile?: { mode: RuleMode; limit: number };
+  subPalettes?: { mode: RuleMode; count: number; size: number };
 };
 type StyleRuleName = keyof Style;
 
@@ -68,6 +83,9 @@ const STYLE_NES: Style = {
   alpha: { mode: 'enforce', levels: [0, 16] },
   spritesPerLine: { mode: 'enforce', limit: 8 },
   tileSize: { mode: 'enforce', sizes: [8] },
+  // Backgrounds use runs 0-3, sprites 4-7 (palette RAM 0x3F00 and 0x3F10).
+  colorsPerTile: { mode: 'enforce', limit: 4 },
+  subPalettes: { mode: 'enforce', count: 8, size: 4 },
 };
 // The NES look (palette, resolution, tiles) without its limits on effects and sprites.
 const STYLE_NES_LOOSE: Style = {
@@ -81,6 +99,9 @@ const STYLE_SNES: Style = {
   alpha: { mode: 'enforce', levels: [0, 8, 16] },
   spritesPerLine: { mode: 'enforce', limit: 32 },
   tileSize: { mode: 'enforce', sizes: [8, 16] },
+  // 4bpp art: backgrounds use runs 0-7, sprites 8-15 (CGRAM 0-127 and 128-255).
+  colorsPerTile: { mode: 'enforce', limit: 16 },
+  subPalettes: { mode: 'enforce', count: 16, size: 16 },
 };
 
 // The same rules, reporting instead of applying: to see what a style would change.
@@ -175,6 +196,8 @@ function checkStyleRules(style: Style): Style {
         'alpha',
         'spritesPerLine',
         'tileSize',
+        'colorsPerTile',
+        'subPalettes',
       ].includes(k)
     )
       throw new RangeError(`unknown style rule "${k}"`);
@@ -193,6 +216,17 @@ function checkStyleRules(style: Style): Style {
   if (style.tileSize) {
     mode(style.tileSize.mode, 'tileSize');
     ints(style.tileSize.sizes, 'tileSize sizes', 1, 4096);
+  }
+  if (style.colorsPerTile) {
+    mode(style.colorsPerTile.mode, 'colorsPerTile');
+    ints([style.colorsPerTile.limit], 'colorsPerTile limit', 1, 256);
+  }
+  if (style.subPalettes) {
+    mode(style.subPalettes.mode, 'subPalettes');
+    ints([style.subPalettes.size], 'subPalettes size', 1, 256);
+    ints([style.subPalettes.count], 'subPalettes count', 1, 256);
+    if (style.subPalettes.size * style.subPalettes.count > 256)
+      throw new RangeError('style subPalettes: count x size is more than 256 colours');
   }
   return style;
 }

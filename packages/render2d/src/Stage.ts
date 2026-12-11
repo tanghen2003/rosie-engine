@@ -26,11 +26,17 @@
 //   image   flipX, flipY; alpha 0..16 (16 = opaque, times the pixel's own alpha); tint
 //           (RGBA: each channel scales the image's, 255 = unchanged); angle in ANGLE_UNITS
 //           (4096 per turn, clockwise) and scale in 8.8 (256 = 1x, 1..4096), both about the
-//           frame's centre; nearest-texel sampling.
+//           frame's centre; nearest-texel sampling. Indexed images (IndexedImage) take
+//           palette (default: the image's own) and paletteOffset (added to every index).
 //   tilemap scrollX, scrollY; wrap (default true: the map repeats; 'x' or 'y': repeats along
 //           that axis only, as for a parallax background; false: nothing outside it); parallax in 8.8 (256 = moves with the view, 128 = half as fast, 0 = fixed).
 //           Only the visible part is drawn, whatever the map's size. Tile numbers past the
 //           tileset draw nothing.
+//           Indexed tilesets take palette, paletteOffset and paletteSize (default 16): a
+//           cell with palette number p draws with colours paletteOffset + p * paletteSize
+//           on. Cell flips apply to any tileset; cells marked front (tileAttr) are drawn
+//           on frontLayer when it is given (in front of sprites, as a console's priority
+//           bit), else with the rest.
 //   rect, line  alpha 0..16; the color's own alpha is ignored.
 //   text    as image (no angle or scale).
 // Style rules (Style.ts) make the Stage follow a console's look: `new Stage(256, 240,
@@ -41,7 +47,19 @@
 // back to screen coordinates. `visible(x, y, w, h)` says whether a world rectangle would
 // show, for skipping objects off screen. begin() resets both.
 import { fixedCos, fixedSin, RasterOutput } from '@rosie-engine/core';
-import { Image2d, ImageFrame, Tileset, TileMap, checkInt } from './Image2d.js';
+import {
+  Image2d,
+  ImageFrame,
+  IndexedImage,
+  Palette,
+  Tileset,
+  TileMap,
+  checkInt,
+  TILE_FLIP_X,
+  TILE_FLIP_Y,
+  TILE_FRONT,
+  TILE_PALETTE,
+} from './Image2d.js';
 import { BitmapFont } from './BitmapFont.js';
 import {
   Style,
@@ -68,6 +86,10 @@ type ImageOptions = LayerOption & {
   scale?: number;
   // Counted by the spritesPerLine rule (default true).
   sprite?: boolean;
+  // Indexed images: the palette (default: the image's own) and an offset added to every
+  // index (picks a run of colours, e.g. one of the NES's sub-palettes).
+  palette?: Palette;
+  paletteOffset?: number;
 };
 type TextOptions = LayerOption & { alpha?: number; tint?: number };
 // Like an image's; an output is not a sprite unless `sprite: true`.
@@ -78,6 +100,12 @@ type TilemapOptions = LayerOption & {
   scrollY?: number;
   wrap?: boolean | 'x' | 'y';
   parallax?: number;
+  // Indexed tilesets: as an image's, plus the colours per cell palette number.
+  palette?: Palette;
+  paletteOffset?: number;
+  paletteSize?: number;
+  // The layer for cells marked front (tileAttr); without it they draw with the rest.
+  frontLayer?: number;
 };
 
 type Clip = { x0: number; y0: number; x1: number; y1: number };
@@ -100,6 +128,12 @@ type ImageCommand = Common & {
   // The pixels are another output's picture, copied this frame (stage.output): a GPU
   // backend uploads them again.
   live: boolean;
+  // Indexed images: the palette's colours when the command was added, the offset, the
+  // index limit (256: none; else index mod limit) and the resulting colour per index.
+  colors: Uint32Array | null;
+  offset: number;
+  limit: number;
+  lut: Uint32Array | null;
 };
 type TilemapCommand = Common & {
   kind: 'tilemap';
@@ -109,6 +143,15 @@ type TilemapCommand = Common & {
   scrollY: number;
   wrapX: boolean;
   wrapY: boolean;
+  // Indexed tilesets: colours, base offset, colours per cell palette number, the number of
+  // runs a cell's palette wraps at (0: no wrap) and the index limit, as for images.
+  colors: Uint32Array | null;
+  offset: number;
+  paletteSize: number;
+  paletteCount: number;
+  limit: number;
+  // Which cells: 0 all, 1 those not marked front, 2 those marked front.
+  cells: 0 | 1 | 2;
 };
 type RectCommand = Common & {
   kind: 'rect';
@@ -160,6 +203,31 @@ function wrapAxes(w: boolean | 'x' | 'y' | undefined): { wrapX: boolean; wrapY: 
   if (w === false) return { wrapX: false, wrapY: false };
   if (w === 'x' || w === 'y') return { wrapX: w === 'x', wrapY: w === 'y' };
   throw new RangeError(`tilemap wrap must be true, false, 'x' or 'y', not ${String(w)}`);
+}
+
+// The colour for each of the 256 indices of indexed art drawn with `colors` from `offset`
+// on: index k shows colours[offset + k] (wrapping at 256), past `limit` k wraps to k mod
+// limit, and with transparentZero index 0 is transparent. Shared while the colours last.
+const lutCache = new WeakMap<Uint32Array, Map<number, Uint32Array>>();
+function lutFor(
+  colors: Uint32Array,
+  offset: number,
+  transparentZero: boolean,
+  limit: number,
+): Uint32Array {
+  let byKey = lutCache.get(colors);
+  if (!byKey) lutCache.set(colors, (byKey = new Map()));
+  const key = (offset * 512 + limit) * 2 + (transparentZero ? 1 : 0);
+  let lut = byKey.get(key);
+  if (!lut) {
+    lut = new Uint32Array(256);
+    for (let k = 0; k < 256; k++) {
+      const j = k % limit;
+      lut[k] = j === 0 && transparentZero ? 0 : colors[(offset + j) & 255]!;
+    }
+    byKey.set(key, lut);
+  }
+  return lut;
 }
 
 // Bresenham from (x0, y0) to (x1, y1), both ends included: every backend draws the same
@@ -343,7 +411,57 @@ class Stage implements RasterOutput {
       skip: null,
       skipFrom: 0,
       live: false,
+      ...this.paletted(frame, o, sx, sy),
     });
+  }
+
+  // The palette fields of an image command, with the colorsPerTile and subPalettes rules.
+  private paletted(
+    frame: ImageFrame,
+    o: ImageOptions,
+    x: number,
+    y: number,
+  ): { colors: Uint32Array | null; offset: number; limit: number; lut: Uint32Array | null } {
+    const img = frame.image;
+    if (!(img instanceof IndexedImage)) {
+      if (o.palette || o.paletteOffset !== undefined)
+        throw new RangeError('palette and paletteOffset are for indexed images');
+      return { colors: null, offset: 0, limit: 256, lut: null };
+    }
+    const pal = o.palette ?? img.palette;
+    if (!pal)
+      throw new RangeError(
+        "an indexed image needs a palette: the image's own or the palette option",
+      );
+    let offset = checkInt(o.paletteOffset ?? 0, 'paletteOffset', 0, 255);
+    const limit = this.indexLimit(img.maxIndex(frame.sx, frame.sy, frame.w, frame.h), x, y);
+    const sp = this.style.subPalettes;
+    if (sp && (offset % sp.size !== 0 || offset >= sp.size * sp.count)) {
+      this.report(
+        'subPalettes',
+        `palette offset ${offset} is not one of ${sp.count} runs of ${sp.size}`,
+        x,
+        y,
+      );
+      if (sp.mode === 'enforce') offset = (Math.floor(offset / sp.size) % sp.count) * sp.size;
+    }
+    const colors = pal.snapshot();
+    return { colors, offset, limit, lut: lutFor(colors, offset, img.transparentZero, limit) };
+  }
+
+  // The colorsPerTile rule for art whose largest index is `largest`: the index limit to
+  // draw with (256: none).
+  private indexLimit(largest: number, x?: number, y?: number, n = 1): number {
+    const rule = this.style.colorsPerTile;
+    if (!rule || largest < rule.limit) return 256;
+    this.report(
+      'colorsPerTile',
+      `indexed art uses index ${largest}; the limit is ${rule.limit} colours`,
+      x,
+      y,
+      n,
+    );
+    return rule.mode === 'enforce' ? rule.limit : 256;
   }
 
   // Draws another RasterOutput's picture (a virtual NES or SNES, another Stage, ...) as an
@@ -377,15 +495,67 @@ class Stage implements RasterOutput {
         throw new RangeError(`the style allows ${allowed}-pixel tiles, not ${tileset.size}`);
       this.report('tileSize', `${tileset.size}-pixel tiles (allowed: ${allowed})`);
     }
-    this.add({
+    const common = this.common(o);
+    const front =
+      o.frontLayer === undefined
+        ? null
+        : checkInt(o.frontLayer, 'frontLayer', -LAYER_LIMIT, LAYER_LIMIT);
+    const c: TilemapCommand = {
       kind: 'tilemap',
-      ...this.common(o),
+      ...common,
       tileset,
       map,
       scrollX: coord(o.scrollX ?? 0, 'scrollX') + Math.floor((this.viewX * p) / 256),
       scrollY: coord(o.scrollY ?? 0, 'scrollY') + Math.floor((this.viewY * p) / 256),
       ...wrapAxes(o.wrap),
-    });
+      ...this.tilePalette(tileset, o),
+      cells: front === null ? 0 : 1,
+    };
+    this.add(c);
+    if (front !== null) this.add({ ...c, layer: front, seq: this.list.length, cells: 2 });
+  }
+
+  private tilePalette(
+    tileset: Tileset,
+    o: TilemapOptions,
+  ): Pick<TilemapCommand, 'colors' | 'offset' | 'paletteSize' | 'paletteCount' | 'limit'> {
+    const img = tileset.image;
+    if (!(img instanceof IndexedImage)) {
+      if (o.palette || o.paletteOffset !== undefined || o.paletteSize !== undefined)
+        throw new RangeError('palette, paletteOffset and paletteSize are for indexed tilesets');
+      return { colors: null, offset: 0, paletteSize: 16, paletteCount: 0, limit: 256 };
+    }
+    const pal = o.palette ?? img.palette;
+    if (!pal)
+      throw new RangeError(
+        "an indexed tileset needs a palette: the image's own or the palette option",
+      );
+    let offset = checkInt(o.paletteOffset ?? 0, 'paletteOffset', 0, 255),
+      size = checkInt(o.paletteSize ?? 16, 'paletteSize', 1, 256),
+      count = 0;
+    const sp = this.style.subPalettes;
+    if (sp) {
+      if (size !== sp.size) {
+        this.report('subPalettes', `paletteSize ${size}; the style's runs are ${sp.size} colours`);
+        if (sp.mode === 'enforce') size = sp.size;
+      }
+      if (offset % sp.size !== 0 || offset >= sp.size * sp.count) {
+        this.report(
+          'subPalettes',
+          `palette offset ${offset} is not one of ${sp.count} runs of ${sp.size}`,
+        );
+        if (sp.mode === 'enforce') offset = (Math.floor(offset / sp.size) % sp.count) * sp.size;
+      }
+      if (sp.mode === 'enforce') count = sp.count;
+    }
+    const cpt = this.style.colorsPerTile;
+    return {
+      colors: pal.snapshot(),
+      offset,
+      paletteSize: size,
+      paletteCount: count,
+      limit: cpt?.mode === 'enforce' ? cpt.limit : 256,
+    };
   }
 
   rect(x: number, y: number, w: number, h: number, c: number, o: ShapeOptions = {}): void {
@@ -485,6 +655,58 @@ class Stage implements RasterOutput {
         `the picture is ${this.width}x${this.height}, the style's ${res.width}x${res.height}`,
       );
     if (this.style.spritesPerLine) this.spriteLines();
+    if (this.style.colorsPerTile || this.style.subPalettes)
+      for (const c of this.list) if (c.kind === 'tilemap' && c.colors) this.checkCells(c);
+  }
+
+  // colorsPerTile and subPalettes for the cells of an indexed tilemap that show.
+  private checkCells(c: TilemapCommand): void {
+    const { size, columns, count } = c.tileset,
+      img = c.tileset.image as IndexedImage,
+      clip = c.clip;
+    if (clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return;
+    const { width: mw, height: mh, tiles, attrs } = c.map;
+    const sp = this.style.subPalettes,
+      cpt = this.style.colorsPerTile;
+    const base = Math.floor(c.offset / c.paletteSize);
+    let badRun = 0,
+      badTile = 0,
+      largest = 0;
+    const tx0 = Math.floor((clip.x0 + c.scrollX) / size),
+      tx1 = Math.floor((clip.x1 - 1 + c.scrollX) / size),
+      ty0 = Math.floor((clip.y0 + c.scrollY) / size),
+      ty1 = Math.floor((clip.y1 - 1 + c.scrollY) / size);
+    for (let ty = ty0; ty <= ty1; ty++) {
+      const my = c.wrapY ? ((ty % mh) + mh) % mh : ty;
+      if (my < 0 || my >= mh) continue;
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const mx = c.wrapX ? ((tx % mw) + mw) % mw : tx;
+        if (mx < 0 || mx >= mw) continue;
+        const i = my * mw + mx,
+          id = tiles[i]!,
+          a = attrs[i]!;
+        if (!id || id > count) continue;
+        if ((c.cells === 1 && a & TILE_FRONT) || (c.cells === 2 && !(a & TILE_FRONT))) continue;
+        if (sp && base + (a & TILE_PALETTE) >= sp.count) badRun++;
+        if (cpt) {
+          const t = id - 1;
+          const m = img.maxIndex((t % columns) * size, Math.floor(t / columns) * size, size, size);
+          if (m >= cpt.limit) {
+            badTile++;
+            largest = Math.max(largest, m);
+          }
+        }
+      }
+    }
+    if (badRun)
+      this.report(
+        'subPalettes',
+        `tile palette numbers past the style's ${sp!.count} runs`,
+        undefined,
+        undefined,
+        badRun,
+      );
+    if (badTile) this.indexLimit(largest, undefined, undefined, badTile);
   }
 
   private report(rule: StyleRuleName, message: string, x?: number, y?: number, n = 1): void {
@@ -609,7 +831,9 @@ class Stage implements RasterOutput {
 
   private drawPlain(c: ImageCommand): void {
     const f = c.frame,
-      src = f.image.pixels,
+      lut = c.lut,
+      src = lut ? null : (f.image as Image2d).pixels,
+      idx = lut ? (f.image as IndexedImage).indices : null,
       sw = f.image.width,
       dst = this.pixels,
       W = this.width,
@@ -631,7 +855,7 @@ class Stage implements RasterOutput {
       let si = sy * sw + f.sx + (c.flipX ? f.w - 1 - (x0 - c.x) : x0 - c.x);
       let di = y * W + x0;
       for (let x = x0; x < x1; x++, si += step, di++) {
-        let t = src[si]!;
+        let t = lut === null ? src![si]! : lut[idx![si]!]!;
         const ta = t >>> 24;
         if (ta === 0) continue;
         if (tint !== undefined) t = tinted(t, tint);
@@ -645,7 +869,9 @@ class Stage implements RasterOutput {
   // the frame (16.16 coordinates, stepped per pixel) and takes the nearest texel.
   private drawTransformed(c: ImageCommand): void {
     const f = c.frame,
-      src = f.image.pixels,
+      lut = c.lut,
+      src = lut ? null : (f.image as Image2d).pixels,
+      idx = lut ? (f.image as IndexedImage).indices : null,
       sw = f.image.width,
       dst = this.pixels,
       W = this.width,
@@ -685,8 +911,8 @@ class Stage implements RasterOutput {
         const tx = u >> 16,
           ty = v >> 16;
         if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
-        let t =
-          src[(f.sy + (c.flipY ? h - 1 - ty : ty)) * sw + f.sx + (c.flipX ? w - 1 - tx : tx)]!;
+        const si = (f.sy + (c.flipY ? h - 1 - ty : ty)) * sw + f.sx + (c.flipX ? w - 1 - tx : tx);
+        let t = lut === null ? src![si]! : lut[idx![si]!]!;
         const ta = t >>> 24;
         if (ta === 0) continue;
         if (tint !== undefined) t = tinted(t, tint);
@@ -698,15 +924,29 @@ class Stage implements RasterOutput {
 
   private drawTilemap(c: TilemapCommand): void {
     const { image, size, columns, count, opaque } = c.tileset;
-    const src = image.pixels,
+    const indexed = c.colors !== null;
+    const src = indexed ? null : (image as Image2d).pixels,
+      idx = indexed ? (image as IndexedImage).indices : null,
       sw = image.width,
       dst = this.pixels,
       W = this.width,
       clip = c.clip;
-    const { width: mw, height: mh, tiles } = c.map;
+    const { width: mw, height: mh, tiles, attrs } = c.map;
     const pw = mw * size,
       ph = mh * size;
-    const { wrapX, wrapY } = c;
+    const { wrapX, wrapY, cells } = c;
+    // Colours per cell palette number, made when first needed.
+    const luts: (Uint32Array | undefined)[] = [];
+    const lutOf = (p: number): Uint32Array => {
+      let l = luts[p];
+      if (!l) {
+        const run = c.paletteCount
+          ? ((Math.floor(c.offset / c.paletteSize) + p) % c.paletteCount) * c.paletteSize
+          : c.offset + p * c.paletteSize;
+        l = luts[p] = lutFor(c.colors!, run, (image as IndexedImage).transparentZero, c.limit);
+      }
+      return l;
+    };
     for (let y = clip.y0; y < clip.y1; y++) {
       let wy = y + c.scrollY;
       if (wrapY) wy = ((wy % ph) + ph) % ph;
@@ -723,19 +963,42 @@ class Stage implements RasterOutput {
       while (x < clip.x1 && wx < pw) {
         const tx = wx % size,
           run = Math.min(size - tx, clip.x1 - x);
-        const id = tiles[row + Math.floor(wx / size)]!;
-        if (id && id <= count) {
-          const t = id - 1;
-          let si = (Math.floor(t / columns) * size + ty) * sw + (t % columns) * size + tx,
-            di = y * W + x;
-          if (opaque) for (let k = 0; k < run; k++) dst[di++] = src[si++]!;
-          else
-            for (let k = 0; k < run; k++, si++, di++) {
-              const p = src[si]!,
+        const cell = row + Math.floor(wx / size),
+          id = tiles[cell]!,
+          a = attrs[cell]!;
+        if (
+          id &&
+          id <= count &&
+          !(cells === 1 && a & TILE_FRONT) &&
+          !(cells === 2 && !(a & TILE_FRONT))
+        ) {
+          const t = id - 1,
+            ox = (t % columns) * size,
+            sy = Math.floor(t / columns) * size + (a & TILE_FLIP_Y ? size - 1 - ty : ty);
+          let di = y * W + x;
+          if (!indexed && !(a & TILE_FLIP_X)) {
+            let si = sy * sw + ox + tx;
+            if (opaque) for (let k = 0; k < run; k++) dst[di++] = src![si++]!;
+            else
+              for (let k = 0; k < run; k++, si++, di++) {
+                const p = src![si]!,
+                  pa = p >>> 24;
+                if (pa === 255) dst[di] = p;
+                else if (pa) dst[di] = blend(dst[di]!, p, pa + (pa >> 7));
+              }
+          } else {
+            // Flipped across, or indexed: one texel at a time.
+            const flip = (a & TILE_FLIP_X) !== 0,
+              lut = indexed ? lutOf(a & TILE_PALETTE) : null;
+            let si = sy * sw + ox + (flip ? size - 1 - tx : tx);
+            const step = flip ? -1 : 1;
+            for (let k = 0; k < run; k++, si += step, di++) {
+              const p = lut === null ? src![si]! : lut[idx![si]!]!,
                 pa = p >>> 24;
               if (pa === 255) dst[di] = p;
               else if (pa) dst[di] = blend(dst[di]!, p, pa + (pa >> 7));
             }
+          }
         }
         x += run;
         wx += run;
@@ -788,6 +1051,7 @@ export {
   LineCommand,
   Clip,
   linePoints,
+  lutFor,
   turnedBox,
   ImageOptions,
   TextOptions,
