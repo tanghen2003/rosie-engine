@@ -328,11 +328,19 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - 實作：每個指令畫的時候在一張 per-pixel 標記表記下「最前面的 pixel 要不要混色」；sub screen 另畫一張，附覆蓋表；mosaic 先畫進暫存再按方塊取樣。不用這些功能時，軟體速度不變（比較頁 4,000 sprites 42.6 ms，之前 40.8 ms，在誤差內）。
 - WebGL：用到這些的幀改用軟體畫再交給 GPU 顯示（和 Phase 9 的 `paletteLines` 一樣）。亮度和 mosaic 之後可以移到 GPU，屬於效能優化，不影響結果。
 
-### Phase 12：遮罩（1–2 週）
+### Phase 12：遮罩（1–2 週）——已完成，測試在 `tests/synthetic/render2d-windows.test.mjs`
 
 - 每一行最多兩段水平範圍，用 OR / AND / XOR / XNOR 組合，決定哪些 layer 顯示、哪些地方做混色。範圍可以逐行改（Phase 9）。
 - 對應 SNES 的 window 1 / 2 和 `window.main`、`window.sub`、`window.color`。一般遊戲可以拿來做聚光燈、圓形轉場、分割畫面。
 - 驗收：SNES window 翻譯比對；聚光燈範例。
+
+做法：
+
+- `stage.windowSpans(w1, w2)`：兩個欄範圍（left..right，含兩端，left > right 是空的），固定或每行一個（SNES 的 HDMA 視窗）。
+- 指令的 `window: { w1, w2, logic }`：`inside` 是範圍內、`outside` 是範圍外，兩個都用時以 or / and / xor / xnor 合併；被蓋住的地方不畫。SNES「某層只在 main screen 上被視窗遮」由翻譯層把指令分成 main 和 sub 兩個指令表達。
+- `composite({ colorWindow: { w1, w2, logic, clip, prevent } })`：`clip` 讓 main pixel 在混色前變黑，`prevent` 讓那裡不混色，四種模式 never / inside / outside / always，和 SNES 相同。
+- 實作沿用 mosaic 的暫存畫法；用到視窗的幀，GPU 改用軟體畫。
+- 測試：33 種視窗組合逐 pixel 對照參考算式，加上逐行範圍、和 mosaic / 混色 / sub screen 一起用、color window 的每種模式。
 
 ### Phase 13：把 NES / SNES 的畫法換到 render2d 上，加上聲音（3–4 週）
 

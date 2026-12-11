@@ -89,6 +89,11 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   subtracts (optionally halved) the sub screen or a fixed colour, sets brightness 0-15
   (also per row), and with `bits: 5` computes at the SNES's precision. A GPU backend draws
   such frames in software. Tests: `tests/synthetic/render2d-composite.test.mjs`.
+- render2d windows, Phase 12 of the plan: `stage.windowSpans(w1, w2)` sets two column
+  spans (fixed or per row); a command's `window` hides it inside or outside them,
+  combined with or / and / xor / xnor; `composite({ colorWindow })` clips the main colour
+  to black or prevents colour math, like the SNES colour window. Tests:
+  `tests/synthetic/render2d-windows.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

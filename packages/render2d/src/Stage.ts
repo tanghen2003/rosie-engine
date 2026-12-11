@@ -66,6 +66,13 @@
 //     brightness: 0..15 (15 full, 0 black), or one value per row.
 //     bits: 8 (default) or 5: the precision of the math and brightness. 5 is the SNES's:
 //             channels are taken as their top 5 bits and widened back like the SNES.
+//     colorWindow: { w1, w2, logic, clip, prevent } — where its window covers ('inside'),
+//             does not ('outside'), 'always' or 'never': clip makes the main pixel black
+//             before the math, prevent leaves the pixel out of the math.
+//   Windows: stage.windowSpans(w1, w2) sets two spans of columns, left..right inclusive
+//   (left > right is empty), each fixed or one per row. A command with `window` is not
+//   drawn where its window covers: w1 / w2 'inside' (the span) or 'outside' (the rest);
+//   with both, logic 'or' (default), 'and', 'xor' or 'xnor'.
 //   The sub screen is drawn only when math uses it; it starts black for blending. A GPU
 //   backend draws frames that use any of this in software (StageFrame.software). For
 //   "draw these layers, then fade them as one", draw them into their own Stage and output
@@ -114,7 +121,66 @@ type LayerOption = {
   screen?: 'main' | 'sub' | 'both';
   math?: boolean;
   mosaic?: number;
+  window?: WindowUse;
 };
+
+type WindowSpan = { left: number; right: number };
+type WindowUse = {
+  w1?: 'inside' | 'outside';
+  w2?: 'inside' | 'outside';
+  logic?: 'or' | 'and' | 'xor' | 'xnor';
+};
+type WindowMode = 'never' | 'inside' | 'outside' | 'always';
+// A checked WindowUse: 0 off, 1 inside, 2 outside; logic 0 or, 1 and, 2 xor, 3 xnor.
+type Win = { w1: number; w2: number; logic: number };
+const LOGICS = ['or', 'and', 'xor', 'xnor'];
+
+// Whether a window covers column x on the row whose spans start at b.
+function covers(w: Win, spans: Int32Array, b: number, x: number): boolean {
+  const in1 = x >= spans[b]! && x <= spans[b + 1]!,
+    in2 = x >= spans[b + 2]! && x <= spans[b + 3]!;
+  const v1 = w.w1 === 2 ? !in1 : in1,
+    v2 = w.w2 === 2 ? !in2 : in2;
+  if (!w.w2) return v1;
+  if (!w.w1) return v2;
+  return w.logic === 0
+    ? v1 || v2
+    : w.logic === 1
+      ? v1 && v2
+      : w.logic === 2
+        ? v1 !== v2
+        : v1 === v2;
+}
+const emptySpans = new Map<number, Int32Array>();
+function EMPTY_SPANS(h: number): Int32Array {
+  let s = emptySpans.get(h);
+  if (!s) {
+    s = new Int32Array(h * 4);
+    for (let i = 0; i < s.length; i += 2) s[i] = 1; // left 1, right 0: empty
+    emptySpans.set(h, s);
+  }
+  return s;
+}
+function checkWindow(o: WindowUse | undefined, name: string): Win | null {
+  if (!o) return null;
+  const side = (v: string | undefined, n: string) => {
+    if (v === undefined) return 0;
+    if (v !== 'inside' && v !== 'outside')
+      throw new RangeError(`${name} ${n} must be 'inside' or 'outside', not ${String(v)}`);
+    return v === 'inside' ? 1 : 2;
+  };
+  const logic = LOGICS.indexOf(o.logic ?? 'or');
+  if (logic < 0)
+    throw new RangeError(`${name} logic must be or, and, xor or xnor, not ${String(o.logic)}`);
+  const w = { w1: side(o.w1, 'w1'), w2: side(o.w2, 'w2'), logic };
+  return w.w1 || w.w2 ? w : null;
+}
+function windowMode(v: string | undefined, name: string): number {
+  const i = ['never', 'inside', 'outside', 'always'].indexOf(v ?? 'never');
+  if (i < 0)
+    throw new RangeError(`${name} must be never, inside, outside or always, not ${String(v)}`);
+  return i;
+}
 
 type CompositeOptions = {
   math?: {
@@ -127,6 +193,7 @@ type CompositeOptions = {
   } | null;
   brightness?: number | ArrayLike<number>;
   bits?: 5 | 8;
+  colorWindow?: WindowUse & { clip?: WindowMode; prevent?: WindowMode };
 };
 
 type CompositeState = {
@@ -139,6 +206,10 @@ type CompositeState = {
   } | null;
   brightness: Uint8Array | null;
   bits: 5 | 8;
+  // The colour window, and its modes (0 never, 1 inside, 2 outside, 3 always).
+  colorWindow: Win | null;
+  clip: number;
+  prevent: number;
 };
 
 const widen5 = (v: number) => (v << 3) | (v >> 2);
@@ -258,6 +329,7 @@ type Common = {
   screen: 0 | 1 | 2;
   math: boolean;
   mosaic: number;
+  window: Win | null;
 };
 type ImageCommand = Common & {
   kind: 'image';
@@ -479,6 +551,7 @@ class Stage implements RasterOutput {
   private mark: Uint8Array | null = null;
   private markValue = 0;
   private comp: CompositeState | null = null;
+  private spans: Int32Array | null = null;
   private mathMask: Uint8Array | null = null;
   private subBuf: Uint32Array | null = null;
   private subCover: Uint8Array | null = null;
@@ -529,6 +602,7 @@ class Stage implements RasterOutput {
     this.bgLines = null;
     this.software = false;
     this.comp = null;
+    this.spans = null;
     this.dirty = true;
   }
 
@@ -1210,14 +1284,15 @@ class Stage implements RasterOutput {
       ...this.compositeFields(o),
     };
   }
-  private compositeFields(o: LayerOption): Pick<Common, 'screen' | 'math' | 'mosaic'> {
+  private compositeFields(o: LayerOption): Pick<Common, 'screen' | 'math' | 'mosaic' | 'window'> {
     const sc = o.screen ?? 'main';
     if (sc !== 'main' && sc !== 'sub' && sc !== 'both')
       throw new RangeError(`screen must be 'main', 'sub' or 'both', not ${String(sc)}`);
     const mosaic = checkInt(o.mosaic ?? 1, 'mosaic', 1, 16);
     const screen = sc === 'main' ? 0 : sc === 'sub' ? 1 : 2;
-    if (screen !== 0 || mosaic > 1) this.software = true;
-    return { screen, math: !!o.math, mosaic };
+    const window = checkWindow(o.window, 'window');
+    if (screen !== 0 || mosaic > 1 || window) this.software = true;
+    return { screen, math: !!o.math, mosaic, window };
   }
 
   // Colour math, brightness and their precision for this frame (see the header). Until
@@ -1263,14 +1338,44 @@ class Stage implements RasterOutput {
       for (let y = 0; y < this.height; y++)
         brightness[y] = checkInt(b[y]!, `brightness line ${y}`, 0, 15);
     }
-    this.comp = math || brightness ? { math, brightness, bits } : null;
+    const cw = o.colorWindow;
+    const colorWindow = checkWindow(cw, 'colorWindow');
+    const clip = windowMode(cw?.clip, 'colorWindow clip'),
+      prevent = windowMode(cw?.prevent, 'colorWindow prevent');
+    this.comp =
+      math || brightness || clip
+        ? { math, brightness, bits, colorWindow, clip: clip, prevent: math ? prevent : 0 }
+        : null;
     if (this.comp) this.software = true;
     this.dirty = true;
   }
 
-  // Draws one command into this.target (through a mosaic buffer when it has mosaic).
+  // The two window spans (see the header): each { left, right } or one per row. Until the
+  // next begin(); unset spans are empty.
+  windowSpans(
+    w1: WindowSpan | ArrayLike<WindowSpan>,
+    w2: WindowSpan | ArrayLike<WindowSpan> = { left: 1, right: 0 },
+  ): void {
+    this.check();
+    const out = new Int32Array(this.height * 4);
+    [w1, w2].forEach((w, k) => {
+      const name = `window ${k + 1}`;
+      const one = !('length' in w);
+      if (!one && w.length !== this.height)
+        throw new RangeError(`${name}: ${w.length} spans, one per row (${this.height})`);
+      for (let y = 0; y < this.height; y++) {
+        const sp = one ? w : (w as ArrayLike<WindowSpan>)[y]!;
+        out[y * 4 + k * 2] = coord(sp.left, `${name} left`);
+        out[y * 4 + k * 2 + 1] = coord(sp.right, `${name} right`);
+      }
+    });
+    this.spans = out;
+    this.dirty = true;
+  }
+
+  // Draws one command into this.target (through a buffer for mosaic and windows).
   private draw(c: Command): void {
-    if (c.mosaic > 1) return this.drawMosaic(c);
+    if (c.mosaic > 1 || c.window) return this.drawMosaic(c);
     if (c.kind === 'image') {
       if (c.angle === 0 && c.scale === 256) this.drawPlain(c);
       else this.drawTransformed(c);
@@ -1297,15 +1402,18 @@ class Stage implements RasterOutput {
     this.mark = null;
     keepWeight = true;
     try {
-      this.draw({ ...c, mosaic: 1 } as Command);
+      this.draw({ ...c, mosaic: 1, window: null } as Command);
     } finally {
       keepWeight = false;
       this.target = target;
       this.mark = mk;
     }
+    const win = c.window,
+      spans = this.spans ?? EMPTY_SPANS(this.height);
     for (let y = clip.y0; y < clip.y1; y++) {
       const row = (y - (y % n)) * W;
       for (let x = clip.x0, di = y * W + x; x < clip.x1; x++, di++) {
+        if (win && covers(win, spans, y * 4, x)) continue;
         const p = buf[row + x - (x % n)]!,
           pa = p >>> 24;
         if (!pa) continue;
@@ -1334,14 +1442,25 @@ class Stage implements RasterOutput {
         continue;
       }
       const fixed = m ? m.fixed[y]! : 0;
+      const cw = k.colorWindow,
+        spans = this.spans ?? EMPTY_SPANS(this.height);
       for (let x = 0, i = y * W; x < W; x++, i++) {
-        const doMath = m !== null && mask![i] === 1;
-        if (!doMath && br === 15) continue;
-        const c = px[i]!;
+        let doMath = m !== null && mask![i] === 1;
+        let c = px[i]!;
+        if (k.clip || k.prevent) {
+          const inside = cw !== null && covers(cw, spans, y * 4, x);
+          const hit = (mode: number) => mode === 3 || (mode === 1 ? inside : mode === 2 && !inside);
+          if (hit(k.clip)) c = 0xff000000;
+          if (doMath && hit(k.prevent)) doMath = false;
+        }
+        if (!doMath && br === 15) {
+          px[i] = c;
+          continue;
+        }
         let r = ch(c),
           g = ch(c >>> 8),
           b = ch(c >>> 16);
-        if (doMath) {
+        if (doMath && m) {
           const fromSub = m.sub && cover![i] === 1;
           const o = fromSub ? sub![i]! : fixed;
           const half = m.half && !(m.sub && !fromSub);
@@ -1735,6 +1854,9 @@ export {
   paletteLines,
   Affine,
   CompositeOptions,
+  WindowSpan,
+  WindowUse,
+  WindowMode,
   RowColors,
   colorsAt,
   turnedBox,
