@@ -104,6 +104,7 @@ import { BitmapFont } from './BitmapFont.js';
 import {
   Style,
   StyleEffect,
+  StyleDraw,
   StyleRuleName,
   StyleViolation,
   PaletteMap,
@@ -569,6 +570,11 @@ class Stage implements RasterOutput {
   private dirty = true;
   // The maps tilemap() drew this frame (backgroundLayers).
   private layerMaps = new Set<TileMap>();
+  // The size of the frame's first sprite (spriteSizes oneSize), text() drawing its glyphs,
+  // and the next command hidden (a sub-screen-only draw with colour math left out).
+  private spriteSize: string | null = null;
+  private inText = false;
+  private hideNext = false;
 
   constructor(
     readonly width: number,
@@ -612,6 +618,7 @@ class Stage implements RasterOutput {
     this.comp = null;
     this.spans = null;
     this.layerMaps = new Set();
+    this.spriteSize = null;
     this.dirty = true;
   }
 
@@ -662,6 +669,8 @@ class Stage implements RasterOutput {
     const common = this.common(o);
     const sx = coord(x, 'x') - this.viewX,
       sy = coord(y, 'y') - this.viewY;
+    const sprite = o.sprite ?? true;
+    if (!this.inText && !this.drawAllowed(sprite ? 'sprite' : 'image', sx, sy)) return;
     let angle = checkInt(o.angle ?? 0, 'angle', -COORD_LIMIT, COORD_LIMIT),
       scale = checkInt(o.scale ?? 256, 'scale', 1, 4096);
     const st = this.style;
@@ -679,6 +688,37 @@ class Stage implements RasterOutput {
       this.report('spriteSizes', `a ${frame.w}x${frame.h} image (allowed: ${allowed})`, sx, sy);
       if (ss.mode === 'enforce') return;
     }
+    const size = `${frame.w}x${frame.h}`;
+    if (ss?.oneSize && sprite && this.spriteSize !== null && this.spriteSize !== size) {
+      this.report(
+        'spriteSizes',
+        `a ${size} image; this frame's sprites are ${this.spriteSize}`,
+        sx,
+        sy,
+      );
+      if (ss.mode === 'enforce') return;
+    }
+    const img = frame.image;
+    if (st.indexedArt && !(img instanceof IndexedImage && img.transparentZero)) {
+      this.report('indexedArt', 'an RGBA image, or an indexed one whose index 0 is opaque', sx, sy);
+      if (st.indexedArt === 'enforce') return;
+    }
+    const sa = st.spriteArea;
+    if (sa && sprite && (sx < sa.left || sy < sa.top)) {
+      this.report(
+        'spriteArea',
+        `a sprite at (${sx}, ${sy}); sprites start at x ${sa.left}, y ${sa.top}`,
+        sx,
+        sy,
+      );
+      if (sa.mode === 'enforce') return;
+    }
+    let tint = o.tint === undefined ? undefined : color(o.tint);
+    if (st.tint && tint !== undefined) {
+      this.report('tint', 'image drawn tinted', sx, sy);
+      if (st.tint === 'enforce') tint = undefined;
+    }
+    if (sprite) this.spriteSize ??= size;
     this.add({
       kind: 'image',
       ...common,
@@ -688,10 +728,10 @@ class Stage implements RasterOutput {
       flipX: !!o.flipX,
       flipY: !!o.flipY,
       alpha: this.alphaRule(alpha16(o.alpha), sx, sy),
-      tint: o.tint === undefined ? undefined : color(o.tint),
+      tint,
       angle,
       scale,
-      sprite: o.sprite ?? true,
+      sprite,
       skip: null,
       skipFrom: 0,
       live: !!o.live,
@@ -895,6 +935,14 @@ class Stage implements RasterOutput {
         throw new RangeError(`the style allows ${allowed}-pixel tiles, not ${tileset.size}`);
       this.report('tileSize', `${tileset.size}-pixel tiles (allowed: ${allowed})`);
     }
+    this.check();
+    if (!this.drawAllowed('tilemap')) return;
+    const ia = this.style.indexedArt,
+      ti = tileset.image;
+    if (ia && !(ti instanceof IndexedImage && ti.transparentZero)) {
+      this.report('indexedArt', 'an RGBA tileset, or an indexed one whose index 0 is opaque');
+      if (ia === 'enforce') return;
+    }
     const bl = this.style.backgroundLayers;
     if (bl && !this.layerMaps.has(map)) {
       if (this.layerMaps.size >= bl.limit) {
@@ -907,7 +955,7 @@ class Stage implements RasterOutput {
     const lineScroll = this.allows('lineScroll', o.lineScrollX || o.lineScrollY);
     const affine = this.allows('affine', o.affine);
     const front =
-      o.frontLayer === undefined
+      o.frontLayer === undefined || !this.allows('frontLayer', true)
         ? null
         : checkInt(o.frontLayer, 'frontLayer', -LAYER_LIMIT, LAYER_LIMIT);
     const c: TilemapCommand = {
@@ -993,6 +1041,8 @@ class Stage implements RasterOutput {
   }
 
   rect(x: number, y: number, w: number, h: number, c: number, o: ShapeOptions = {}): void {
+    this.check();
+    if (!this.drawAllowed('rect')) return;
     this.add({
       kind: 'rect',
       ...this.common(o),
@@ -1007,6 +1057,8 @@ class Stage implements RasterOutput {
 
   // From (x0, y0) to (x1, y1), both ends included.
   line(x0: number, y0: number, x1: number, y1: number, c: number, o: ShapeOptions = {}): void {
+    this.check();
+    if (!this.drawAllowed('line')) return;
     this.add({
       kind: 'line',
       ...this.common(o),
@@ -1024,6 +1076,7 @@ class Stage implements RasterOutput {
     this.check();
     coord(x, 'x');
     coord(y, 'y');
+    const draw = this.drawAllowed('text', x - this.viewX, y - this.viewY);
     let cx = x,
       cy = y,
       widest = 0;
@@ -1035,7 +1088,14 @@ class Stage implements RasterOutput {
         continue;
       }
       const g = font.glyph(ch);
-      if (g) this.image(g, cx, cy, { layer: o.layer, alpha: o.alpha, tint: o.tint, sprite: false });
+      if (g && draw) {
+        this.inText = true;
+        try {
+          this.image(g, cx, cy, { layer: o.layer, alpha: o.alpha, tint: o.tint, sprite: false });
+        } finally {
+          this.inText = false;
+        }
+      }
       cx += font.advance;
     }
     return Math.max(widest, cx - x);
@@ -1115,15 +1175,21 @@ class Stage implements RasterOutput {
     const st = this.style;
     const dropped = st.spritesPerFrame ? this.spriteFrame() : null;
     if (st.spritesPerLine) this.spriteLines(dropped);
-    if (st.colorsPerTile || st.subPalettes || st.paletteBlock || st.tileCount) {
+    if (
+      st.colorsPerTile ||
+      st.subPalettes ||
+      st.paletteBlock ||
+      st.tileCount ||
+      st.paletteRanges?.tilemap ||
+      (st.effects && !st.effects.allowed.includes('tileFlip'))
+    ) {
       const shown = new Map<Tileset, Set<number>>();
       for (const c of this.list) {
         if (c.kind !== 'tilemap') continue;
         const fixes = this.checkCells(c, shown);
-        if (fixes.length && st.paletteBlock!.mode === 'enforce') {
+        if (fixes.length) {
           const attrs = c.map.attrs.slice();
-          for (let k = 0; k < fixes.length; k += 2)
-            attrs[fixes[k]!] = (attrs[fixes[k]!]! & ~TILE_PALETTE) | fixes[k + 1]!;
+          for (let k = 0; k < fixes.length; k += 2) attrs[fixes[k]!] = fixes[k + 1]!;
           c.map = { ...c.map, attrs };
         }
       }
@@ -1139,6 +1205,157 @@ class Stage implements RasterOutput {
               ids.size - tc.limit,
             );
     }
+    if (st.scrollPlane) for (const c of this.list) if (c.kind === 'tilemap') this.planeCheck(c);
+    if (st.onePalette) this.onePaletteCheck();
+    if (st.paletteRanges?.sprite) this.spriteRanges(st.paletteRanges.sprite);
+    if (st.clip) this.clipCheck(st.clip.lefts);
+  }
+
+  // scrollPlane: the cells each row shows, at their place in the plane.
+  private planeCheck(c: TilemapCommand): void {
+    const rule = this.style.scrollPlane!,
+      clip = c.clip;
+    if (c.affine || clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return;
+    const { size, count } = c.tileset;
+    const pw = Math.max(1, Math.floor(rule.width / size)),
+      ph = Math.max(1, Math.floor(rule.height / size));
+    const k = rule.block ? Math.max(1, Math.floor(rule.block / size)) : 0,
+      bw = k ? Math.ceil(pw / k) : 0;
+    const { width: mw, height: mh, tiles, attrs } = c.map;
+    const plane = new Int32Array(pw * ph).fill(-1);
+    const block = k ? new Int16Array(bw * Math.ceil(ph / k)).fill(-1) : null;
+    const mod = (v: number, m: number) => ((v % m) + m) % m;
+    let clash = 0,
+      mixed = 0;
+    for (let y = clip.y0; y < clip.y1; y++) {
+      const sx = c.scrollX + (c.lineX ? c.lineX[y]! : 0),
+        sy = c.scrollY + (c.lineY ? c.lineY[y]! : 0);
+      const cy = Math.floor((sy + y) / size),
+        my = c.wrapY ? mod(cy, mh) : cy;
+      for (let x = clip.x0; x < clip.x1;) {
+        const wx = sx + x,
+          cx = Math.floor(wx / size);
+        x += size - mod(wx, size);
+        const mx = c.wrapX ? mod(cx, mw) : cx;
+        let v = 0,
+          pal = -1;
+        if (mx >= 0 && my >= 0 && mx < mw && my < mh) {
+          const i = my * mw + mx,
+            id = tiles[i]!,
+            a = attrs[i]!;
+          const hidden = (c.cells === 1 && a & TILE_FRONT) || (c.cells === 2 && !(a & TILE_FRONT));
+          if (id && id <= count && !hidden) {
+            v = id * 4 + (a & TILE_FLIP_X ? 1 : 0) + (a & TILE_FLIP_Y ? 2 : 0);
+            pal = a & TILE_PALETTE;
+          }
+        }
+        const pcx = mod(cx, pw),
+          pcy = mod(cy, ph),
+          at = pcy * pw + pcx;
+        if (plane[at]! < 0) plane[at] = v;
+        else if (plane[at] !== v) clash++;
+        if (block && pal >= 0) {
+          const b = Math.floor(pcy / k) * bw + Math.floor(pcx / k);
+          if (block[b]! < 0) block[b] = pal;
+          else if (block[b] !== pal) mixed++;
+        }
+      }
+    }
+    if (clash)
+      this.report(
+        'scrollPlane',
+        `different cells shown at one place of the ${rule.width}x${rule.height} plane`,
+        undefined,
+        undefined,
+        clash,
+      );
+    if (mixed)
+      this.report(
+        'scrollPlane',
+        `two palettes in one ${rule.block}x${rule.block} block of the plane`,
+        undefined,
+        undefined,
+        mixed,
+      );
+  }
+
+  // onePalette: the colours of every indexed draw match the first one's.
+  private onePaletteCheck(): void {
+    let first: Uint32Array | null = null,
+      differ = 0;
+    for (const c of this.list) {
+      if ((c.kind !== 'image' && c.kind !== 'tilemap') || !c.colors) continue;
+      if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1) continue;
+      if (!first) first = c.colors;
+      else if (c.colors !== first) {
+        const n = Math.max(first.length, c.colors.length);
+        for (let i = 0; i < n; i++)
+          if ((first[i] ?? 0) !== (c.colors[i] ?? 0)) {
+            differ++;
+            break;
+          }
+      }
+    }
+    if (differ)
+      this.report(
+        'onePalette',
+        'indexed draws with different colours',
+        undefined,
+        undefined,
+        differ,
+      );
+  }
+
+  // paletteRanges for sprites: the colours an indexed sprite's indices reach.
+  private spriteRanges([lo, hi]: readonly [number, number]): void {
+    let bad = 0,
+      first: ImageCommand | null = null;
+    for (const c of this.list) {
+      if (c.kind !== 'image' || !c.sprite || !c.colors) continue;
+      if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1) continue;
+      const f = c.frame,
+        m = (f.image as IndexedImage).maxIndex(f.sx, f.sy, f.w, f.h);
+      if (c.offset < lo || c.offset + Math.min(m, c.limit - 1) > hi) {
+        bad++;
+        first ??= c;
+      }
+    }
+    if (first)
+      this.report(
+        'paletteRanges',
+        `sprite colours outside ${lo}..${hi} (palette offset ${first.offset})`,
+        first.x,
+        first.y,
+        bad,
+      );
+  }
+
+  // clip: whole picture or right of one of `lefts`, one per kind (tilemaps, images).
+  private clipCheck(lefts: readonly number[]): void {
+    const W = this.width,
+      H = this.height;
+    const seen = { tilemap: -1, image: -1 };
+    let bad = 0;
+    for (const c of this.list) {
+      const k = c.clip;
+      if (k.x0 >= k.x1 || k.y0 >= k.y1) continue;
+      const full = k.x0 === 0 && k.y0 === 0 && k.x1 === W && k.y1 === H;
+      if (!full && !(k.y0 === 0 && k.y1 === H && k.x1 === W && lefts.includes(k.x0))) {
+        bad++;
+        continue;
+      }
+      if (c.kind !== 'tilemap' && c.kind !== 'image') continue;
+      if (seen[c.kind] < 0) seen[c.kind] = k.x0;
+      else if (seen[c.kind] !== k.x0) bad++;
+    }
+    if (bad)
+      this.report(
+        'clip',
+        `clips other than the whole picture or right of ${lefts.join(' or ')}, one per kind`,
+        undefined,
+        undefined,
+        bad,
+      );
   }
 
   // spritesPerFrame: counts the images that show, front-most first; with enforce the
@@ -1201,7 +1418,13 @@ class Stage implements RasterOutput {
     const indexed = !!c.colors;
     const sp = indexed ? this.style.subPalettes : undefined,
       cpt = indexed ? this.style.colorsPerTile : undefined,
-      pb = indexed ? this.style.paletteBlock : undefined;
+      pb = indexed ? this.style.paletteBlock : undefined,
+      pr = indexed ? this.style.paletteRanges?.tilemap : undefined;
+    const fx = this.style.effects;
+    const flipRule = fx && !fx.allowed.includes('tileFlip') ? fx : null;
+    const countEmpty = !!this.style.tileCount?.countEmpty;
+    let flips = 0,
+      outside = 0;
     let ids: Set<number> | undefined;
     if (this.style.tileCount) {
       ids = shown.get(c.tileset);
@@ -1251,15 +1474,31 @@ class Stage implements RasterOutput {
           a = attrs[i]!;
         if (seen[i]) continue;
         seen[i] = 1;
-        if (!id || id > count) continue;
+        if (!id || id > count) {
+          if (countEmpty) ids?.add(0);
+          continue;
+        }
         if ((c.cells === 1 && a & TILE_FRONT) || (c.cells === 2 && !(a & TILE_FRONT))) continue;
         ids?.add(id);
+        let na = a;
         if (pb) {
           const want = blockPalette(mx, my);
           if ((a & TILE_PALETTE) !== want) {
             badBlock++;
-            fixes.push(i, want);
+            if (pb.mode === 'enforce') na = (na & ~TILE_PALETTE) | want;
           }
+        }
+        if (flipRule && a & (TILE_FLIP_X | TILE_FLIP_Y)) {
+          flips++;
+          if (flipRule.mode === 'enforce') na &= ~(TILE_FLIP_X | TILE_FLIP_Y);
+        }
+        if (na !== a) fixes.push(i, na);
+        if (pr) {
+          const p = na & TILE_PALETTE;
+          const run = c.paletteCount
+            ? ((base + p) % c.paletteCount) * c.paletteSize
+            : c.offset + p * c.paletteSize;
+          if (run < pr[0] || run + c.paletteSize - 1 > pr[1]) outside++;
         }
         if (sp && base + (a & TILE_PALETTE) >= sp.count) badRun++;
         if (cpt) {
@@ -1281,6 +1520,22 @@ class Stage implements RasterOutput {
         badRun,
       );
     if (badTile) this.indexLimit(largest, undefined, undefined, badTile);
+    if (flips)
+      this.report(
+        'effects',
+        `tileFlip is not allowed (allowed: ${flipRule!.allowed.join(', ') || 'none'})`,
+        undefined,
+        undefined,
+        flips,
+      );
+    if (outside)
+      this.report(
+        'paletteRanges',
+        `tilemap colours outside ${pr![0]}..${pr![1]}`,
+        undefined,
+        undefined,
+        outside,
+      );
     if (badBlock)
       this.report(
         'paletteBlock',
@@ -1401,22 +1656,44 @@ class Stage implements RasterOutput {
   }
   private common(o: LayerOption): Common {
     this.check();
+    const fields = this.compositeFields(o);
+    const hidden = this.hideNext;
+    this.hideNext = false;
     return {
       layer: checkInt(o.layer ?? 0, 'layer', -LAYER_LIMIT, LAYER_LIMIT),
       seq: this.list.length,
-      clip: this.clipRect,
-      ...this.compositeFields(o),
+      clip: hidden ? { x0: 0, y0: 0, x1: 0, y1: 0 } : this.clipRect,
+      ...fields,
     };
+  }
+
+  // Whether a frame may use a kind of draw (the draws rule): reports one the style does
+  // not allow; with enforce the caller does not draw it.
+  private drawAllowed(kind: StyleDraw, x?: number, y?: number): boolean {
+    const rule = this.style.draws;
+    if (!rule || rule.allowed.includes(kind)) return true;
+    this.report(
+      'draws',
+      `${kind} is not allowed (allowed: ${rule.allowed.join(', ') || 'none'})`,
+      x,
+      y,
+    );
+    return rule.mode !== 'enforce';
   }
   private compositeFields(o: LayerOption): Pick<Common, 'screen' | 'math' | 'mosaic' | 'window'> {
     const sc = o.screen ?? 'main';
     if (sc !== 'main' && sc !== 'sub' && sc !== 'both')
       throw new RangeError(`screen must be 'main', 'sub' or 'both', not ${String(sc)}`);
     let mosaic = checkInt(o.mosaic ?? 1, 'mosaic', 1, 16);
-    const screen = sc === 'main' ? 0 : sc === 'sub' ? 1 : 2;
+    let screen: 0 | 1 | 2 = sc === 'main' ? 0 : sc === 'sub' ? 1 : 2;
     let window = checkWindow(o.window, 'window');
     let math = !!o.math;
-    if (!this.allows('colorMath', math || screen !== 0)) math = false;
+    if (!this.allows('colorMath', math || screen !== 0)) {
+      // Without colour math the sub screen does not show.
+      math = false;
+      if (screen === 1) this.hideNext = true;
+      screen = 0;
+    }
     if (!this.allows('mosaic', mosaic > 1)) mosaic = 1;
     if (!this.allows('window', window)) window = null;
     if (screen !== 0 || mosaic > 1 || window) this.software = true;

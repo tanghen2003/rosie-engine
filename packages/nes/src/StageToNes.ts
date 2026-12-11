@@ -19,10 +19,14 @@
 //   sprites and 8x8 images get an empty lower half. OAM order is front-most first, so the
 //   NES's sprite priority matches the draw order; images below the tilemap are behind it.
 // - A clip of the whole picture, or of all but its left 8 columns (the PPU's left masks).
-// Colours must be NES system palette colours (NES_COLORS) exactly.
+// Colours go through the frame's palette rule first, as the Stage's picture does (with
+// STYLE_NES's, any colour becomes the nearest NES colour); then they must be NES system
+// palette colours (NES_COLORS). Images drawn with alpha 0 still take an OAM entry, as they
+// count for the Stage's sprite limits.
 import {
   NES_COLORS,
   IndexedImage,
+  PaletteMap,
   type Stage,
   type ImageCommand,
   type TilemapCommand,
@@ -58,8 +62,10 @@ function stageToNes(stage: Stage): StageToNesResult {
     if (!nesIndex.has(c)) nesIndex.set(c, i);
   });
   const ram = new Int16Array(32).fill(-1);
+  const pm = Array.isArray(f.palette) ? new PaletteMap(f.palette) : null;
   const setRam = (entry: number, color: number, what: string) => {
-    const n = color >>> 24 === 0xff ? nesIndex.get(color >>> 0) : undefined;
+    const shown = pm ? pm.map(color) : color;
+    const n = shown >>> 24 === 0xff ? nesIndex.get(shown >>> 0) : undefined;
     if (n === undefined) return no(`${what}: colour ${hex(color)} is not an NES colour`);
     if (ram[entry]! >= 0 && ram[entry] !== n)
       return no(`palette RAM ${entry}: two draws need different colours there`);
@@ -103,7 +109,7 @@ function stageToNes(stage: Stage): StageToNesResult {
         map = c;
         mapAt = at;
       }
-    } else if (c.alpha !== 0) sprites.push({ c, at });
+    } else sprites.push({ c, at });
   }
 
   const ppu = new VirtualPpu('four');
@@ -167,7 +173,13 @@ function stageToNes(stage: Stage): StageToNesResult {
       no(`${what}: ${w}x${h}; NES sprites are 8x8 or 8x16`);
       continue;
     }
-    if (c.angle % 4096 !== 0 || c.scale !== 256 || c.alpha !== 16 || c.tint !== undefined) {
+    const blank = c.alpha === 0;
+    if (
+      c.angle % 4096 !== 0 ||
+      c.scale !== 256 ||
+      (c.alpha !== 16 && !blank) ||
+      c.tint !== undefined
+    ) {
       no(`${what}: turned, scaled, see-through or tinted`);
       continue;
     }
@@ -188,7 +200,7 @@ function stageToNes(stage: Stage): StageToNesResult {
       for (let x = 0; x < 8; x++) {
         const fx = c.flipX ? 7 - x : x,
           fy = c.flipY ? h - 1 - y : y;
-        let i = image.indices[(sy + fy) * image.width + sx + fx]!;
+        let i = blank ? 0 : image.indices[(sy + fy) * image.width + sx + fx]!;
         if (c.limit < 256) i %= c.limit;
         if (i > 3) {
           no(`${what}: index ${i}; NES sprites use 0..3`);
@@ -259,7 +271,19 @@ function fillPlane(
   // Plane: tile pattern number per cell (-1: not shown yet) and palette per 16x16 block.
   const plane = new Int32Array(64 * 60).fill(-1);
   const block = new Int8Array(32 * 30).fill(-1);
-  const patterns = new Map<string, number>([['0'.repeat(64), 0]]);
+  const patterns = new Map<string, number>();
+  const BLANK = '0'.repeat(64);
+  // A pattern's tile number: the same pixels share one.
+  const alloc = (px: Uint8Array, key = px.join('')): number => {
+    let p = patterns.get(key);
+    if (p === undefined) {
+      p = patterns.size;
+      patterns.set(key, p);
+      if (p < 256) writePattern(ppu.chr, p * 16, px, 8);
+    }
+    return p;
+  };
+  const blankTile = () => alloc(new Uint8Array(64), BLANK);
   const patternOf = new Map<number, number>(); // tile id * 4 + flips -> pattern
   const cellAt = (cx: number, cy: number): number => {
     let mx = cx,
@@ -271,7 +295,7 @@ function fillPlane(
   const patternFor = (cell: number): number => {
     const id = cellTiles[cell]!,
       a = attrs[cell]!;
-    if (!id || id > count) return 0;
+    if (!id || id > count) return blankTile();
     const key = id * 4 + (a & 0x10 ? 1 : 0) + (a & 0x20 ? 2 : 0);
     let p = patternOf.get(key);
     if (p !== undefined) return p;
@@ -291,13 +315,7 @@ function fillPlane(
         }
         px[y * 8 + x] = i;
       }
-    const k = px.join('');
-    p = patterns.get(k);
-    if (p === undefined) {
-      p = patterns.size;
-      patterns.set(k, p);
-      if (p < 256) writePattern(ppu.chr, p * 16, px, 8);
-    }
+    p = alloc(px);
     patternOf.set(key, p);
     return p;
   };
@@ -321,7 +339,7 @@ function fillPlane(
         cx = Math.floor(wx / 8);
       x += 8 - mod(wx, 8);
       const cell = cellAt(cx, cy);
-      const p = cell < 0 ? 0 : patternFor(cell);
+      const p = cell < 0 ? blankTile() : patternFor(cell);
       const pcx = mod(cx, 64),
         pcy = mod(cy, 60);
       const at = pcy * 64 + pcx;
@@ -330,7 +348,7 @@ function fillPlane(
         continue;
       }
       plane[at] = p;
-      if (p === 0) continue; // an empty tile: any palette
+      if (p === patterns.get(BLANK)) continue; // an empty tile: any palette
       const a = attrs[cell]!;
       const p4 = a & 15;
       const run = m.paletteCount
@@ -351,7 +369,7 @@ function fillPlane(
   }
   if (patterns.size > 256)
     no(
-      `${patterns.size - 1} different background tiles (flips count apart); the NES holds 255 and a blank one`,
+      `${patterns.size} different background tiles (flips and the empty one count); the pattern table holds 256`,
     );
   ppu.setScrollSplits(splits);
   // Nametables 0 1 / 2 3: tiles, then attribute bytes.
@@ -362,7 +380,7 @@ function fillPlane(
     for (let ty = 0; ty < 30; ty++)
       for (let tx = 0; tx < 32; tx++) {
         const p = plane[(ty0 + ty) * 64 + tx0 + tx]!;
-        bytes[ty * 32 + tx] = p > 0 && p < 256 ? p : 0;
+        bytes[ty * 32 + tx] = p >= 0 && p < 256 ? p : 0;
         const pal = block[((ty0 + ty) >> 1) * 32 + ((tx0 + tx) >> 1)]!;
         if (pal > 0)
           bytes[960 + (ty >> 2) * 8 + (tx >> 2)]! |= pal << ((tx & 2 ? 2 : 0) + (ty & 2 ? 4 : 0));

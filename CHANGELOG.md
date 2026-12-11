@@ -125,6 +125,14 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   `NES_SYSTEM_PALETTE` is `NES_COLORS` as the renderer's `[r, g, b]` list. Random frames
   that keep to `STYLE_NES_STRICT` convert and `PpuRenderer` draws them to the same pixels.
   Tests: `tests/synthetic/stage-to-nes.test.mjs`.
+- More render2d style rules, closing what stageToNes found: `draws` (allowed kinds of
+  draw, `STYLE_DRAWS`), `indexedArt`, `tint`, `spriteArea`, `spriteSizes.oneSize`,
+  `tileCount.countEmpty`, the `frontLayer` and `tileFlip` effects, and the check-only
+  `onePalette`, `paletteRanges`, `scrollPlane` and `clip`. `STYLE_NES_STRICT` uses them all:
+  a frame none of its check-only rules reports converts with `stageToNes` and draws the
+  same on the NES renderer (200 random frames full of violations in the test).
+  `stageToNes` maps colours through the frame's palette rule and keeps alpha-0 sprites in
+  OAM. `PaletteMap` is exported.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

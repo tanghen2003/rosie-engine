@@ -141,13 +141,25 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 
 NES / SNES 的翻譯層（Phase 13）畫出的每一幀都符合自己的 STRICT 新規則：隨機狀態比對時同時檢查（NES 30 個、SNES 40 個），也就是「console 畫得出來的，STRICT 都允許」。反方向也做了：`stageToNes(stage)`（`packages/nes/src/StageToNes.ts`，測試在 `tests/synthetic/stage-to-nes.test.mjs`）把一幀 render2d 畫面轉成 `VirtualPpu` 狀態（CHR、四個 nametable、attribute、palette RAM、OAM、捲動和 split），再用舊的 `PpuRenderer` 畫出來逐 pixel 比對。60 個符合 STRICT 的隨機畫面（背景加 lineScroll、翻轉、包裝或不包裝的 map、最多 80 個 sprite、前後層、左 8 遮罩）全部轉換成功且 pixel 相同；被 sprite 上限丟掉的也丟得一樣。
 
-轉不了時會說原因。這些原因也找出了 **STRICT 還沒擋住、但 NES 做不到的事**，之後可以補成規則：
+轉不了時會說原因。這些原因找出的缺口已經補成規則，加進 `STYLE_NES_STRICT`：
 
-- `rect`、`line`、RGBA 圖、`sprite: false` 的圖（包括 `text`）：STRICT 允許，但 NES 只有 tile 和 sprite。
-- sprite 在第 0 行或更上面、或部分超出左邊：NES 的 sprite 從第 1 行開始，X 只能 0..255。
-- 8×8 和 8×16 混用：NES 一幀只能一種尺寸，8×8 會被當成 16 行高，可能讓某行超過 8 個。
-- 背景的 16×16 色盤區塊要對齊 512×480 的捲動平面：寬或高是奇數格的 map 包裝起來會錯位；同一行顯示相距 512 pixel 的內容也放不進平面。
-- 背景只能用色盤 run 0..3、sprite 只能用 4..7（`subPalettes` 目前允許兩邊都用 0..7），而且所有畫面要共用同一份 32 色 palette RAM。翻譯層的 sprite 畫成整張平面（`sprite: false`），所以 sprite 的規則由 `nesSpriteLine` / `snesSpriteLine` 本身保證，不經過風格規則。
+| 規則                                  | 管什麼                                       | NES（STRICT）            | enforce 時     |
+| ------------------------------------- | -------------------------------------------- | ------------------------ | -------------- |
+| `draws`                               | 允許哪幾種畫法                               | 只有 `tilemap`、`sprite` | 其他的不畫     |
+| `indexedArt`                          | 圖和 tileset 要是 indexed、index 0 透明      | 開                       | 不畫           |
+| `tint`                                | 染色                                         | 不允許                   | 不染色         |
+| `spriteArea`                          | sprite 的左上角範圍                          | x ≥ 0、y ≥ 1             | 不畫           |
+| `spriteSizes.oneSize`                 | 一幀只用一種 sprite 尺寸                     | 開                       | 其他尺寸不畫   |
+| `tileCount.countEmpty`                | 空格也算一種 tile                            | 開                       | （只能 check） |
+| `effects` 的 `frontLayer`、`tileFlip` | tile 的前後層、翻轉                          | 不允許                   | 拿掉           |
+| `onePalette`                          | 一幀共用一份色盤                             | 開                       | 只能 check     |
+| `paletteRanges`                       | tilemap / sprite 能用的色號                  | 0–15 / 16–31             | 只能 check     |
+| `scrollPlane`                         | 顯示的格子要放得進捲動平面，區塊色盤對齊平面 | 512×480、16              | 只能 check     |
+| `clip`                                | clip 只能是整個畫面或左邊遮 8                | 0 或 8                   | 只能 check     |
+
+顏色不另立規則：轉換先套用 frame 的色盤規則（和 Stage 的畫面一樣，最接近的 NES 顏色），所以任何顏色都行。
+
+**保證：** `STYLE_NES_STRICT` 的規則大多是 enforce（自動修正），五條只能 check（`tileCount`、`onePalette`、`paletteRanges`、`scrollPlane`、`clip`）。只要這五條沒有報告，畫面就一定能轉成 `VirtualPpu`，而且 `PpuRenderer` 畫出一樣的 pixel。測試用 200 個故意加了各種違規的隨機畫面驗證這件事（`stage-to-nes.test.mjs`）：171 個符合條件，全部轉換成功並逐 pixel 相同，其中 50 個完全沒有違規。翻譯層的 sprite 畫成整張平面（`sprite: false`），所以 sprite 的規則由 `nesSpriteLine` / `snesSpriteLine` 本身保證，不經過風格規則。
 
 規則的名稱和 `PLAN-limits.md` 的 `limits` 盡量一致，讓「正統模式」和「風格模式」用同一套詞。
 

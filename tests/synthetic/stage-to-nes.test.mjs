@@ -14,6 +14,8 @@ import {
   tileset,
   tileMap,
   tileAttr,
+  paletteLines,
+  rgba,
 } from '@rosie-engine/render2d';
 
 let checks = 0;
@@ -45,16 +47,26 @@ const indices = (n, zeros = 3) => {
   return a;
 };
 
-// ---- random frames that keep to STYLE_NES_STRICT ----
+// ---- the guarantee: a STRICT frame converts ----
+// Random frames full of things the NES cannot do. STYLE_NES_STRICT enforces most of its
+// rules (it leaves out what breaks them); five are only checked. Whenever none of those
+// five reports anything, the frame converts and PpuRenderer draws the same pixels.
+const CHECK_ONLY = ['tileCount', 'onePalette', 'paletteRanges', 'scrollPlane', 'clip'];
+// A quarter of the frames have no noise at all.
+let noisy = true;
+const odd = (p) => noisy && rnd(1000) < p * 1000;
 let converted = 0,
-  cases = 0,
-  dropped = 0;
-for (let k = 0; k < 60; k++) {
+  clean = 0,
+  refused = 0,
+  fixedUp = 0;
+for (let k = 0; k < 200; k++) {
+  noisy = k % 4 !== 0;
   const pal = new Palette(Array.from({ length: 32 }, nesColor));
+  if (odd(0.2)) pal.set(5, rgba(rnd(256), rnd(256), rnd(256))); // not an NES colour
   const stage = new Stage(256, 240, STYLE_NES_STRICT);
-  stage.begin(nesColor());
+  stage.begin(odd(0.2) ? rgba(rnd(256), rnd(256), rnd(256)) : nesColor());
   if (k % 7 === 3) stage.clip(8, 0, 248, 240);
-  // Background: 64 tiles, a map with one palette per 2x2 cells (16x16), random flips.
+  // Background: 64 tiles, a map with one palette per 2x2 cells (16x16).
   if (k % 9 !== 8) {
     const art = new IndexedImage(128, 32, indices(128 * 32), { palette: pal });
     const [mw, mh] = [
@@ -63,18 +75,20 @@ for (let k = 0; k < 60; k++) {
       [40, 36],
       [20, 20],
       [96, 12],
-    ][k % 5];
+      [33, 31], // odd: wraps out of line with the plane
+    ][k % 6];
     const tiles = [],
       attrs = [];
-    const blockPal = Array.from({ length: (mw >> 1) * (mh >> 1) }, () => rnd(4));
+    const blockPal = Array.from({ length: ((mw + 1) >> 1) * ((mh + 1) >> 1) }, () => rnd(4));
     for (let y = 0; y < mh; y++)
       for (let x = 0; x < mw; x++) {
         tiles.push(rnd(5) ? 1 + rnd(64) : 0);
         attrs.push(
           tileAttr({
-            palette: blockPal[(y >> 1) * (mw >> 1) + (x >> 1)],
-            flipX: !rnd(4),
-            flipY: !rnd(5),
+            palette: odd(0.002) ? rnd(4) : blockPal[(y >> 1) * ((mw + 1) >> 1) + (x >> 1)],
+            flipX: odd(0.1),
+            flipY: odd(0.05),
+            front: odd(0.05),
           }),
         );
       }
@@ -88,40 +102,87 @@ for (let k = 0; k < 60; k++) {
       }
       return v;
     };
-    stage.tilemap(tileset(art, 8), tileMap(mw, mh, tiles, attrs), {
+    const ts = tileset(art, 8),
+      map = tileMap(mw, mh, tiles, attrs);
+    stage.tilemap(ts, map, {
       paletteSize: 4,
+      paletteOffset: odd(0.05) ? 16 : 0,
       scrollX: rnd(2000) - 1000,
       scrollY: rnd(2000) - 1000,
       wrap: k % 4 === 1 ? false : true,
-      lineScrollX: lines(200),
+      lineScrollX: lines(odd(0.1) ? 600 : 200),
       lineScrollY: lines(100),
+      frontLayer: odd(0.3) ? 2 : undefined,
+      mosaic: odd(0.1) ? 3 : 1,
+      paletteLines: odd(0.1)
+        ? paletteLines([{ line: 50, index: 2, color: nesColor() }])
+        : undefined,
     });
+    if (odd(0.2)) stage.tilemap(ts, tileMap(4, 4), { paletteSize: 4 }); // a second background
   }
-  // Sprites: all 8x8, all 8x16 or (sparse) mixed; in front of or behind the background.
-  const kind = k % 3; // 0: 8x8, 1: 8x16, 2: mixed
-  const n = kind === 2 ? rnd(6) : rnd(80);
+  // Sprites: all 8x8 or all 8x16, now and then another size, in front of or behind the
+  // background, with odd ones: tinted, see-through, row 0, off the left edge, RGBA...
+  const tall = k % 2 === 1;
+  const n = noisy ? rnd(80) : rnd(40);
+  // Breaking a checked rule (a palette of its own, a background run): one sprite, now and then.
+  const oddPalette = odd(0.05),
+    oddRun = odd(0.05);
   for (let i = 0; i < n; i++) {
-    const h = kind === 0 ? 8 : kind === 1 ? 16 : rnd(2) ? 8 : 16;
-    const img = new IndexedImage(8, h, indices(8 * h), { palette: pal });
-    // Crowd a band of rows now and then, to hit the 8-per-line limit.
-    const y = i % 4 === 0 ? 100 + rnd(12) : 1 + rnd(235);
-    stage.image(img.frame(), rnd(252), y, {
+    const h = odd(0.03) ? (tall ? 8 : 16) : tall ? 16 : 8;
+    const w = odd(0.02) ? 16 : 8;
+    const img = odd(0.02)
+      ? new Image2d(w, h, new Uint32Array(w * h).fill(nesColor()))
+      : new IndexedImage(w, h, indices(w * h), {
+          palette: i === 0 && oddPalette ? new Palette([0, nesColor()]) : pal,
+        });
+    const y = odd(0.02) ? -rnd(8) : noisy && i % 4 === 0 ? 100 + rnd(12) : 1 + rnd(235);
+    const x = odd(0.02) ? -rnd(8) : rnd(252);
+    stage.image(img.frame(), x, y, {
       layer: rnd(3) ? 1 : -1,
-      paletteOffset: 16 + rnd(4) * 4,
+      paletteOffset:
+        img instanceof IndexedImage ? (i === 0 && oddRun ? 4 : 16 + rnd(4) * 4) : undefined,
       flipX: !rnd(3),
       flipY: !rnd(3),
+      tint: odd(0.02) ? rgba(200, 100, 50) : undefined,
+      alpha: odd(0.03) ? 8 : odd(0.02) ? 0 : 16,
+      angle: odd(0.02) ? 512 : 0,
+      sprite: !odd(0.02),
+      math: odd(0.02),
     });
   }
-  const v = stage.violations.filter((x) => !['spritesPerLine', 'spritesPerFrame'].includes(x.rule));
-  eq(v, [], `case ${k}: keeps to the style`);
-  dropped += stage.violations.length - v.length;
-  cases++;
+  if (odd(0.1)) stage.rect(10, 10, 30, 20, nesColor());
+  if (odd(0.05)) {
+    stage.clip(20, 20, 100, 100); // not a clip the NES can make
+    stage.image(
+      new IndexedImage(8, tall ? 16 : 8, indices(tall ? 128 : 64), { palette: pal }).frame(),
+      30,
+      30,
+      {
+        paletteOffset: 16,
+      },
+    );
+  }
+  if (odd(0.05)) stage.composite({ brightness: 8 });
+  if (odd(0.05)) stage.lineBackground(Array.from({ length: 240 }, () => nesColor()));
+
+  const v = stage.violations;
+  if (v.length === 0) clean++;
+  else fixedUp++;
+  if (v.some((x) => CHECK_ONLY.includes(x.rule))) {
+    refused++;
+    continue;
+  }
   const reasons = same(stage, `case ${k}`);
-  if (reasons) assert.fail(`case ${k} did not convert: ${reasons.join('; ')}`);
+  if (reasons)
+    assert.fail(
+      `case ${k} keeps to STRICT (${v.map((x) => x.rule).join(', ') || 'no violations'}) but did not convert: ${reasons.join('; ')}`,
+    );
   converted++;
 }
-eq(converted, cases);
-ok(dropped >= 10, `some cases drop sprites past the limits (${dropped})`);
+ok(converted >= 100, `${converted} of 200 frames convert`);
+ok(clean >= 20, `${clean} frames with no violations at all`);
+ok(refused >= 20, `${refused} frames break a checked rule`);
+ok(fixedUp - refused >= 30, 'frames that convert only after the enforced rules fixed them');
 
 // ---- what the NES cannot show: the reasons ----
 const plain = () => {
@@ -263,14 +324,23 @@ const bgArt = new IndexedImage(16, 8, new Uint8Array(128).fill(1), { palette: pa
 }
 {
   // 8x8 and 8x16 together: the 8x8 ones are 16 rows tall to the NES, which can crowd a
-  // line the frame did not crowd.
-  const s = new Stage(256, 240, STYLE_NES_STRICT);
-  s.begin(NES_COLORS[0x0f]);
-  s.image(sprite(16).frame(), 0, 100, { paletteOffset: 16 });
-  for (let i = 0; i < 8; i++) s.image(sprite().frame(), 16 + i * 16, 92, { paletteOffset: 16 });
-  for (let i = 0; i < 7; i++) s.image(sprite().frame(), 16 + i * 16, 101, { paletteOffset: 16 });
-  eq(s.violations, [], 'the frame keeps to the style');
-  has(s, /does not drop the ones the NES drops/, 'padding crowds a line');
+  // line the frame did not crowd. STRICT allows one sprite size per frame.
+  const draw = (s) => {
+    s.begin(NES_COLORS[0x0f]);
+    s.image(sprite(16).frame(), 0, 100, { paletteOffset: 16 });
+    for (let i = 0; i < 8; i++) s.image(sprite().frame(), 16 + i * 16, 92, { paletteOffset: 16 });
+    for (let i = 0; i < 7; i++) s.image(sprite().frame(), 16 + i * 16, 101, { paletteOffset: 16 });
+    return s;
+  };
+  has(draw(new Stage(256, 240)), /does not drop the ones the NES drops/, 'padding crowds a line');
+  const strict = draw(new Stage(256, 240, STYLE_NES_STRICT));
+  eq(
+    strict.violations.map((v) => [v.rule, v.count]),
+    [['spriteSizes', 15]],
+  );
+  eq(same(strict, 'one size'), null, 'STRICT leaves the 8x8 ones out, and it converts');
 }
 
-console.log(`stage to NES: ${checks} checks (${converted} random frames converted)`);
+console.log(
+  `stage to NES: ${checks} checks (${converted} of 200 random frames converted, ${clean} with no violations)`,
+);

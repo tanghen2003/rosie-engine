@@ -19,6 +19,8 @@ import {
   STYLE_NES_STRICT,
   STYLE_SNES_STRICT,
   STYLE_EFFECTS,
+  NES_COLORS,
+  BitmapFont,
 } from '@rosie-engine/render2d';
 
 let checks = 0;
@@ -47,7 +49,7 @@ const BOX = solid(8, 8, WHITE);
   for (const k of Object.keys(STYLE_NES)) ok(k in STYLE_NES_STRICT, `NES strict keeps ${k}`);
   for (const k of Object.keys(STYLE_SNES)) ok(k in STYLE_SNES_STRICT, `SNES strict keeps ${k}`);
   eq(STYLE_NES_STRICT.effects.allowed, ['lineScroll']);
-  eq(STYLE_EFFECTS.length, 8);
+  eq(STYLE_EFFECTS.length, 10);
   const bad = (style, re) => throws(() => new Stage(8, 8, style), re);
   bad({ tileCount: { mode: 'enforce', limit: 4 } }, /tileCount can only be 'check'/);
   bad({ effects: { mode: 'check', allowed: ['sparkles'] } }, /unknown style effect "sparkles"/);
@@ -293,6 +295,240 @@ const BOX = solid(8, 8, WHITE);
   }
 }
 
+// ---- draws, indexedArt, tint, spriteArea, oneSize ----
+{
+  const ip = new Palette(Array.from({ length: 32 }, (_, i) => NES_COLORS[i]));
+  const ix = (w, h, o = {}) =>
+    new IndexedImage(w, h, new Uint8Array(w * h).fill(1), { palette: ip, ...o });
+  const pic = (style, draw) => {
+    const s = new Stage(32, 32, style);
+    s.begin(BLACK);
+    draw(s);
+    return s;
+  };
+  // draws
+  const shapes = (s) => {
+    s.rect(0, 0, 4, 4, RED);
+    s.line(0, 8, 8, 8, RED);
+    s.image(BOX.frame(), 16, 0, { sprite: false });
+    s.image(BOX.frame(), 16, 16);
+  };
+  const dc = pic({ draws: { mode: 'check', allowed: ['sprite'] } }, shapes);
+  eq(rules(dc), [['draws', 3]]);
+  eq(dc.violations[0].message, 'rect is not allowed (allowed: sprite)');
+  const de = pic({ draws: { mode: 'enforce', allowed: ['sprite'] } }, shapes);
+  eq([de.commands, px(de, 0, 0), px(de, 16, 16)], [1, BLACK, WHITE]);
+  const dt = pic({ draws: { mode: 'enforce', allowed: [] } }, (s) =>
+    s.tilemap(tileset(BOX, 8), tileMap(1, 1, [1])),
+  );
+  eq([rules(dt), dt.commands], [[['draws', 1]], 0]);
+  // text: one report per call; enforce draws no glyph but still measures.
+  const font = new BitmapFont(solid(1, 1, WHITE), { width: 1, height: 1, chars: 'a' });
+  const tc = pic({ draws: { mode: 'check', allowed: ['sprite'] } }, (s) =>
+    s.text(font, 'aaa', 0, 0),
+  );
+  eq([rules(tc), tc.commands, px(tc, 2, 0)], [[['draws', 1]], 3, WHITE]);
+  const te = new Stage(8, 8, { draws: { mode: 'enforce', allowed: ['sprite'] } });
+  te.begin();
+  eq([te.text(font, 'aaa', 0, 0), te.commands], [3, 0]);
+  // indexedArt
+  const art = (s) => {
+    s.image(BOX.frame(), 0, 0);
+    s.image(ix(8, 8).frame(), 8, 0);
+    s.image(ix(8, 8, { transparentZero: false }).frame(), 16, 0);
+    s.tilemap(tileset(BOX, 8), tileMap(1, 1, [1]), { layer: -1 });
+  };
+  eq(rules(pic({ indexedArt: 'check' }, art)), [['indexedArt', 3]]);
+  eq(pic({ indexedArt: 'enforce' }, art).commands, 1);
+  // tint
+  const tinted = (s) => s.image(BOX.frame(), 0, 0, { tint: RED });
+  eq(
+    [rules(pic({ tint: 'check' }, tinted)), px(pic({ tint: 'check' }, tinted), 0, 0)],
+    [[['tint', 1]], RED],
+  );
+  eq(px(pic({ tint: 'enforce' }, tinted), 0, 0), WHITE);
+  // spriteArea
+  const edge = (s) => {
+    s.image(BOX.frame(), -2, 5);
+    s.image(BOX.frame(), 10, 0);
+    s.image(BOX.frame(), 20, 1);
+    s.image(BOX.frame(), -2, 20, { sprite: false });
+  };
+  const ac = pic({ spriteArea: { mode: 'check', left: 0, top: 1 } }, edge);
+  eq(
+    [rules(ac), ac.violations[0].message],
+    [[['spriteArea', 2]], 'a sprite at (-2, 5); sprites start at x 0, y 1'],
+  );
+  eq(pic({ spriteArea: { mode: 'enforce', left: 0, top: 1 } }, edge).commands, 2);
+  // spriteSizes oneSize: the first sprite sets the frame's size.
+  const sizes = {
+    sizes: [
+      [8, 8],
+      [8, 16],
+    ],
+    oneSize: true,
+  };
+  const mixed = (s) => {
+    s.image(solid(8, 16, WHITE).frame(), 0, 0);
+    s.image(BOX.frame(), 8, 0);
+    s.image(BOX.frame(), 16, 0, { sprite: false });
+  };
+  const oc = pic({ spriteSizes: { mode: 'check', ...sizes } }, mixed);
+  eq(
+    [rules(oc), oc.violations[0].message],
+    [[['spriteSizes', 1]], "a 8x8 image; this frame's sprites are 8x16"],
+  );
+  eq(pic({ spriteSizes: { mode: 'enforce', ...sizes } }, mixed).commands, 2);
+}
+
+// ---- frontLayer and tileFlip effects, tileCount countEmpty ----
+{
+  const two = new Image2d(16, 8);
+  for (let y = 0; y < 8; y++)
+    for (let x = 0; x < 16; x++) two.pixels[y * 16 + x] = x < 4 ? RED : x < 8 ? GREEN : BLUE;
+  const ts = tileset(two, 8);
+  const map = tileMap(2, 1, [1, 2], [tileAttr({ flipX: true }), tileAttr({ front: true })]);
+  const pic = (mode) => {
+    const s = new Stage(16, 8, { effects: { mode, allowed: [] } });
+    s.begin(BLACK);
+    s.tilemap(ts, map, { frontLayer: 4 });
+    return s;
+  };
+  const c = pic('check');
+  eq(rules(c), [['effects', 2]], 'frontLayer and one flipped cell');
+  eq([px(c, 0, 0), px(c, 7, 0)], [GREEN, RED], 'check draws the flip');
+  const e = pic('enforce');
+  eq([px(e, 0, 0), px(e, 7, 0), e.commands], [RED, GREEN, 1], 'enforce: unflipped, one layer');
+  eq(map.attrs[0], tileAttr({ flipX: true }), "the game's map is not changed");
+  const s = new Stage(32, 8, { tileCount: { mode: 'check', limit: 2, countEmpty: true } });
+  s.begin();
+  s.tilemap(ts, tileMap(4, 1, [1, 2, 0, 1]));
+  eq(rules(s), [['tileCount', 1]], 'the empty cell counts');
+}
+
+// ---- onePalette, paletteRanges ----
+{
+  const a = new Palette(Array.from({ length: 32 }, (_, i) => NES_COLORS[i]));
+  const b = new Palette(Array.from({ length: 32 }, (_, i) => NES_COLORS[i]));
+  const c = new Palette(Array.from({ length: 32 }, (_, i) => NES_COLORS[63 - i]));
+  const img = (p) => new IndexedImage(8, 8, new Uint8Array(64).fill(3), { palette: p });
+  const s = new Stage(32, 16, {
+    onePalette: 'check',
+    paletteRanges: { mode: 'check', tilemap: [0, 15], sprite: [16, 31] },
+  });
+  s.begin();
+  s.image(img(a).frame(), 0, 0, { paletteOffset: 16 });
+  s.image(img(b).frame(), 8, 0, { paletteOffset: 28 }); // same colours, another Palette
+  s.image(img(a).frame(), 16, 0, { paletteOffset: 12 }); // 12..15: tile colours
+  s.image(img(c).frame(), 24, 0, { paletteOffset: 16 }); // other colours
+  s.image(img(a).frame(), 0, 8, { paletteOffset: 30 }); // 30..33: past 31
+  s.tilemap(tileset(img(a), 8), tileMap(2, 1, [1, 1], [0, tileAttr({ palette: 4 })]), {
+    paletteSize: 4,
+  });
+  eq(rules(s), [
+    ['paletteRanges', 3],
+    ['onePalette', 1],
+  ]);
+  eq(s.violations[0].message, 'tilemap colours outside 0..15');
+  const only = new Stage(32, 8, { paletteRanges: { mode: 'check', sprite: [16, 31] } });
+  only.begin();
+  only.image(img(a).frame(), 16, 0, { paletteOffset: 12 });
+  eq(only.violations[0].message, 'sprite colours outside 16..31 (palette offset 12)');
+  throws(() => new Stage(8, 8, { onePalette: 'enforce' }), /onePalette can only be 'check'/);
+  throws(
+    () => new Stage(8, 8, { paletteRanges: { mode: 'check', sprite: [9, 3] } }),
+    /first is past last/,
+  );
+  throws(
+    () => new Stage(8, 8, { paletteRanges: { mode: 'check', sprite: [9] } }),
+    /is \[first, last\]/,
+  );
+}
+
+// ---- scrollPlane ----
+{
+  const ip = new Palette(Array.from({ length: 16 }, (_, i) => NES_COLORS[i]));
+  const ts = tileset(new IndexedImage(16, 8, new Uint8Array(128).fill(1), { palette: ip }), 8);
+  const rule = { scrollPlane: { mode: 'check', width: 64, height: 16, block: 16 } };
+  const pic = (map, o = {}) => {
+    const s = new Stage(64, 16, rule);
+    s.begin();
+    s.tilemap(ts, map, { paletteSize: 4, ...o });
+    return s;
+  };
+  // A map the size of the plane, scrolled anywhere: fine.
+  const fits = tileMap(8, 2, [1, 2, 1, 2, 1, 2, 1, 2, 2, 1, 2, 1, 2, 1, 2, 1]);
+  eq(rules(pic(fits, { scrollX: 37, scrollY: -5 })), []);
+  // A 10-cell-wide map: its repeat lands on the plane out of line.
+  const wide = tileMap(
+    10,
+    2,
+    Array.from({ length: 20 }, (_, i) => 1 + (i % 3 === 0 ? 1 : 0)),
+  );
+  const r = pic(wide, { scrollX: 44 }); // nine cells show: the first and last share a plane column
+  eq(
+    rules(r).map(([n]) => n),
+    ['scrollPlane'],
+  );
+  eq(r.violations[0].message, 'different cells shown at one place of the 64x16 plane');
+  // Two palettes in one 16x16 block of the plane.
+  const blocks = tileMap(8, 2, Array(16).fill(1), [
+    0,
+    tileAttr({ palette: 1 }),
+    ...Array(14).fill(0),
+  ]);
+  eq(pic(blocks).violations[0].message, 'two palettes in one 16x16 block of the plane');
+  throws(
+    () => new Stage(8, 8, { scrollPlane: { mode: 'enforce', width: 8, height: 8 } }),
+    /can only be 'check'/,
+  );
+}
+
+// ---- clip ----
+{
+  const pic = (draw) => {
+    const s = new Stage(32, 16, { clip: { mode: 'check', lefts: [0, 8] } });
+    s.begin();
+    draw(s);
+    return rules(s);
+  };
+  eq(
+    pic((s) => (s.clip(8, 0, 24, 16), s.image(BOX.frame(), 8, 0), s.image(BOX.frame(), 16, 0))),
+    [],
+  );
+  eq(
+    pic((s) => (s.clip(0, 0, 20, 16), s.image(BOX.frame(), 0, 0))),
+    [['clip', 1]],
+    'right edge',
+  );
+  eq(
+    pic((s) => {
+      s.image(BOX.frame(), 0, 0);
+      s.clip(8, 0, 24, 16);
+      s.image(BOX.frame(), 8, 0);
+    }),
+    [['clip', 1]],
+    'two lefts for images',
+  );
+  throws(
+    () => new Stage(8, 8, { clip: { mode: 'enforce', lefts: [0] } }),
+    /clip can only be 'check'/,
+  );
+}
+
+// ---- validation of the new rules ----
+{
+  const bad = (style, re) => throws(() => new Stage(8, 8, style), re);
+  bad({ draws: { mode: 'check', allowed: ['sprites'] } }, /unknown style draw "sprites"/);
+  bad({ draws: { mode: 'check' } }, /draws needs a list/);
+  bad({ indexedArt: 'yes' }, /indexedArt must be/);
+  bad({ tint: 'no' }, /tint must be/);
+  bad({ spriteArea: { mode: 'check', left: 0.5, top: 0 } }, /spriteArea left and top/);
+  bad({ scrollPlane: { mode: 'check', width: 0, height: 8 } }, /scrollPlane size/);
+  bad({ scrollPlane: { mode: 'check', width: 8, height: 8, block: 0 } }, /scrollPlane block/);
+  bad({ clip: { mode: 'check', lefts: [-1] } }, /clip lefts/);
+}
+
 // ---- the strict presets on a frame that keeps to them ----
 {
   const s = new Stage(256, 240, STYLE_NES_STRICT);
@@ -305,7 +541,10 @@ const BOX = solid(8, 8, WHITE);
     lineScrollX: Array.from({ length: 240 }, (_, y) => (y < 32 ? 0 : 7)),
   });
   for (let i = 0; i < 64; i++)
-    s.image(img.frame(), (i % 8) * 32, Math.floor(i / 8) * 24, { palette: pal, paletteOffset: 16 });
+    s.image(img.frame(), (i % 8) * 32, 1 + Math.floor(i / 8) * 24, {
+      palette: pal,
+      paletteOffset: 16,
+    });
   eq(rules(s), [], 'a NES-shaped frame has no violations');
 }
 

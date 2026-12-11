@@ -55,8 +55,32 @@
 //                   (lineScrollX/Y), paletteLines, lineBackground, affine (and
 //                   affineLines), colorMath (math, a screen other than main, composite's
 //                   math), brightness, mosaic, window (a command's window, composite's
-//                   colorWindow). enforce: the effect is left out (a sub-screen-only
-//                   command then does not show).
+//                   colorWindow), frontLayer (a tilemap's front cells), tileFlip (cells
+//                   with flip bits). enforce: the effect is left out (a sub-screen-only
+//                   command then does not show; flipped cells draw unflipped).
+//   draws           the kinds of draw a frame may use, from StyleDraw: tilemap, sprite
+//                   (image), image (sprite: false, output), text, rect, line. enforce:
+//                   others are not drawn.
+//   indexedArt      images and tilesets must be IndexedImage with index 0 transparent.
+//                   enforce: others are not drawn.
+//   tint            the tint option. enforce: drawn untinted.
+//   spriteArea      sprites (images, sprite: true) must start at x >= left and
+//                   y >= top (the NES: X 0..255, nothing on row 0). enforce: others are
+//                   not drawn.
+//   onePalette      every indexed draw in a frame uses the same colours (the console's
+//                   one palette memory). Only 'check'.
+//   paletteRanges   the colour indices tilemaps and sprites may reach, [first, last]
+//                   (the NES: tiles 0..15, sprites 16..31). Only 'check'.
+//   scrollPlane     a tilemap's cells that show must fit a width x height plane: two
+//                   cells the picture shows at the same place in the plane (world
+//                   position modulo its size) must be the same tile, and with `block`
+//                   each block x block area of the plane takes one palette number
+//                   (non-empty cells). Only 'check'.
+//   clip            a draw's clip is the whole picture or all of it right of one of
+//                   `lefts`, and all tilemaps (all images) of a frame use the same one.
+//                   Only 'check'.
+//   spriteSizes.oneSize: all sprites of a frame have one size, set by the first drawn.
+//   tileCount.countEmpty: an empty cell that shows counts as a tile (it needs one).
 //
 // colorsPerSprite for RGBA images is a build-time rule only (AssetSpec style): checking
 // colours of transformed, tinted images at run time would say little about the art.
@@ -75,7 +99,11 @@ type StyleEffect =
   | 'colorMath'
   | 'brightness'
   | 'mosaic'
-  | 'window';
+  | 'window'
+  | 'frontLayer'
+  | 'tileFlip';
+type StyleDraw = 'tilemap' | 'sprite' | 'image' | 'text' | 'rect' | 'line';
+const STYLE_DRAWS: readonly StyleDraw[] = ['tilemap', 'sprite', 'image', 'text', 'rect', 'line'];
 const STYLE_EFFECTS: readonly StyleEffect[] = [
   'lineScroll',
   'paletteLines',
@@ -85,6 +113,8 @@ const STYLE_EFFECTS: readonly StyleEffect[] = [
   'brightness',
   'mosaic',
   'window',
+  'frontLayer',
+  'tileFlip',
 ];
 type Style = {
   resolution?: {
@@ -102,11 +132,27 @@ type Style = {
   colorsPerTile?: { mode: RuleMode; limit: number };
   subPalettes?: { mode: RuleMode; count: number; size: number };
   spritesPerFrame?: { mode: RuleMode; limit: number };
-  spriteSizes?: { mode: RuleMode; sizes: readonly (readonly [number, number])[] };
-  tileCount?: { mode: 'check'; limit: number };
+  spriteSizes?: {
+    mode: RuleMode;
+    sizes: readonly (readonly [number, number])[];
+    oneSize?: boolean;
+  };
+  tileCount?: { mode: 'check'; limit: number; countEmpty?: boolean };
   paletteBlock?: { mode: RuleMode; size: number };
   backgroundLayers?: { mode: RuleMode; limit: number };
   effects?: { mode: RuleMode; allowed: readonly StyleEffect[] };
+  draws?: { mode: RuleMode; allowed: readonly StyleDraw[] };
+  indexedArt?: RuleMode;
+  tint?: RuleMode;
+  spriteArea?: { mode: RuleMode; left: number; top: number };
+  onePalette?: 'check';
+  paletteRanges?: {
+    mode: 'check';
+    tilemap?: readonly [number, number];
+    sprite?: readonly [number, number];
+  };
+  scrollPlane?: { mode: 'check'; width: number; height: number; block?: number };
+  clip?: { mode: 'check'; lefts: readonly number[] };
 };
 type StyleRuleName = keyof Style;
 
@@ -153,9 +199,13 @@ const STYLE_NES_LOOSE: Style = {
   palette: STYLE_NES.palette,
   tileSize: STYLE_NES.tileSize,
 };
-// STYLE_NES with the hardware limits past the look: 64 sprites of 8x8 or 8x16 (the NES
-// shows one of the two sizes per frame; draw bigger characters from several images), 256
-// background tiles, 16x16 attribute areas, one background, and only scroll splits.
+// STYLE_NES with the hardware limits past the look: only tiles and sprites, indexed art,
+// 64 sprites all 8x8 or all 8x16 (draw bigger characters from several images) from row 1
+// and X 0..255, 256 background tiles (an empty one included), 16x16 attribute areas on a
+// 512x480 plane, one background without flips or priority, one 32-colour palette
+// (tiles 0..15, sprites 16..31), only scroll splits, and only the left-8 mask as a clip.
+// A frame with no violations converts to the NES's picture unit (stageToNes in
+// @rosie-engine/nes) and draws the same there.
 const STYLE_NES_STRICT: Style = {
   ...STYLE_NES,
   spritesPerFrame: { mode: 'enforce', limit: 64 },
@@ -165,11 +215,20 @@ const STYLE_NES_STRICT: Style = {
       [8, 8],
       [8, 16],
     ],
+    oneSize: true,
   },
-  tileCount: { mode: 'check', limit: 256 },
+  tileCount: { mode: 'check', limit: 256, countEmpty: true },
   paletteBlock: { mode: 'enforce', size: 16 },
   backgroundLayers: { mode: 'enforce', limit: 1 },
   effects: { mode: 'enforce', allowed: ['lineScroll'] },
+  draws: { mode: 'enforce', allowed: ['tilemap', 'sprite'] },
+  indexedArt: 'enforce',
+  tint: 'enforce',
+  spriteArea: { mode: 'enforce', left: 0, top: 1 },
+  onePalette: 'check',
+  paletteRanges: { mode: 'check', tilemap: [0, 15], sprite: [16, 31] },
+  scrollPlane: { mode: 'check', width: 512, height: 480, block: 16 },
+  clip: { mode: 'check', lefts: [0, 8] },
 };
 const STYLE_SNES: Style = {
   // 224 rows, or 239 with the SNES's overscan setting.
@@ -310,6 +369,14 @@ function checkStyleRules(style: Style): Style {
         'paletteBlock',
         'backgroundLayers',
         'effects',
+        'draws',
+        'indexedArt',
+        'tint',
+        'spriteArea',
+        'onePalette',
+        'paletteRanges',
+        'scrollPlane',
+        'clip',
       ].includes(k)
     )
       throw new RangeError(`unknown style rule "${k}"`);
@@ -394,6 +461,46 @@ function checkStyleRules(style: Style): Style {
       if (!STYLE_EFFECTS.includes(e))
         throw new RangeError(`unknown style effect "${String(e)}" (${STYLE_EFFECTS.join(', ')})`);
   }
+  const checkOnlyRule = (m: unknown, name: string) => {
+    if (m !== 'check') throw new RangeError(`style ${name} can only be 'check', not ${String(m)}`);
+  };
+  if (style.draws) {
+    mode(style.draws.mode, 'draws');
+    if (!Array.isArray(style.draws.allowed))
+      throw new RangeError('style draws needs a list (it may be empty)');
+    for (const d of style.draws.allowed)
+      if (!STYLE_DRAWS.includes(d))
+        throw new RangeError(`unknown style draw "${String(d)}" (${STYLE_DRAWS.join(', ')})`);
+  }
+  if (style.indexedArt) mode(style.indexedArt, 'indexedArt');
+  if (style.tint) mode(style.tint, 'tint');
+  if (style.spriteArea) {
+    mode(style.spriteArea.mode, 'spriteArea');
+    ints([style.spriteArea.left, style.spriteArea.top], 'spriteArea left and top', -4096, 4096);
+  }
+  if (style.onePalette) checkOnlyRule(style.onePalette, 'onePalette');
+  if (style.paletteRanges) {
+    const r = style.paletteRanges;
+    checkOnlyRule(r.mode, 'paletteRanges');
+    for (const k of ['tilemap', 'sprite'] as const) {
+      const v = r[k];
+      if (v === undefined) continue;
+      if (!Array.isArray(v) || v.length !== 2)
+        throw new RangeError(`style paletteRanges ${k} is [first, last]`);
+      ints(v, `paletteRanges ${k}`, 0, 255);
+      if (v[0] > v[1]) throw new RangeError(`style paletteRanges ${k}: first is past last`);
+    }
+  }
+  if (style.scrollPlane) {
+    const r = style.scrollPlane;
+    checkOnlyRule(r.mode, 'scrollPlane');
+    ints([r.width, r.height], 'scrollPlane size', 1, 65536);
+    if (r.block !== undefined) ints([r.block], 'scrollPlane block', 1, 4096);
+  }
+  if (style.clip) {
+    checkOnlyRule(style.clip.mode, 'clip');
+    ints(style.clip.lefts, 'clip lefts', 0, 4096);
+  }
   return style;
 }
 
@@ -436,6 +543,8 @@ export {
   STYLE_SNES_STRICT,
   StyleEffect,
   STYLE_EFFECTS,
+  StyleDraw,
+  STYLE_DRAWS,
   checkOnly,
   styleReport,
   PaletteMap,

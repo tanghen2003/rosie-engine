@@ -39,6 +39,9 @@ export {
   STYLE_SNES_STRICT,
   StyleEffect,
   STYLE_EFFECTS,
+  StyleDraw,
+  STYLE_DRAWS,
+  PaletteMap,
   checkOnly,
   styleReport,
 } from './Style.js';
