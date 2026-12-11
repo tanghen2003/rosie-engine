@@ -85,17 +85,11 @@ class SoftwareRenderer {
   readonly bytes: Uint8ClampedArray;
   // Where draws go and the per-pixel marks they leave (composite).
   private target: Uint32Array;
-
   private mark: Uint8Array | null = null;
-
   private markValue = 0;
-
   private mathMask: Uint8Array | null = null;
-
   private subBuf: Uint32Array | null = null;
-
   private subCover: Uint8Array | null = null;
-
   private mosaicBuf: Uint32Array | null = null;
 
   // Draws one command into this.target (through a buffer for mosaic and windows).

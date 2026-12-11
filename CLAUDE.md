@@ -16,7 +16,8 @@ replays identically. It is a portfolio project: keep it readable and well tested
   points: `index`, `retro`, `lint`. Imports no other package.
 - `packages/render2d`: the modern 2D renderer. `Stage` takes the drawing calls,
   `StyleChecker` applies the optional style rules (`Style.ts`), `SoftwareRenderer` and
-  `StageGl` draw a `StageFrame` (the backend contract, `StageFrame.ts`). Knows no console.
+  `StageGl` draw a `StageFrame` (the backend contract, `StageFrame.ts`). The drawing options
+  and their checks are in `StageOptions.ts`. Knows no console.
 - `packages/nes`, `packages/snes`: the virtual consoles and their own renderers
   (`PpuRenderer`, `SnesRenderer`, the default and the reference). Their render2d side
   (`drawNesTo`, `useNesRender2d`, `stageToNes`, the `STYLE_NES*` / `STYLE_SNES*` presets,
@@ -82,7 +83,7 @@ suite prints a `PASS` line or a check count. Tests import the built `dist/`, so 
     named helpers by step (check, walk, write), not into arbitrary pieces.
   - A source file: aim for 500 lines at most, never over 800. Past that, split by
     responsibility, the way `Stage.ts` became `Stage`, `StyleChecker`, `SoftwareRenderer`
-    and `StageFrame`.
+    `StageFrame` and `StageOptions`.
   - ESLint enforces the hard limits (`max-lines-per-function` 100, `max-lines` 800) in
     `npm run check`. Code that was already over them is listed in `LENGTH_DEBT` in
     `eslint.config.mjs` with its length then: it may shrink, never grow, and it is not a

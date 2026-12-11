@@ -23,6 +23,7 @@ export * from './Stage.js';
 export { SoftwareRenderer } from './SoftwareRenderer.js';
 export { StyleChecker } from './StyleChecker.js';
 export type { CompositeState } from './StageFrame.js';
+export type { LayerOption } from './StageOptions.js';
 export * from './StageOutput.js';
 export * from './Png.js';
 export * from './AssetPack.js';

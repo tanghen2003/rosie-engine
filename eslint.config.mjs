@@ -24,7 +24,6 @@ const LENGTH_DEBT = [
   ['packages/render2d/src/GlPlan.ts', 138, null],
   ['packages/render2d/src/Png.ts', 144, null],
   ['packages/render2d/src/SoftwareRenderer.ts', 102, null],
-  ['packages/render2d/src/Stage.ts', null, 1041],
   ['packages/render2d/src/Style.ts', 163, null],
   ['packages/render2d/src/StyleChecker.ts', 119, null],
   ['packages/snes/src/SnesRenderer.ts', 114, null],

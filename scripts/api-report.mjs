@@ -72,6 +72,7 @@ const EXPERIMENTAL = new Set([
   'StageGl',
   'GlPlan',
   'StageFrame',
+  'StageOptions',
   'StyleChecker',
   'SoftwareRenderer',
 ]);

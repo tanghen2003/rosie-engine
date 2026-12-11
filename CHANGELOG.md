@@ -152,6 +152,12 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   to `@rosie-engine/snes/render2d`, built from the PPU size constants. render2d keeps
   `STYLE_FREE` and the rules. render2d cannot re-export them (it would then depend on its
   consoles), so imports change; glowmoth-hollow now depends on `@rosie-engine/nes`.
+- Lint enforces the code length limits in CLAUDE.md: 100 lines per function, 800 per file
+  (content data exempt). Code already over them is listed in `LENGTH_DEBT` in
+  `eslint.config.mjs` at its length then, so it can only shrink.
+- `Stage.ts` is under 800 lines (1,041 before): the drawing options, their documentation
+  and their checks (`perRow`, `checkAffine`, `checkComposite`, `windowRows`) move to
+  `StageOptions.ts`. Option types are exported as before; `LayerOption` is now exported too.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 
