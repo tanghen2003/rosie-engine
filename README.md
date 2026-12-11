@@ -15,8 +15,9 @@ the `LICENSE` file in each. The example games in `games/lumen-spire`, `games/sal
 
 ```sh
 npm install        # links the workspace packages
-npm test           # tsc -b, engine suites, then the example game's suites
+npm test           # tsc -b, every engine and game suite in parallel, API check
 npm run check      # lint + test + format check
+npm run check:fast # the same without the golden tapes, for quick checks while working
 npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run build:game # example game → games/lumen-spire/dist-web/index.html

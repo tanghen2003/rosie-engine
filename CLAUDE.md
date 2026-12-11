@@ -40,9 +40,10 @@ imports render2d. A new entry point goes in the package's `package.json` `export
 ## Commands
 
 ```sh
-npm run check      # lint + all tests + API report check + prettier check: run before committing
-npm test           # tsc -b, tests/run.mjs, API check, the three games' suites
-node tests/synthetic/<name>.test.mjs   # one suite (after tsc -b)
+npm run check:fast # lint + tests without the golden tapes + API + prettier (~15 s): while working
+npm run check      # the same with the golden tapes (~35 s): once, before committing
+npm test           # tsc -b, every suite in parallel (tests/run.mjs --games), API check
+node tests/synthetic/<name>.test.mjs   # one suite (after tsc -b): the quickest loop
 npm run api        # regenerate api/*.api.md after a deliberate API change
 npm run coverage   # c8: lines 95, branches 90, functions 90 (currently ~99 / ~96)
 npm run format     # prettier
@@ -52,7 +53,12 @@ npm run golden:game / golden:saltwind / golden:glowmoth # re-record golden tapes
 
 Tests are plain Node scripts using `node:assert/strict`, with no test framework. Each
 suite prints a `PASS` line or a check count. Tests import the built `dist/`, so run
-`tsc -b` first (`npm test` does).
+`tsc -b` first (`npm test` does). `tests/run.mjs` runs suites in parallel, golden ones
+first (`--games` adds the games' suites, `--fast` leaves out the golden ones, `--jobs N`).
+
+Keep the loop short: while working run the suites the change touches, or
+`npm run check:fast`; run `npm run check` once before a commit, not after every step.
+The golden suites take most of the time (lumen-spire about 22 s, saltwind 18 s).
 
 ## Rules
 

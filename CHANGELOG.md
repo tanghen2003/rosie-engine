@@ -164,6 +164,10 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   `checkStyleRules`, `StyleChecker.checkCells`, `SoftwareRenderer.drawTilemap`,
   `decodePng`, `planFrame`, and in the games `createInspector`, `drawBattle` and
   `drawField`. The golden tapes are unchanged; tilemap drawing measures within about 3%.
+- Faster checks: `tests/run.mjs` runs suites in parallel (one process per suite, as many
+  as there are cores, golden suites first) and now runs the games' suites too (`--games`);
+  `--fast` leaves out the golden tapes. `npm run check` takes about 33 s instead of over
+  100; the new `npm run check:fast` (no golden tapes) about 14 s.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 
