@@ -28,6 +28,7 @@ import {
   rgba,
   tileset,
   tileMap,
+  tileAt,
 } from '@rosie-engine/render2d';
 import { VirtualPpu } from './VirtualPpu.js';
 import {
@@ -98,10 +99,10 @@ class NesStageDraw {
     // Whether the background has an opaque pixel at (x, y): what the tilemap draws there.
     const bgOpaque = (x: number, y: number): boolean => {
       if (!bgTiles || !bgMap || (x < 8 && !ppu.mask.backgroundLeft)) return false;
-      const pw = bgMap.width * 8;
-      const wx = (((xs[y]! + x) % pw) + pw) % pw,
-        wy = (((ys[y]! + y) % 480) + 480) % 480;
-      const t = bgMap.tiles[(wy >> 3) * bgMap.width + (wx >> 3)]! - 1;
+      // The map is the whole plane, so it wraps (as the tilemap command does).
+      const wx = xs[y]! + x,
+        wy = ys[y]! + y;
+      const t = tileAt(bgMap, wx >> 3, wy >> 3, true) - 1;
       const img = bgTiles.image as IndexedImage;
       return img.indices[((t >> 4) * 8 + (wy & 7)) * 128 + (t & 15) * 8 + (wx & 7)] !== 0;
     };

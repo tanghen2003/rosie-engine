@@ -210,14 +210,21 @@ for (const [name, ts, extra] of [
   s.begin();
   s.tilemap(tileset(art, 8), m, { paletteSize: 4, wrap: false });
   eq(s.violations, [], 'cell 40 is off screen');
+  // Scrolled in on row 100, below the one-row map: still not shown (the cells each row
+  // shows, not every cell some scroll could reach).
   s.begin();
   const xs = new Array(240).fill(0);
   xs[100] = 120;
   s.tilemap(tileset(art, 8), m, { paletteSize: 4, wrap: false, lineScrollX: xs });
+  eq(s.violations, [], 'row 100 is below the map');
+  s.begin();
+  xs[100] = 0;
+  xs[3] = 120;
+  s.tilemap(tileset(art, 8), m, { paletteSize: 4, wrap: false, lineScrollX: xs });
   eq(
     s.violations.map((v) => [v.rule, v.count]),
     [['colorsPerTile', 1]],
-    'row 100 shows it',
+    'row 3 shows it',
   );
 }
 

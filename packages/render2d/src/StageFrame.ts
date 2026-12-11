@@ -2,7 +2,7 @@
 // which takes the drawing calls and applies the style rules, and whatever draws the
 // picture (SoftwareRenderer, StageGl, or another backend). See StageFrame below.
 import { fixedCos, fixedSin } from '@rosie-engine/core';
-import { ImageFrame, Tileset, TileMap, checkInt } from './Image2d.js';
+import { ImageFrame, Tileset, TileMap, checkInt, TILE_FRONT } from './Image2d.js';
 
 const STAGE_MAX_WIDTH = 1280;
 
@@ -268,7 +268,42 @@ function turnedBox(c: ImageCommand): [number, number, number, number] {
 
 const color = (v: number) => checkInt(v, 'color', 0, 0xffffffff);
 
+// The cells a tilemap command (not affine) shows, exactly: row by row inside its clip, one
+// call per run of columns that shows one cell. (cx, cy) is the cell's place in the scrolled
+// plane before wrapping, so callers can fold it into a plane of their own size; `cell` is
+// its index in the map after wrapping, or -1 where the command shows nothing (outside the
+// map, or a cell its frontLayer half leaves out); `x` is the run's first column on row y.
+function visibleCells(
+  c: TilemapCommand,
+  visit: (cell: number, cx: number, cy: number, x: number, y: number) => void,
+): void {
+  const clip = c.clip,
+    size = c.tileset.size;
+  if (c.affine || clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return;
+  const { width: mw, height: mh, attrs } = c.map;
+  const mod = (v: number, m: number) => ((v % m) + m) % m;
+  for (let y = clip.y0; y < clip.y1; y++) {
+    const sx = c.scrollX + (c.lineX ? c.lineX[y]! : 0),
+      sy = c.scrollY + (c.lineY ? c.lineY[y]! : 0);
+    const cy = Math.floor((sy + y) / size),
+      my = c.wrapY ? mod(cy, mh) : cy;
+    for (let x = clip.x0; x < clip.x1;) {
+      const wx = sx + x,
+        cx = Math.floor(wx / size),
+        mx = c.wrapX ? mod(cx, mw) : cx;
+      let cell = mx >= 0 && my >= 0 && mx < mw && my < mh ? my * mw + mx : -1;
+      if (cell >= 0 && c.cells) {
+        const front = (attrs[cell]! & TILE_FRONT) !== 0;
+        if (front !== (c.cells === 2)) cell = -1;
+      }
+      visit(cell, cx, cy, x, y);
+      x += size - mod(wx, size);
+    }
+  }
+}
+
 export {
+  visibleCells,
   STAGE_MAX_WIDTH,
   STAGE_MAX_HEIGHT,
   covers,

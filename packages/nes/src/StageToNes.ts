@@ -27,6 +27,7 @@ import {
   NES_COLORS,
   IndexedImage,
   PaletteMap,
+  visibleCells,
   type Stage,
   type ImageCommand,
   type TilemapCommand,
@@ -265,7 +266,7 @@ function fillPlane(
   setRam: (entry: number, color: number, what: string) => void,
   no: (r: string) => void,
 ): void {
-  const { tiles: cellTiles, attrs, width: mw, height: mh } = m.map;
+  const { tiles: cellTiles, attrs } = m.map;
   const { columns, count } = m.tileset;
   const colors = m.colors!;
   // Plane: tile pattern number per cell (-1: not shown yet) and palette per 16x16 block.
@@ -285,13 +286,6 @@ function fillPlane(
   };
   const blankTile = () => alloc(new Uint8Array(64), BLANK);
   const patternOf = new Map<number, number>(); // tile id * 4 + flips -> pattern
-  const cellAt = (cx: number, cy: number): number => {
-    let mx = cx,
-      my = cy;
-    if (m.wrapX) mx = mod(cx, mw);
-    if (m.wrapY) my = mod(cy, mh);
-    return mx < 0 || my < 0 || mx >= mw || my >= mh ? -1 : my * mw + mx;
-  };
   const patternFor = (cell: number): number => {
     const id = cellTiles[cell]!,
       a = attrs[cell]!;
@@ -331,42 +325,35 @@ function fillPlane(
     else if (px !== lastX || py !== lastY) splits.push({ line: y, x: px, y: py });
     lastX = px;
     lastY = py;
-    if (y < m.clip.y0 || y >= m.clip.y1) continue;
-    const wy = sy + y,
-      cy = Math.floor(wy / 8);
-    for (let x = m.clip.x0; x < m.clip.x1;) {
-      const wx = sx + x,
-        cx = Math.floor(wx / 8);
-      x += 8 - mod(wx, 8);
-      const cell = cellAt(cx, cy);
-      const p = cell < 0 ? blankTile() : patternFor(cell);
-      const pcx = mod(cx, 64),
-        pcy = mod(cy, 60);
-      const at = pcy * 64 + pcx;
-      if (plane[at]! >= 0 && plane[at] !== p) {
-        no('the tilemap shows more than a 512x480 plane holds (two cells land on one)');
-        continue;
-      }
-      plane[at] = p;
-      if (p === patterns.get(BLANK)) continue; // an empty tile: any palette
-      const a = attrs[cell]!;
-      const p4 = a & 15;
-      const run = m.paletteCount
-        ? ((Math.floor(m.offset / 4) + p4) % m.paletteCount) * 4
-        : m.offset + p4 * 4;
-      if (run % 4 !== 0 || run > 12) {
-        no(`a cell drawn with colours ${run}..${run + 3}; NES background palettes are runs 0..3`);
-        continue;
-      }
-      const b = (pcy >> 1) * 32 + (pcx >> 1);
-      if (block[b]! >= 0 && block[b] !== run >> 2) {
-        no('a 16x16 block of the plane needs two palettes (paletteBlock, aligned to the plane)');
-        continue;
-      }
-      block[b] = run >> 2;
-      for (let i = 1; i < 4; i++) setRam(run + i, colors[(run + i) & 255]!, 'the tilemap');
-    }
   }
+  visibleCells(m, (cell, cx, cy) => {
+    const p = cell < 0 ? blankTile() : patternFor(cell);
+    const pcx = mod(cx, 64),
+      pcy = mod(cy, 60);
+    const at = pcy * 64 + pcx;
+    if (plane[at]! >= 0 && plane[at] !== p) {
+      no('the tilemap shows more than a 512x480 plane holds (two cells land on one)');
+      return;
+    }
+    plane[at] = p;
+    if (p === patterns.get(BLANK)) return; // an empty tile: any palette
+    const a = attrs[cell]!;
+    const p4 = a & 15;
+    const run = m.paletteCount
+      ? ((Math.floor(m.offset / 4) + p4) % m.paletteCount) * 4
+      : m.offset + p4 * 4;
+    if (run % 4 !== 0 || run > 12) {
+      no(`a cell drawn with colours ${run}..${run + 3}; NES background palettes are runs 0..3`);
+      return;
+    }
+    const b = (pcy >> 1) * 32 + (pcx >> 1);
+    if (block[b]! >= 0 && block[b] !== run >> 2) {
+      no('a 16x16 block of the plane needs two palettes (paletteBlock, aligned to the plane)');
+      return;
+    }
+    block[b] = run >> 2;
+    for (let i = 1; i < 4; i++) setRam(run + i, colors[(run + i) & 255]!, 'the tilemap');
+  });
   if (patterns.size > 256)
     no(
       `${patterns.size} different background tiles (flips and the empty one count); the pattern table holds 256`,

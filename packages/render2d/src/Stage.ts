@@ -1034,6 +1034,7 @@ export {
   WindowUse,
   RowColors,
   turnedBox,
+  visibleCells,
   STAGE_MAX_WIDTH,
   STAGE_MAX_HEIGHT,
 } from './StageFrame.js';

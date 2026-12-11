@@ -2,14 +2,7 @@
 // are added (report, allows, drawAllowed, alphaRule, indexLimit), once per frame on the
 // sorted list (frame: sprite limits, tile cells, scroll plane, palettes, clip) and on the
 // finished picture (palette).
-import {
-  IndexedImage,
-  Tileset,
-  TILE_FLIP_X,
-  TILE_FLIP_Y,
-  TILE_FRONT,
-  TILE_PALETTE,
-} from './Image2d.js';
+import { IndexedImage, Tileset, TILE_FLIP_X, TILE_FLIP_Y, TILE_PALETTE } from './Image2d.js';
 import {
   Style,
   StyleEffect,
@@ -22,7 +15,7 @@ import {
   hex,
   nearestLevel,
 } from './Style.js';
-import { ImageCommand, TilemapCommand, Command, turnedBox } from './StageFrame.js';
+import { ImageCommand, TilemapCommand, Command, turnedBox, visibleCells } from './StageFrame.js';
 
 class StyleChecker {
   // What broke a rule this frame, one per rule.
@@ -121,46 +114,34 @@ class StyleChecker {
       ph = Math.max(1, Math.floor(rule.height / size));
     const k = rule.block ? Math.max(1, Math.floor(rule.block / size)) : 0,
       bw = k ? Math.ceil(pw / k) : 0;
-    const { width: mw, height: mh, tiles, attrs } = c.map;
+    const { tiles, attrs } = c.map;
     const plane = new Int32Array(pw * ph).fill(-1);
     const block = k ? new Int16Array(bw * Math.ceil(ph / k)).fill(-1) : null;
     const mod = (v: number, m: number) => ((v % m) + m) % m;
     let clash = 0,
       mixed = 0;
-    for (let y = clip.y0; y < clip.y1; y++) {
-      const sx = c.scrollX + (c.lineX ? c.lineX[y]! : 0),
-        sy = c.scrollY + (c.lineY ? c.lineY[y]! : 0);
-      const cy = Math.floor((sy + y) / size),
-        my = c.wrapY ? mod(cy, mh) : cy;
-      for (let x = clip.x0; x < clip.x1;) {
-        const wx = sx + x,
-          cx = Math.floor(wx / size);
-        x += size - mod(wx, size);
-        const mx = c.wrapX ? mod(cx, mw) : cx;
-        let v = 0,
-          pal = -1;
-        if (mx >= 0 && my >= 0 && mx < mw && my < mh) {
-          const i = my * mw + mx,
-            id = tiles[i]!,
-            a = attrs[i]!;
-          const hidden = (c.cells === 1 && a & TILE_FRONT) || (c.cells === 2 && !(a & TILE_FRONT));
-          if (id && id <= count && !hidden) {
-            v = id * 4 + (a & TILE_FLIP_X ? 1 : 0) + (a & TILE_FLIP_Y ? 2 : 0);
-            pal = a & TILE_PALETTE;
-          }
-        }
-        const pcx = mod(cx, pw),
-          pcy = mod(cy, ph),
-          at = pcy * pw + pcx;
-        if (plane[at]! < 0) plane[at] = v;
-        else if (plane[at] !== v) clash++;
-        if (block && pal >= 0) {
-          const b = Math.floor(pcy / k) * bw + Math.floor(pcx / k);
-          if (block[b]! < 0) block[b] = pal;
-          else if (block[b] !== pal) mixed++;
+    visibleCells(c, (i, cx, cy) => {
+      let v = 0,
+        pal = -1;
+      if (i >= 0) {
+        const id = tiles[i]!,
+          a = attrs[i]!;
+        if (id && id <= count) {
+          v = id * 4 + (a & TILE_FLIP_X ? 1 : 0) + (a & TILE_FLIP_Y ? 2 : 0);
+          pal = a & TILE_PALETTE;
         }
       }
-    }
+      const pcx = mod(cx, pw),
+        pcy = mod(cy, ph),
+        at = pcy * pw + pcx;
+      if (plane[at]! < 0) plane[at] = v;
+      else if (plane[at] !== v) clash++;
+      if (block && pal >= 0) {
+        const b = Math.floor(pcy / k) * bw + Math.floor(pcx / k);
+        if (block[b]! < 0) block[b] = pal;
+        else if (block[b] !== pal) mixed++;
+      }
+    });
     if (clash)
       this.report(
         'scrollPlane',
@@ -284,37 +265,19 @@ class StyleChecker {
     return out;
   }
 
-  // An affine map can show any cell: all are checked (maps up to 65536 cells).
-  private checkAllCells(c: TilemapCommand, shown: Map<Tileset, Set<number>>): number[] {
-    const { width: mw, height: mh } = c.map;
-    if (mw * mh > 65536) return [];
-    return this.checkCells(
-      {
-        ...c,
-        affine: null,
-        lineX: null,
-        lineY: null,
-        wrapX: false,
-        wrapY: false,
-        scrollX: 0,
-        scrollY: 0,
-        clip: { x0: 0, y0: 0, x1: mw * c.tileset.size, y1: mh * c.tileset.size },
-      },
-      shown,
-    );
-  }
-
-  // The cell rules for the cells of a tilemap that show: colorsPerTile, subPalettes and
+  // The cell rules for the cells of a tilemap that show (every cell of an affine one):
+  // colorsPerTile, subPalettes and
   // paletteBlock (indexed tilesets), and tileCount (adds the tiles shown to `shown`).
   // Returns the paletteBlock fixes: pairs of cell index and the block's palette number.
   private checkCells(c: TilemapCommand, shown: Map<Tileset, Set<number>>): number[] {
-    if (c.affine) return this.checkAllCells(c, shown);
     const { size, columns, count } = c.tileset,
       img = c.tileset.image as IndexedImage,
       clip = c.clip;
     const fixes: number[] = [];
     if (clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return fixes;
     const { width: mw, height: mh, tiles, attrs } = c.map;
+    // An affine map can show any cell: all of them count, up to a size worth checking.
+    if (c.affine && mw * mh > 65536) return fixes;
     const indexed = !!c.colors;
     const sp = indexed ? this.style.subPalettes : undefined,
       cpt = indexed ? this.style.colorsPerTile : undefined,
@@ -345,72 +308,51 @@ class StyleChecker {
     let badRun = 0,
       badTile = 0,
       largest = 0;
-    // With per-line scroll, every cell some row could show.
-    const range = (v: Int32Array | null): [number, number] => {
-      if (!v) return [0, 0];
-      let lo = Infinity,
-        hi = -Infinity;
-      for (let y = clip.y0; y < clip.y1; y++) {
-        lo = Math.min(lo, v[y]!);
-        hi = Math.max(hi, v[y]!);
-      }
-      return [lo, hi];
-    };
-    const [xl, xh] = range(c.lineX),
-      [yl, yh] = range(c.lineY);
-    const tx0 = Math.floor((clip.x0 + c.scrollX + xl) / size),
-      tx1 = Math.min(Math.floor((clip.x1 - 1 + c.scrollX + xh) / size), tx0 + 2 * mw),
-      ty0 = Math.floor((clip.y0 + c.scrollY + yl) / size),
-      ty1 = Math.min(Math.floor((clip.y1 - 1 + c.scrollY + yh) / size), ty0 + 2 * mh);
     const seen = new Uint8Array(mw * mh);
-    for (let ty = ty0; ty <= ty1; ty++) {
-      const my = c.wrapY ? ((ty % mh) + mh) % mh : ty;
-      if (my < 0 || my >= mh) continue;
-      for (let tx = tx0; tx <= tx1; tx++) {
-        const mx = c.wrapX ? ((tx % mw) + mw) % mw : tx;
-        if (mx < 0 || mx >= mw) continue;
-        const i = my * mw + mx,
-          id = tiles[i]!,
-          a = attrs[i]!;
-        if (seen[i]) continue;
-        seen[i] = 1;
-        if (!id || id > count) {
-          if (countEmpty) ids?.add(0);
-          continue;
-        }
-        if ((c.cells === 1 && a & TILE_FRONT) || (c.cells === 2 && !(a & TILE_FRONT))) continue;
-        ids?.add(id);
-        let na = a;
-        if (pb) {
-          const want = blockPalette(mx, my);
-          if ((a & TILE_PALETTE) !== want) {
-            badBlock++;
-            if (pb.mode === 'enforce') na = (na & ~TILE_PALETTE) | want;
-          }
-        }
-        if (flipRule && a & (TILE_FLIP_X | TILE_FLIP_Y)) {
-          flips++;
-          if (flipRule.mode === 'enforce') na &= ~(TILE_FLIP_X | TILE_FLIP_Y);
-        }
-        if (na !== a) fixes.push(i, na);
-        if (pr) {
-          const p = na & TILE_PALETTE;
-          const run = c.paletteCount
-            ? ((base + p) % c.paletteCount) * c.paletteSize
-            : c.offset + p * c.paletteSize;
-          if (run < pr[0] || run + c.paletteSize - 1 > pr[1]) outside++;
-        }
-        if (sp && base + (a & TILE_PALETTE) >= sp.count) badRun++;
-        if (cpt) {
-          const t = id - 1;
-          const m = img.maxIndex((t % columns) * size, Math.floor(t / columns) * size, size, size);
-          if (m >= cpt.limit) {
-            badTile++;
-            largest = Math.max(largest, m);
-          }
+    const visit = (i: number): void => {
+      if (i < 0 || seen[i]) return;
+      seen[i] = 1;
+      const mx = i % mw,
+        my = (i / mw) | 0,
+        id = tiles[i]!,
+        a = attrs[i]!;
+      if (!id || id > count) {
+        if (countEmpty) ids?.add(0);
+        return;
+      }
+      ids?.add(id);
+      let na = a;
+      if (pb) {
+        const want = blockPalette(mx, my);
+        if ((a & TILE_PALETTE) !== want) {
+          badBlock++;
+          if (pb.mode === 'enforce') na = (na & ~TILE_PALETTE) | want;
         }
       }
-    }
+      if (flipRule && a & (TILE_FLIP_X | TILE_FLIP_Y)) {
+        flips++;
+        if (flipRule.mode === 'enforce') na &= ~(TILE_FLIP_X | TILE_FLIP_Y);
+      }
+      if (na !== a) fixes.push(i, na);
+      if (pr) {
+        const p = na & TILE_PALETTE;
+        const run = c.paletteCount
+          ? ((base + p) % c.paletteCount) * c.paletteSize
+          : c.offset + p * c.paletteSize;
+        if (run < pr[0] || run + c.paletteSize - 1 > pr[1]) outside++;
+      }
+      if (sp && base + (a & TILE_PALETTE) >= sp.count) badRun++;
+      if (cpt) {
+        const t = id - 1;
+        const m = img.maxIndex((t % columns) * size, Math.floor(t / columns) * size, size, size);
+        if (m >= cpt.limit) {
+          badTile++;
+          largest = Math.max(largest, m);
+        }
+      }
+    };
+    if (c.affine) for (let i = 0; i < mw * mh; i++) visit(i);
+    else visibleCells(c, visit);
     if (badRun)
       this.report(
         'subPalettes',

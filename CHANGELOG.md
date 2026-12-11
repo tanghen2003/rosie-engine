@@ -141,6 +141,12 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   contract and now carries the frame's `composite` and `windows` state, so a frame alone
   is enough to draw it. Internal flags for text glyphs and hidden sub-screen draws became
   parameters. Pixels are unchanged.
+- `visibleCells(command, visit)`: the cells a tilemap command shows, row by row, exactly.
+  The style rules' cell checks, the `scrollPlane` rule and `stageToNes` share it, instead of
+  three walks of their own; the NES sprite-0 test reads the map with `tileAt`. The cell
+  rules (`colorsPerTile`, `subPalettes`, `paletteBlock`, `paletteRanges`, `tileCount`, the
+  `tileFlip` effect) now see only the cells each row shows. With per-line scroll they used
+  to count every cell any row's scroll could reach, even rows past the map.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 
