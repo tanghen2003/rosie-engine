@@ -135,6 +135,12 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   same on the NES renderer (200 random frames full of violations in the test).
   `stageToNes` maps colours through the frame's palette rule and keeps alpha-0 sprites in
   OAM. `PaletteMap` is exported.
+- `Stage.ts` split in three: `Stage` keeps the drawing calls and the command list,
+  `StyleChecker` applies the style rules and `SoftwareRenderer` draws a `StageFrame`, the
+  same way `StageGl` does. `StageFrame` (its own module) is the documented backend
+  contract and now carries the frame's `composite` and `windows` state, so a frame alone
+  is enough to draw it. Internal flags for text glyphs and hidden sub-screen draws became
+  parameters. Pixels are unchanged.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

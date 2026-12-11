@@ -71,6 +71,9 @@ const EXPERIMENTAL = new Set([
   'Style',
   'StageGl',
   'GlPlan',
+  'StageFrame',
+  'StyleChecker',
+  'SoftwareRenderer',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';
