@@ -14,6 +14,9 @@
       "path": "packages/web"
     },
     {
+      "path": "packages/render2d"
+    },
+    {
       "path": "games/lumen-spire"
     },
     {

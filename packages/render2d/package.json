@@ -1,0 +1,26 @@
+{
+  "name": "@rosie-engine/render2d",
+  "version": "0.14.0",
+  "description": "A general-purpose 2D software renderer for @rosie-engine games: any picture up to 1280x720, RGBA images with flips, alpha, tint, rotation and scale, tilemaps, lines, rectangles and bitmap text, drawn the same on every engine.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rosie-engine/core": "0.14.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

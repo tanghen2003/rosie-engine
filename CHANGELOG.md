@@ -3,6 +3,22 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
+## Unreleased
+
+**Added**
+
+- `@rosie-engine/render2d` (experimental): a general-purpose 2D software renderer, Phase 1
+  of `docs/PLAN-render2d.md`. `Stage` is a `RasterOutput` up to 1280x720 (`STAGE_MAX_WIDTH`,
+  `STAGE_MAX_HEIGHT`) that a game's `present` fills from scratch each frame (`begin`, then
+  `image`, `tilemap`, `rect`, `line`, `text`, `clip`, ordered by `layer`). Images rotate
+  (`ANGLE_UNITS`) and scale (8.8) about their centre, flip, blend (per-pixel alpha times
+  0..16) and tint. `Image2d` (packed RGBA, `rgba`, `frame`, `frames`, `fromRgba`),
+  `tileset`, `tileMap` and `BitmapFont`. Integer maths throughout: the same picture on every
+  engine. No snapshot is needed: `ReplaySession` and `RollbackSession` present again after
+  going back. Tests: `tests/synthetic/render2d.test.mjs`.
+- `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
+  `spikes/render2d-phase0` (results in its `RESULTS.md`).
+
 ## 0.14.0
 
 **Added**

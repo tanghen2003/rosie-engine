@@ -1,6 +1,8 @@
 # 計劃：一般用途的 2D renderer，可選用 NES / SNES 風格規則
 
-狀態（2026-12-11）：只有計劃，還沒開始。
+狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
+
+Phase 1 已完成：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。
 
 相關計劃：
 
@@ -137,14 +139,15 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 
 時間都是粗估，Phase 0 之後再修正。
 
-### Phase 0：Spike（1 週）
+### Phase 0：Spike（1 週）——已完成，見 `spikes/render2d-phase0/RESULTS.md`
 
 - 軟體 renderer 原型：在 640×360 和 1280×720 下畫 N 個 sprite，包括旋轉、縮放和半透明。
 - 在 Node 和 Chromium 量每幀時間，比對兩邊 600 幀的畫面 hash chain。
 - 產出：軟體 renderer 可以撐到多大的解析度、多少個 sprite，結果寫在 `spikes/render2d-phase0/RESULTS.md`。
 - 如果 1280×720 撐不住，Phase 1 的上限就設在 640×360，大畫面等 Phase 6 的 WebGL。
+- 結果：1280×720 撐得住（M1 Pro 上 4,000 個 sprite 約 7–8 ms），Phase 1 的上限建議開到 1280×720；手機還沒量。
 
-### Phase 1：`Stage` 和繪圖指令（2–3 週）
+### Phase 1：`Stage` 和繪圖指令（2–3 週）——已完成：`packages/render2d`，測試在 `tests/synthetic/render2d.test.mjs`
 
 - `Stage`：實作 `RasterOutput`，提供 image、rect、line、text、clip、layer。
 - 軟體 renderer，整數運算，逐 pixel 一致。
@@ -218,18 +221,18 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 
 ## 主要風險
 
-| 風險                                        | 影響                          | 應對                                                     |
-| ------------------------------------------- | ----------------------------- | -------------------------------------------------------- |
-| 範圍不斷擴大，變成什麼都做的通用 engine     | 做不完，也比不過現有的 engine | 嚴守非目標；新功能先問「沒有它，範例遊戲做不出來嗎？」   |
-| 軟體 renderer 太慢                          | 大解析度只能等 WebGL          | Phase 0 先量，依結果訂上限                               |
-| PNG 解碼在不同瀏覽器結果不同                | golden 圖片測試跨瀏覽器失敗   | 建置時轉檔，執行時不解碼 PNG                             |
-| `present` 裡的浮點數流進 state              | replay 分岔                   | `present` 的 API 只收整數；lint 規則繼續套在模擬程式碼上 |
-| 風格規則和 PPU 的正統限制，命名和行為不一致 | 使用者混淆                    | 兩份計劃共用一套名稱，檢查報告共用格式                   |
+| 風險                                        | 影響                          | 應對                                                      |
+| ------------------------------------------- | ----------------------------- | --------------------------------------------------------- |
+| 範圍不斷擴大，變成什麼都做的通用 engine     | 做不完，也比不過現有的 engine | 嚴守非目標；新功能先問「沒有它，範例遊戲做不出來嗎？」    |
+| 軟體 renderer 太慢                          | 大解析度只能等 WebGL          | Phase 0 已量：桌機 1280×720 沒問題；手機要在 Phase 1 補量 |
+| PNG 解碼在不同瀏覽器結果不同                | golden 圖片測試跨瀏覽器失敗   | 建置時轉檔，執行時不解碼 PNG                              |
+| `present` 裡的浮點數流進 state              | replay 分岔                   | `present` 的 API 只收整數；lint 規則繼續套在模擬程式碼上  |
+| 風格規則和 PPU 的正統限制，命名和行為不一致 | 使用者混淆                    | 兩份計劃共用一套名稱，檢查報告共用格式                    |
 
 ## 待決事項
 
 1. **名稱**：`render2d`、`Stage` 都是工作名稱。
 2. **優先順序**：這份、`PLAN-limits.md`、`PLAN-poly-3d.md` 先做哪一個？`PLAN-limits.md` 的硬體檢查模式和這裡的 Phase 4 可以一起做。
-3. **解析度上限**：等 Phase 0 的結果再定。
-4. **`present` 要不要接受浮點數座標**：只收整數可以保證逐 pixel 一致，但寫起來比較不方便。另一個選項是接受浮點數，在進 renderer 前就取整。
+3. **解析度上限**：已決定 1280×720（`STAGE_MAX_WIDTH` / `STAGE_MAX_HEIGHT`）。手機還沒量。
+4. **`present` 要不要接受浮點數座標**：Phase 1 先只收整數（非整數會丟 RangeError）。只收整數可以保證逐 pixel 一致，但寫起來比較不方便。另一個選項是接受浮點數，在進 renderer 前就取整。
 5. **音效**：`render2d` 的遊戲會想同時播多個效果音，這要先做 `PLAN-limits.md` 的 N11 / S11（一般化的音效 command model）。要放在哪個計劃裡？

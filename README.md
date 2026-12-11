@@ -1,16 +1,16 @@
 # ROSIE — Retro Online Sprite Interactive Engine
 
-`@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`, `@rosie-engine/web`. Rosie for short; called
+`@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`, `@rosie-engine/web`, `@rosie-engine/render2d`. Rosie for short; called
 retro-engine (`@retro-engine/*`) before 0.13.0.
 
-A small engine for deterministic, NES- and SNES-style browser games. A game is a pure step function
+A small engine for deterministic browser games: NES- and SNES-style through virtual consoles, or free 2D through `render2d`. A game is a pure step function
 plus a presenter that writes to a virtual console. The engine runs it in real time, records
 every frame's input, and can prove a session replays identically. Nothing here contains game
 code or game data. The engine tests use synthetic data only.
 
 Current version: **0.14.0**
 
-License: the engine packages (`packages/core`, `packages/nes`, `packages/snes`, `packages/web`) are MIT; see
+License: the engine packages (`packages/core`, `packages/nes`, `packages/snes`, `packages/web`, `packages/render2d`) are MIT; see
 the `LICENSE` file in each. The example games in `games/lumen-spire` and `games/saltwind-saga` are not covered by it. `CHANGELOG.md` lists every change and migration note.
 
 ```sh
@@ -29,7 +29,7 @@ npm run golden:saltwind # the same for Saltwind Saga
 ## Layout
 
 ```
-package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, games/*
+package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, games/*
 tsconfig.base.json      shared strict compiler options
 tsconfig.json           solution file: project references (tsc -b)
 packages/
@@ -37,27 +37,29 @@ packages/
   nes/                  @rosie-engine/nes  — depends on core
   snes/                 @rosie-engine/snes — depends on core (experimental)
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
+  render2d/             @rosie-engine/render2d — general 2D software renderer; depends on core (experimental)
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 demos/wide-picture/     wide and tall pictures on NES and SNES
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
+spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)
 tests/                  engine suites; import only by package name
 bench/                  benchmark; imports only by package name
 ```
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
-line like the source. Published sizes (packed, 0.14.0): core 39 kB, nes 33 kB, snes 24 kB, web 12 kB.
+line like the source. Published sizes (packed, 0.14.0): core 39 kB, nes 33 kB, snes 24 kB, web 12 kB, render2d 9 kB.
 
 Rules, each enforced by a check:
 
-| Rule                                                                | Enforced by                                                              |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `core` imports no package; `nes`, `snes` and `web` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
-| Relative imports stay inside their package                          | `clean-source.test.mjs`, ESLint                                          |
-| Every source file is exported from its `index.ts`                   | `clean-source.test.mjs`                                                  |
-| No ROM address annotations (`$XXXX`)                                | `clean-source.test.mjs`                                                  |
-| Tests and benchmark use the public API only                         | all imports are by package name                                          |
+| Rule                                                                            | Enforced by                                                              |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; `nes`, `snes`, `web` and `render2d` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                                      | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is exported from its `index.ts`                               | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                            | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                                     | all imports are by package name                                          |
 
 ## How a game uses the engine
 
@@ -109,15 +111,15 @@ Verify still catches what lint cannot (for example a bug that reads uninitialise
 
 ### `@rosie-engine/core`: game loop, replay, data structures
 
-| Area             | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Running a game   | `GameHarness` (the `GameModule` interface: optional async `prepare`, `init` from a start that is any plain data, optional `restore` (without it, restoring re-simulates the tape); a harness that steps, presents, records the tape and snapshots; `GameHarness.create`, `prepareGame`; `RealtimeDriver` for wall-clock frames, with `onFrame` and `attach`; `rewindTo` an earlier frame; `replayHashes`, `firstDivergence`), `FixedFrameClock`, `FrameScheduler`, `CycleBudget`                                                                                                                                                                               |
+| Area             | Modules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Running a game   | `GameHarness` (the `GameModule` interface: optional async `prepare`, `init` from a start that is any plain data, optional `restore` (without it, restoring re-simulates the tape); a harness that steps, presents, records the tape and snapshots; `GameHarness.create`, `prepareGame`; `RealtimeDriver` for wall-clock frames, with `onFrame` and `attach`; `rewindTo` an earlier frame; `replayHashes`, `firstDivergence`), `FixedFrameClock`, `FrameScheduler`, `CycleBudget`                                                                                                                                                                                                   |
 | Replay & testing | `ReplaySession` (live session with per-frame hashes (`hashAt`), run snapshots, `verify()` and incremental `startVerify()`, watching the last run at 1-8x, `playTape()` for loaded tapes, `rewind(frames)`, `saveState()` / `loadState()`), `TapeFile` (`encodeTape` / `decodeTape`: versioned, run-length encoded tapes for `FrameInput` (v2) or any plain-data input and start (v3, with validators); old formats still read), `BehaviorRecorder` (`recordBehavior`, `firstBehaviorDifference`, `fnv32`), `StateHash` (canonical hash of plain data; rejects anything that would not survive a snapshot), `CompactLog` (`InputLog`, `HashLog`: per-frame records in typed arrays) |
 | Netplay          | `RollbackSession` (experimental): rollback netplay for 2-8 players over any transport: input delay, prediction, rollback, waiting for slow peers, resending until acknowledged, state hash checks (`onDesync`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Input            | `FrameInput` (held buttons, in-frame edges and host commands: lossless, so a press-and-release within one frame survives), `InputMapper` (physical ids → buttons, `sampleFrame()`), `buttonSet` (read input by name: `held`, `pressed`, `released`, `axis`; `NES_PAD` in nes), `HeldInput`                                                                                                                                                                                                                                                                                                                                        |
-| Objects & state  | `ObjectTable` (typed-array table, one array per field), `SlotPool`, `BoundedEventQueue`, `LruCache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Motion & display | `Animation`; retro: `ScrollCamera`, `MaskedTileLookup`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Audio logic      | `AudioSink` (the playback interface any console's audio drives), `MusicLoop`; retro: `SoundArbiter` (one effect voice with priority and channel ownership)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Input            | `FrameInput` (held buttons, in-frame edges and host commands: lossless, so a press-and-release within one frame survives), `InputMapper` (physical ids → buttons, `sampleFrame()`), `buttonSet` (read input by name: `held`, `pressed`, `released`, `axis`; `NES_PAD` in nes), `HeldInput`                                                                                                                                                                                                                                                                                                                                                                                         |
+| Objects & state  | `ObjectTable` (typed-array table, one array per field), `SlotPool`, `BoundedEventQueue`, `LruCache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Motion & display | `Animation`; retro: `ScrollCamera`, `MaskedTileLookup`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Audio logic      | `AudioSink` (the playback interface any console's audio drives), `MusicLoop`; retro: `SoundArbiter` (one effect voice with priority and channel ownership)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 | Output | `RasterOutput` (a picture of any size as RGBA) and `SnapshottableOutput`: what a console offers hosts and the harness, so hosts draw any console the same way |
 
@@ -165,15 +167,31 @@ the NES APU, the sound unit holds commands, not waveforms.
 
 ### `@rosie-engine/web`: browser host pieces
 
-| Module          | Purpose                                                                                                                                                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Module          | Purpose                                                                                                                                                                                                                                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ChipAudioSink` | An `AudioSink` on Web Audio: square, triangle, sawtooth, sine and noise voices, sampled instruments (loop, any pitch), an optional echo, and music channels muted by the sound unit; songs and effects are data from the game. It approximates NES and SNES sound but emulates neither. Silent until `unlock()` is called from a user gesture |
-| `bindInput`     | Keyboard, on-screen touch buttons and the first gamepad → an `InputMapper`. It releases everything on focus loss or when a gamepad is unplugged. `STANDARD_GAMEPAD` maps the W3C standard layout                                        |
-| `ConsoleCanvas` | Draws any `RasterOutput` (`NesConsole`, or another console of any size) on a 2D canvas with one reused `ImageData`; `fitCanvas` sizes the canvas. `NesCanvas` is the deprecated old name                                                |
-| `runFrameLoop`  | `requestAnimationFrame` loop; one throwing frame is reported and the loop continues                                                                                                                                                     |
-| `SaveSlots`      | Named saves (e.g. `ReplaySession.saveState()`) in localStorage with their time; `save` returns false instead of throwing when storage is off or full                                                                                   |
-| `DebugOverlay`   | A panel over any game run by a `ReplaySession`: frame, hash, fps, work time, record size, rewind range, replay progress; a key toggles it and a dropped tape file goes to the host                                                     |
-| `broadcastLink`  | A BroadcastChannel link between tabs of one browser, enough to play a `RollbackSession` between two tabs                                                                                                                               |
+| `bindInput`     | Keyboard, on-screen touch buttons and the first gamepad → an `InputMapper`. It releases everything on focus loss or when a gamepad is unplugged. `STANDARD_GAMEPAD` maps the W3C standard layout                                                                                                                                              |
+| `ConsoleCanvas` | Draws any `RasterOutput` (`NesConsole`, or another console of any size) on a 2D canvas with one reused `ImageData`; `fitCanvas` sizes the canvas. `NesCanvas` is the deprecated old name                                                                                                                                                      |
+| `runFrameLoop`  | `requestAnimationFrame` loop; one throwing frame is reported and the loop continues                                                                                                                                                                                                                                                           |
+| `SaveSlots`     | Named saves (e.g. `ReplaySession.saveState()`) in localStorage with their time; `save` returns false instead of throwing when storage is off or full                                                                                                                                                                                          |
+| `DebugOverlay`  | A panel over any game run by a `ReplaySession`: frame, hash, fps, work time, record size, rewind range, replay progress; a key toggles it and a dropped tape file goes to the host                                                                                                                                                            |
+| `broadcastLink` | A BroadcastChannel link between tabs of one browser, enough to play a `RollbackSession` between two tabs                                                                                                                                                                                                                                      |
+
+### `@rosie-engine/render2d`: general 2D renderer (experimental)
+
+A software renderer for games that do not want a virtual console's limits: any picture up to
+1280x720, drawn the same on every engine (see `docs/PLAN-render2d.md`).
+
+| Module       | Purpose                                                                                                                                                                                                                                 |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Stage`      | A `RasterOutput` drawn from scratch each frame: `begin(background)`, then `image` (flips, alpha, tint, rotation in `ANGLE_UNITS` and 8.8 scale about the centre), `tilemap` (wrapping scroll), `rect`, `line`, `text`, `clip`, by layer |
+| `Image2d`    | Packed RGBA pixels (`rgba`), `frame`/`frames` for sprite sheets, `fromRgba` for decoded images; `tileset` and `tileMap` for tilemaps                                                                                                    |
+| `BitmapFont` | Fixed-width glyphs from a grid of cells; `measure`, newlines                                                                                                                                                                            |
+
+Every input is an integer and all maths is integer, so golden picture tests can compare
+hashes across engines. A Stage keeps nothing between frames and needs no snapshot:
+`ReplaySession` (rewind, `loadState`) and `RollbackSession` present again after going back.
+Style rules (NES / SNES palettes, sprites per line) are planned for a later phase.
 
 ## Where the line is
 
@@ -197,6 +215,7 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 | `snes-video`, `snes-wide`, `snes-debug`, `hardware-features`                                                                                                                               | SNES video, wide pictures, debug views, windows; NES sprite-0 hit                              |
 | `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                     |
 | `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                             |
+| `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load   |
 | `clean-source`                                                                                                                                                                             | the layout rules above                                                                         |
 
 The NES example game adds sim, present, layer, golden-behaviour (16,000 frames) and

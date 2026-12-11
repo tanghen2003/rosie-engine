@@ -32,6 +32,7 @@
     "packages/nes",
     "packages/snes",
     "packages/web",
+    "packages/render2d",
     "games/lumen-spire",
     "games/saltwind-saga"
   ]

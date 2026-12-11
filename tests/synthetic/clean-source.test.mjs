@@ -1,7 +1,7 @@
 // Guards the engine packages against game-specific leakage and layering mistakes:
 // - no ROM address annotations such as $C0D7 in comments or code;
 // - relative imports stay inside their own package;
-// - the only package import allowed is core from nes (core imports no package);
+// - packages import only the entry points listed in `allowed` (core imports no package);
 // - every source file is reachable from the package's public index.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ const allowed = {
   nes: ['@rosie-engine/core', '@rosie-engine/core/retro'],
   snes: ['@rosie-engine/core', '@rosie-engine/core/retro'],
   web: ['@rosie-engine/core'],
+  render2d: ['@rosie-engine/core'],
 };
 // Entry files (package.json "exports"); every other module is exported from index.ts.
 const entries = {
@@ -23,6 +24,7 @@ const entries = {
   nes: ['index.ts'],
   snes: ['index.ts'],
   web: ['index.ts'],
+  render2d: ['index.ts'],
 };
 const problems = [];
 let count = 0;

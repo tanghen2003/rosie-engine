@@ -140,7 +140,7 @@ export default tseslint.config(
     },
   },
   // Determinism: simulation code must give the same result in every engine. The engine's
-  // own core and nes code follows the same rules, except two host-side modules: ReplaySession
+  // own core, nes, snes and render2d code follows the same rules, except two host-side modules: ReplaySession
   // reads the wall clock on purpose (to spread verification work across frames), and
   // SpriteAtlas creates canvases to draw sprite sheets.
   {
@@ -148,6 +148,7 @@ export default tseslint.config(
       'packages/core/src/**/*.ts',
       'packages/nes/src/**/*.ts',
       'packages/snes/src/**/*.ts',
+      'packages/render2d/src/**/*.ts',
       'games/lumen-spire/src/sim/**/*.ts',
       'games/lumen-spire/src/game.ts',
       'games/saltwind-saga/src/sim/**/*.ts',

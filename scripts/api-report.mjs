@@ -23,6 +23,7 @@ const ENTRIES = [
   ['nes', 'nes', 'index', '@rosie-engine/nes'],
   ['snes', 'snes', 'index', '@rosie-engine/snes'],
   ['web', 'web', 'index', '@rosie-engine/web'],
+  ['render2d', 'render2d', 'index', '@rosie-engine/render2d'],
 ];
 
 const EXPERIMENTAL = new Set([
@@ -57,6 +58,10 @@ const EXPERIMENTAL = new Set([
   'BroadcastLink',
   'DebugOverlay',
   'SaveSlots',
+  // render2d (new; the whole package is experimental until a game ships on it)
+  'Image2d',
+  'BitmapFont',
+  'Stage',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';
