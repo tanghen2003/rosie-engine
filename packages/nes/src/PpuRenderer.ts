@@ -38,20 +38,24 @@ type PpuRenderOptions = {
 };
 
 // One picture line's sprites, as the PPU picks them (shared with the render2d translation).
+// Each column is one byte: the palette RAM index (17..31) of the sprite pixel that wins it
+// (LINE_INDEX bits; 0 for none), LINE_BEHIND when that sprite is behind the background,
+// LINE_ZERO when OAM sprite 0 has an opaque pixel there (for the sprite-0 hit).
+const LINE_INDEX = 0x1f,
+  LINE_BEHIND = 0x20,
+  LINE_ZERO = 0x40;
 type SpriteLine = {
-  // Palette RAM index (17..31) of the sprite pixel that wins each column, or 0.
-  index: Uint8Array;
-  // 1 where that sprite is behind the background.
-  behind: Uint8Array;
-  // 1 where OAM sprite 0 has an opaque pixel (for the sprite-0 hit).
-  zero: Uint8Array;
+  pixels: Uint8Array;
   selected: Int16Array;
+  // Columns from..to-1 hold every sprite pixel of the line; outside them pixels are 0.
+  from: number;
+  to: number;
 };
 const newSpriteLine = (): SpriteLine => ({
-  index: new Uint8Array(PPU_MAX_WIDTH),
-  behind: new Uint8Array(PPU_MAX_WIDTH),
-  zero: new Uint8Array(PPU_MAX_WIDTH),
+  pixels: new Uint8Array(PPU_MAX_WIDTH),
   selected: new Int16Array(64),
+  from: 0,
+  to: 0,
 });
 
 // Fills `out` for line y: sprites in OAM order, the first `perLine` on the line; the lower
@@ -65,10 +69,10 @@ function nesSpriteLine(
   out: SpriteLine,
 ): number {
   const { chr, oam, oamXHigh, oamYHigh, control, mask } = ppu;
-  const { index, behind, zero, selected } = out;
-  index.fill(0, 0, width);
-  behind.fill(0, 0, width);
-  zero.fill(0, 0, width);
+  const { pixels, selected } = out;
+  // Clear only what the last line wrote.
+  pixels.fill(0, out.from, out.to);
+  out.from = out.to = 0;
   if (!mask.showSprites) return 0;
   const spriteHeight = control.spriteHeight;
   let count = 0,
@@ -82,6 +86,8 @@ function nesSpriteLine(
     }
     selected[count++] = i;
   }
+  let from = width,
+    to = 0;
   for (let k = 0; k < count; k++) {
     const i = selected[k]!;
     const top = (oam[i * 4]! | (oamYHigh[i]! << 8)) + 1,
@@ -97,20 +103,24 @@ function nesSpriteLine(
     } else base = control.spriteTable * 4096 + tileByte * 16 + row;
     const lo = chr[base]!,
       hi = chr[base + 8]!;
-    const back = attr & 0x20 ? 1 : 0,
-      pal = 0x10 + (attr & 3) * 4;
+    const flags =
+      (0x10 + (attr & 3) * 4) | (attr & 0x20 ? LINE_BEHIND : 0) | (i === 0 ? LINE_ZERO : 0);
     for (let px = 0; px < 8; px++) {
       const x = left + px;
       if (x >= width) break;
-      if (index[x]) continue;
+      if (pixels[x]) continue;
       const bit = attr & 0x40 ? px : 7 - px;
       const c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
       if (!c) continue;
       if (x < 8 && !mask.spritesLeft) continue;
-      index[x] = pal + c;
-      behind[x] = back;
-      if (i === 0) zero[x] = 1;
+      pixels[x] = flags + c;
+      if (x < from) from = x;
+      if (x >= to) to = x + 1;
     }
+  }
+  if (to > from) {
+    out.from = from;
+    out.to = to;
   }
   return dropped;
 }
@@ -161,12 +171,12 @@ class PpuRenderer {
       const sp = this.sprites;
       this.droppedSprites += nesSpriteLine(ppu, y, perLine, width, sp);
       if (mask.showSprites)
-        for (let x = 0; x < width; x++) {
-          const c = sp.index[x]!;
-          if (!c) continue;
-          if (sp.zero[x] && bgOn && bg[x] && x !== width - 1 && !this.sprite0Hit)
+        for (let x = sp.from; x < sp.to; x++) {
+          const p = sp.pixels[x]!;
+          if (!p) continue;
+          if (p & LINE_ZERO && bgOn && bg[x] && x !== width - 1 && !this.sprite0Hit)
             this.sprite0Hit = { x, y };
-          if (!(sp.behind[x] && bg[x])) line[x] = c;
+          if (!(p & LINE_BEHIND && bg[x])) line[x] = p & LINE_INDEX;
         }
       const row = y * width;
       if (options.indices)
@@ -229,6 +239,9 @@ export {
   SpriteLimit,
   spritesPerLineLimit,
   SpriteLine,
+  LINE_INDEX,
+  LINE_BEHIND,
+  LINE_ZERO,
   newSpriteLine,
   nesSpriteLine,
 };

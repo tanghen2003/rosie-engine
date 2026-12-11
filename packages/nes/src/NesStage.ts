@@ -35,6 +35,9 @@ import {
   PpuRenderOptions,
   newSpriteLine,
   nesSpriteLine,
+  LINE_INDEX,
+  LINE_BEHIND,
+  LINE_ZERO,
   spritesPerLineLimit,
 } from './PpuRenderer.js';
 
@@ -119,15 +122,16 @@ class NesStageDraw {
     for (let y = 0; y < H; y++) {
       this.droppedSprites += nesSpriteLine(ppu, y, perLine, W, sp);
       if (!this.sprite0Hit && bgTiles)
-        for (let x = 0; x < W - 1; x++)
-          if (sp.zero[x] && bgOpaque(x, y)) {
+        for (let x = sp.from, end = Math.min(sp.to, W - 1); x < end; x++)
+          if (sp.pixels[x]! & LINE_ZERO && bgOpaque(x, y)) {
             this.sprite0Hit = { x, y };
             break;
           }
       const row = y * W;
       for (let x = 0; x < W; x++) {
-        const c = sp.index[x]!;
-        const back = sp.behind[x] === 1;
+        const p = sp.pixels[x]!,
+          c = p & LINE_INDEX;
+        const back = (p & LINE_BEHIND) !== 0;
         front[row + x] = back ? 0 : c;
         behind[row + x] = back ? c : 0;
         if (c) any = true;

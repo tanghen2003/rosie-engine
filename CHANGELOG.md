@@ -121,6 +121,11 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   `width` or `height` be left out (any value on that side). `STYLE_NES_LOOSE` now asks
   only for 240 rows, so wide NES-style pictures work; `STYLE_SNES` also allows the
   256x239 overscan size. `STYLE_NES` / `STYLE_NES_STRICT` stay at 256x240.
+- PpuRenderer is as fast as in 0.14.0 again (within about 2%): sharing the sprite-line
+  code with the render2d translation had made a frame 27% slower, as every line cleared
+  and scanned all columns. A line now packs each column into one byte (`pixels`, with the
+  `LINE_INDEX`, `LINE_BEHIND` and `LINE_ZERO` bits) and records the columns its sprites
+  touch (`from`, `to`), so only those are cleared and merged. Pixels are unchanged.
 - NES art as render2d assets, in `@rosie-engine/nes/render2d` (experimental): `nesTileset`
   (tiles as drawn rows, what `setTile` takes), `chrTileset` (CHR bytes), `tileFrame` (a
   tile as an image frame, for sprites) and `nesPalette` (a `PaletteSet` or palette RAM as a
