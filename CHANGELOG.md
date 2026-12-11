@@ -126,6 +126,10 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   and scanned all columns. A line now packs each column into one byte (`pixels`, with the
   `LINE_INDEX`, `LINE_BEHIND` and `LINE_ZERO` bits) and records the columns its sprites
   touch (`from`, `to`), so only those are cleared and merged. Pixels are unchanged.
+- `docs/EVALUATE-render2d-for-nes-games.md`: a game-agnostic instruction to evaluate
+  whether a 0.12 NES game can draw through render2d with every frame unchanged (level A:
+  `useNesRender2d`; B: render2d drawing beside the NES picture; C: parts of `present` as
+  Stage commands from the game's own tiles and palettes), with what to measure and report.
 - NES art as render2d assets, in `@rosie-engine/nes/render2d` (experimental): `nesTileset`
   (tiles as drawn rows, what `setTile` takes), `chrTileset` (CHR bytes), `tileFrame` (a
   tile as an image frame, for sprites) and `nesPalette` (a `PaletteSet` or palette RAM as a
