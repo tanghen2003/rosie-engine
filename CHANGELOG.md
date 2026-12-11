@@ -72,6 +72,13 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   them. Asset packs keep indexed images (`pack.indexed`) and named palettes
   (`pack.palette`); the build spec takes `palettes` and `indexed`. `StageGl` draws indexed
   art with index and palette textures. Tests: `tests/synthetic/render2d-palette.test.mjs`.
+- render2d per-line parameters, Phase 9 of the plan: tilemaps take `lineScrollX` and
+  `lineScrollY` (one value per picture row, added to the scroll), indexed images and
+  tilemaps take `paletteLines` (palette colour changes from a row down; `paletteLines()`),
+  and `stage.lineBackground(colors)` sets one background colour per row. `StageGl` draws
+  per-line scroll and backgrounds on the GPU; a frame with `paletteLines` is drawn by the
+  software renderer and shown through the GPU (`StageFrame.software`). Tests:
+  `tests/synthetic/render2d-lines.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

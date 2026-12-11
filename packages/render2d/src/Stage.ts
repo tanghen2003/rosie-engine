@@ -37,6 +37,12 @@
 //           on. Cell flips apply to any tileset; cells marked front (tileAttr) are drawn
 //           on frontLayer when it is given (in front of sprites, as a console's priority
 //           bit), else with the rest.
+//           Per-line effects (raster effects, a console's scroll splits and HDMA):
+//           lineScrollX / lineScrollY add one value per picture row to the scroll (a
+//           status bar that does not scroll, wavy water, parallax bands).
+//   paletteLines (images and tilemaps with indexed art): palette colour changes that
+//           apply from a picture row down (a sky gradient, water below a line).
+//   lineBackground(colors): one background colour per picture row.
 //   rect, line  alpha 0..16; the color's own alpha is ignored.
 //   text    as image (no angle or scale).
 // Style rules (Style.ts) make the Stage follow a console's look: `new Stage(256, 240,
@@ -90,6 +96,7 @@ type ImageOptions = LayerOption & {
   // index (picks a run of colours, e.g. one of the NES's sub-palettes).
   palette?: Palette;
   paletteOffset?: number;
+  paletteLines?: PaletteLines;
 };
 type TextOptions = LayerOption & { alpha?: number; tint?: number };
 // Like an image's; an output is not a sprite unless `sprite: true`.
@@ -106,7 +113,61 @@ type TilemapOptions = LayerOption & {
   paletteSize?: number;
   // The layer for cells marked front (tileAttr); without it they draw with the rest.
   frontLayer?: number;
+  paletteLines?: PaletteLines;
+  // Added to scrollX / scrollY on each picture row: one integer per row (the Stage's
+  // height). Copied when the command is added.
+  lineScrollX?: ArrayLike<number>;
+  lineScrollY?: ArrayLike<number>;
 };
+
+// Palette colour changes by picture row: each sets one palette entry from its line to the
+// bottom of the picture, in order. Made once (or each frame, from the game's state) with
+// paletteLines([...]), given to the commands it should colour.
+class PaletteLines {
+  readonly changes: readonly { line: number; index: number; color: number }[];
+  constructor(changes: readonly { line: number; index: number; color: number }[]) {
+    this.changes = changes
+      .map((c, i) => ({
+        line: checkInt(c.line, `palette line ${i}`, 0, STAGE_MAX_HEIGHT - 1),
+        index: checkInt(c.index, `palette line ${i} index`, 0, 255),
+        color: checkInt(c.color, `palette line ${i} color`, 0, 0xffffffff),
+        i,
+      }))
+      .sort((a, b) => a.line - b.line || a.i - b.i)
+      .map(({ line, index, color }) => ({ line, index, color }));
+  }
+}
+const paletteLines = (changes: readonly { line: number; index: number; color: number }[]) =>
+  new PaletteLines(changes);
+
+// A command's colours by row: rows from starts[k] on use colors[k] (starts[0] is 0).
+type RowColors = { starts: Int32Array; colors: Uint32Array[] };
+
+function rowColors(base: Uint32Array, lines: PaletteLines | undefined): RowColors | null {
+  if (!lines || lines.changes.length === 0) return null;
+  const starts = [0],
+    colors = [base];
+  let cur = base;
+  for (const ch of lines.changes) {
+    if (ch.line !== starts[starts.length - 1]) {
+      cur = cur.slice();
+      starts.push(ch.line);
+      colors.push(cur);
+    } else if (cur === base) {
+      cur = base.slice();
+      colors[colors.length - 1] = cur;
+    }
+    cur[ch.index] = ch.color;
+  }
+  return { starts: Int32Array.from(starts), colors };
+}
+// The colours for row y.
+function colorsAt(rows: RowColors, y: number): Uint32Array {
+  const s = rows.starts;
+  let k = s.length - 1;
+  while (k > 0 && s[k]! > y) k--;
+  return rows.colors[k]!;
+}
 
 type Clip = { x0: number; y0: number; x1: number; y1: number };
 type Common = { layer: number; seq: number; clip: Clip };
@@ -134,6 +195,8 @@ type ImageCommand = Common & {
   offset: number;
   limit: number;
   lut: Uint32Array | null;
+  // Colours by row (paletteLines), or null.
+  rows: RowColors | null;
 };
 type TilemapCommand = Common & {
   kind: 'tilemap';
@@ -152,6 +215,10 @@ type TilemapCommand = Common & {
   limit: number;
   // Which cells: 0 all, 1 those not marked front, 2 those marked front.
   cells: 0 | 1 | 2;
+  rows: RowColors | null;
+  // Per-row scroll added to scrollX / scrollY (lineScrollX / Y), or null.
+  lineX: Int32Array | null;
+  lineY: Int32Array | null;
 };
 type RectCommand = Common & {
   kind: 'rect';
@@ -180,6 +247,11 @@ type StageFrame = {
   commands: readonly Command[];
   // Palette colours to map the finished picture to (enforced palette rule), or null.
   palette: readonly number[] | 'bgr555' | null;
+  // One background colour per row (lineBackground), or null.
+  backgroundLines: Uint32Array | null;
+  // The frame uses something a GPU backend does not draw itself (paletteLines): draw it
+  // with render() and show that picture.
+  software: boolean;
 };
 
 // d over s with weight a (0..256 = source only). The weights add up to 256, so each product
@@ -294,6 +366,9 @@ class Stage implements RasterOutput {
   private viewY = 0;
   private open = false;
   private prepared = false;
+  private bgLines: Uint32Array | null = null;
+  // Something this frame needs the software renderer (see StageFrame.software).
+  private software = false;
   // A copy of each output()'s picture, kept between frames.
   private readonly outputs = new WeakMap<RasterOutput, Image2d>();
   private dirty = true;
@@ -334,6 +409,8 @@ class Stage implements RasterOutput {
     this.viewX = this.viewY = 0;
     this.open = true;
     this.prepared = false;
+    this.bgLines = null;
+    this.software = false;
     this.dirty = true;
   }
 
@@ -415,18 +492,48 @@ class Stage implements RasterOutput {
     });
   }
 
+  // A copy of one integer per picture row, or null.
+  private lines(v: ArrayLike<number> | undefined, name: string): Int32Array | null {
+    if (v === undefined) return null;
+    if (v.length !== this.height)
+      throw new RangeError(`${name}: ${v.length} values, one per row (${this.height})`);
+    const out = new Int32Array(this.height);
+    for (let i = 0; i < out.length; i++) out[i] = coord(v[i]!, name);
+    return out;
+  }
+
+  // One background colour per picture row, under everything (a sky gradient, a backdrop
+  // that changes colour below the horizon). Alpha is ignored. Until the next begin().
+  lineBackground(colors: ArrayLike<number>): void {
+    this.check();
+    if (colors.length !== this.height)
+      throw new RangeError(
+        `lineBackground: ${colors.length} colours, one per row (${this.height})`,
+      );
+    const out = new Uint32Array(this.height);
+    for (let i = 0; i < out.length; i++) out[i] = (color(colors[i]!) | 0xff000000) >>> 0;
+    this.bgLines = out;
+    this.dirty = true;
+  }
+
   // The palette fields of an image command, with the colorsPerTile and subPalettes rules.
   private paletted(
     frame: ImageFrame,
     o: ImageOptions,
     x: number,
     y: number,
-  ): { colors: Uint32Array | null; offset: number; limit: number; lut: Uint32Array | null } {
+  ): {
+    colors: Uint32Array | null;
+    offset: number;
+    limit: number;
+    lut: Uint32Array | null;
+    rows: RowColors | null;
+  } {
     const img = frame.image;
     if (!(img instanceof IndexedImage)) {
-      if (o.palette || o.paletteOffset !== undefined)
-        throw new RangeError('palette and paletteOffset are for indexed images');
-      return { colors: null, offset: 0, limit: 256, lut: null };
+      if (o.palette || o.paletteOffset !== undefined || o.paletteLines)
+        throw new RangeError('palette, paletteOffset and paletteLines are for indexed images');
+      return { colors: null, offset: 0, limit: 256, lut: null, rows: null };
     }
     const pal = o.palette ?? img.palette;
     if (!pal)
@@ -446,7 +553,15 @@ class Stage implements RasterOutput {
       if (sp.mode === 'enforce') offset = (Math.floor(offset / sp.size) % sp.count) * sp.size;
     }
     const colors = pal.snapshot();
-    return { colors, offset, limit, lut: lutFor(colors, offset, img.transparentZero, limit) };
+    const rows = rowColors(colors, o.paletteLines);
+    if (rows) this.software = true;
+    return {
+      colors,
+      offset,
+      limit,
+      lut: lutFor(colors, offset, img.transparentZero, limit),
+      rows,
+    };
   }
 
   // The colorsPerTile rule for art whose largest index is `largest`: the index limit to
@@ -510,6 +625,8 @@ class Stage implements RasterOutput {
       ...wrapAxes(o.wrap),
       ...this.tilePalette(tileset, o),
       cells: front === null ? 0 : 1,
+      lineX: this.lines(o.lineScrollX, 'lineScrollX'),
+      lineY: this.lines(o.lineScrollY, 'lineScrollY'),
     };
     this.add(c);
     if (front !== null) this.add({ ...c, layer: front, seq: this.list.length, cells: 2 });
@@ -518,12 +635,26 @@ class Stage implements RasterOutput {
   private tilePalette(
     tileset: Tileset,
     o: TilemapOptions,
-  ): Pick<TilemapCommand, 'colors' | 'offset' | 'paletteSize' | 'paletteCount' | 'limit'> {
+  ): Pick<TilemapCommand, 'colors' | 'offset' | 'paletteSize' | 'paletteCount' | 'limit' | 'rows'> {
     const img = tileset.image;
     if (!(img instanceof IndexedImage)) {
-      if (o.palette || o.paletteOffset !== undefined || o.paletteSize !== undefined)
-        throw new RangeError('palette, paletteOffset and paletteSize are for indexed tilesets');
-      return { colors: null, offset: 0, paletteSize: 16, paletteCount: 0, limit: 256 };
+      if (
+        o.palette ||
+        o.paletteOffset !== undefined ||
+        o.paletteSize !== undefined ||
+        o.paletteLines
+      )
+        throw new RangeError(
+          'palette, paletteOffset, paletteSize and paletteLines are for indexed tilesets',
+        );
+      return {
+        colors: null,
+        offset: 0,
+        paletteSize: 16,
+        paletteCount: 0,
+        limit: 256,
+        rows: null,
+      };
     }
     const pal = o.palette ?? img.palette;
     if (!pal)
@@ -549,8 +680,12 @@ class Stage implements RasterOutput {
       if (sp.mode === 'enforce') count = sp.count;
     }
     const cpt = this.style.colorsPerTile;
+    const colors = pal.snapshot();
+    const rows = rowColors(colors, o.paletteLines);
+    if (rows) this.software = true;
     return {
-      colors: pal.snapshot(),
+      rows,
+      colors,
       offset,
       paletteSize: size,
       paletteCount: count,
@@ -613,7 +748,10 @@ class Stage implements RasterOutput {
     if (!this.dirty) return this.bytes;
     this.dirty = false;
     this.prepare();
-    this.pixels.fill(this.background);
+    if (this.bgLines)
+      for (let y = 0, W = this.width; y < this.height; y++)
+        this.pixels.fill(this.bgLines[y]!, y * W, y * W + W);
+    else this.pixels.fill(this.background);
     for (const c of this.list) {
       if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1) continue;
       if (c.kind === 'image') {
@@ -639,6 +777,8 @@ class Stage implements RasterOutput {
       background: this.background,
       commands: this.list,
       palette: this.style.palette?.mode === 'enforce' ? this.style.palette.colors : null,
+      backgroundLines: this.bgLines,
+      software: this.software,
     };
   }
 
@@ -672,10 +812,24 @@ class Stage implements RasterOutput {
     let badRun = 0,
       badTile = 0,
       largest = 0;
-    const tx0 = Math.floor((clip.x0 + c.scrollX) / size),
-      tx1 = Math.floor((clip.x1 - 1 + c.scrollX) / size),
-      ty0 = Math.floor((clip.y0 + c.scrollY) / size),
-      ty1 = Math.floor((clip.y1 - 1 + c.scrollY) / size);
+    // With per-line scroll, every cell some row could show.
+    const range = (v: Int32Array | null): [number, number] => {
+      if (!v) return [0, 0];
+      let lo = Infinity,
+        hi = -Infinity;
+      for (let y = clip.y0; y < clip.y1; y++) {
+        lo = Math.min(lo, v[y]!);
+        hi = Math.max(hi, v[y]!);
+      }
+      return [lo, hi];
+    };
+    const [xl, xh] = range(c.lineX),
+      [yl, yh] = range(c.lineY);
+    const tx0 = Math.floor((clip.x0 + c.scrollX + xl) / size),
+      tx1 = Math.min(Math.floor((clip.x1 - 1 + c.scrollX + xh) / size), tx0 + 2 * mw),
+      ty0 = Math.floor((clip.y0 + c.scrollY + yl) / size),
+      ty1 = Math.min(Math.floor((clip.y1 - 1 + c.scrollY + yh) / size), ty0 + 2 * mh);
+    const seen = new Uint8Array(mw * mh);
     for (let ty = ty0; ty <= ty1; ty++) {
       const my = c.wrapY ? ((ty % mh) + mh) % mh : ty;
       if (my < 0 || my >= mh) continue;
@@ -685,6 +839,8 @@ class Stage implements RasterOutput {
         const i = my * mw + mx,
           id = tiles[i]!,
           a = attrs[i]!;
+        if (seen[i]) continue;
+        seen[i] = 1;
         if (!id || id > count) continue;
         if ((c.cells === 1 && a & TILE_FRONT) || (c.cells === 2 && !(a & TILE_FRONT))) continue;
         if (sp && base + (a & TILE_PALETTE) >= sp.count) badRun++;
@@ -830,8 +986,10 @@ class Stage implements RasterOutput {
   }
 
   private drawPlain(c: ImageCommand): void {
-    const f = c.frame,
-      lut = c.lut,
+    const f = c.frame;
+    let lut = c.lut;
+    const rows = c.rows,
+      tz = rows ? (f.image as IndexedImage).transparentZero : false,
       src = lut ? null : (f.image as Image2d).pixels,
       idx = lut ? (f.image as IndexedImage).indices : null,
       sw = f.image.width,
@@ -850,6 +1008,7 @@ class Stage implements RasterOutput {
       from = c.skipFrom;
     for (let y = y0; y < y1; y++) {
       if (skip && skip[y - from]) continue;
+      if (rows) lut = lutFor(colorsAt(rows, y), c.offset, tz, c.limit);
       const ry = y - c.y;
       const sy = f.sy + (c.flipY ? f.h - 1 - ry : ry);
       let si = sy * sw + f.sx + (c.flipX ? f.w - 1 - (x0 - c.x) : x0 - c.x);
@@ -868,8 +1027,10 @@ class Stage implements RasterOutput {
   // Rotation and scale about the frame's centre: each destination pixel is mapped back to
   // the frame (16.16 coordinates, stepped per pixel) and takes the nearest texel.
   private drawTransformed(c: ImageCommand): void {
-    const f = c.frame,
-      lut = c.lut,
+    const f = c.frame;
+    let lut = c.lut;
+    const rows = c.rows,
+      tz = rows ? (f.image as IndexedImage).transparentZero : false,
       src = lut ? null : (f.image as Image2d).pixels,
       idx = lut ? (f.image as IndexedImage).indices : null,
       sw = f.image.width,
@@ -903,6 +1064,7 @@ class Stage implements RasterOutput {
       from = c.skipFrom;
     for (let y = y0; y < y1; y++) {
       if (skip && skip[y - from]) continue;
+      if (rows) lut = lutFor(colorsAt(rows, y), c.offset, tz, c.limit);
       const ry = y * 65536 + 32768 - cyF;
       let u = Math.trunc((rx0 * cos + ry * sin) / div) + ub,
         v = Math.trunc((ry * cos - rx0 * sin) / div) + vb;
@@ -935,26 +1097,36 @@ class Stage implements RasterOutput {
     const pw = mw * size,
       ph = mh * size;
     const { wrapX, wrapY, cells } = c;
-    // Colours per cell palette number, made when first needed.
-    const luts: (Uint32Array | undefined)[] = [];
+    // Colours per cell palette number, made when first needed (again when the row's colours
+    // change, with paletteLines).
+    let luts: (Uint32Array | undefined)[] = [],
+      rowColorsNow = c.colors;
     const lutOf = (p: number): Uint32Array => {
       let l = luts[p];
       if (!l) {
         const run = c.paletteCount
           ? ((Math.floor(c.offset / c.paletteSize) + p) % c.paletteCount) * c.paletteSize
           : c.offset + p * c.paletteSize;
-        l = luts[p] = lutFor(c.colors!, run, (image as IndexedImage).transparentZero, c.limit);
+        l = luts[p] = lutFor(rowColorsNow!, run, (image as IndexedImage).transparentZero, c.limit);
       }
       return l;
     };
+    const { lineX, lineY, rows } = c;
     for (let y = clip.y0; y < clip.y1; y++) {
-      let wy = y + c.scrollY;
+      if (rows) {
+        const now = colorsAt(rows, y);
+        if (now !== rowColorsNow) {
+          rowColorsNow = now;
+          luts = [];
+        }
+      }
+      let wy = y + c.scrollY + (lineY ? lineY[y]! : 0);
       if (wrapY) wy = ((wy % ph) + ph) % ph;
       else if (wy < 0 || wy >= ph) continue;
       const row = Math.floor(wy / size) * mw,
         ty = wy % size;
       let x = clip.x0,
-        wx = clip.x0 + c.scrollX;
+        wx = clip.x0 + c.scrollX + (lineX ? lineX[y]! : 0);
       if (wrapX) wx = ((wx % pw) + pw) % pw;
       else if (wx < 0) {
         x -= wx; // the map starts to the right of the clip's left edge
@@ -1052,6 +1224,10 @@ export {
   Clip,
   linePoints,
   lutFor,
+  PaletteLines,
+  paletteLines,
+  RowColors,
+  colorsAt,
   turnedBox,
   ImageOptions,
   TextOptions,

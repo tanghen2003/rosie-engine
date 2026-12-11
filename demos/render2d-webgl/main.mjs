@@ -3,6 +3,7 @@
 import {
   BitmapFont,
   IndexedImage,
+  paletteLines,
   Palette,
   tileAttr,
   NES_COLORS,
@@ -146,6 +147,31 @@ const SCENES = {
         angle: i > 8 ? i * 200 : 0,
       });
     s.image(sheet.frame(8, 0, 8, 8), 200, 90, { layer: 2, scale: 768 });
+  },
+  'per line: scroll and background': (s) => {
+    s.begin();
+    s.lineBackground(Array.from({ length: 128 }, (_, y) => rgba(10 + y, 20, 120 - (y >> 1))));
+    s.tilemap(ts, map, {
+      wrap: 'x',
+      scrollY: -40,
+      lineScrollX: Array.from({ length: 128 }, (_, y) =>
+        y < 60 ? 0 : Math.round(8 * Math.sin(y / 4)),
+      ),
+      lineScrollY: Array.from({ length: 128 }, (_, y) => (y < 100 ? 0 : -(y - 100) >> 1)),
+    });
+  },
+  'per line: palette changes (drawn in software)': (s) => {
+    s.begin(rgba(0, 0, 0));
+    s.tilemap(tileset(sheet, 8), imap, {
+      layer: 1,
+      paletteSize: 4,
+      wrap: false,
+      scrollX: -140,
+      paletteLines: paletteLines([
+        { line: 30, index: 1, color: rgba(255, 255, 255) },
+        { line: 50, index: 5, color: rgba(255, 0, 0) },
+      ]),
+    });
   },
   'a virtual NES inside a Stage': (s) => {
     s.begin(rgba(30, 20, 50));

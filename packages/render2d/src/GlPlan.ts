@@ -89,6 +89,19 @@ function imageInstance(c: ImageCommand): number[] {
 // The draw list as GPU operations, in drawing order.
 function planFrame(frame: StageFrame): GlOp[] {
   const ops: GlOp[] = [];
+  if (frame.backgroundLines) {
+    // The per-row background as one-row rects, under everything.
+    const data = new Float32Array(frame.height * RECT_FLOATS);
+    frame.backgroundLines.forEach((c, y) =>
+      data.set([0, y, frame.width, 1, channel(c, 0), channel(c, 8), channel(c, 16), 1], y * 8),
+    );
+    ops.push({
+      op: 'rects',
+      clip: { x0: 0, y0: 0, x1: frame.width, y1: frame.height },
+      count: frame.height,
+      data,
+    });
+  }
   let images: {
     image: Image2d | IndexedImage;
     clip: Clip;

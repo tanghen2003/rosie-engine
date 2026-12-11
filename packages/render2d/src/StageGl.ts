@@ -11,6 +11,10 @@
 // palette rule is applied when the picture is shown, with the software renderer's rule.
 // Style reports (stage.violations) come from the software renderer only.
 //
+// Frames with paletteLines are drawn by the software renderer and shown through the GPU
+// (StageFrame.software): exact, and as fast as software. Per-line scroll and
+// lineBackground are drawn on the GPU.
+//
 // Images and tile maps are uploaded the first time they are drawn: call refresh(image or
 // map) after changing one (setTile, Image2d.set, writing pixels). Palettes need nothing:
 // a changed palette is uploaded again when next drawn.
@@ -81,11 +85,13 @@ const tilemapFs = (indexed: boolean) => `${HEAD}
 uniform highp usampler2D map;uniform ${indexed ? 'highp usampler2D' : 'sampler2D'} tiles;
 uniform ivec2 scroll,mapSize;uniform int size,columns,count,cells;uniform ivec2 wrap;uniform float screenH;
 uniform sampler2D pal;uniform int offset,psize,pcount,limit,tz;
+uniform highp isampler2D lines;uniform int useLines;
 out vec4 o;
 int fmod(int a,int b){return a-b*int(floor(float(a)/float(b)));}
 void main(){
   ivec2 p=ivec2(int(gl_FragCoord.x),int(screenH-gl_FragCoord.y));
   ivec2 w=p+scroll,pw=mapSize*size;
+  if(useLines==1)w+=texelFetch(lines,ivec2(0,p.y),0).rg;
   if(wrap.x==1)w.x=fmod(w.x,pw.x);else if(w.x<0||w.x>=pw.x)discard;
   if(wrap.y==1)w.y=fmod(w.y,pw.y);else if(w.y<0||w.y>=pw.y)discard;
   uint v=texelFetch(map,w/size,0).r;
@@ -172,6 +178,8 @@ class StageGl {
   // are freed after it.
   private palettes = new Map<Uint32Array, WebGLTexture>();
   private palettesUsed = new Set<Uint32Array>();
+  // Textures made for one frame (per-line scroll), freed after it.
+  private frameTextures: WebGLTexture[] = [];
   private maps = new WeakMap<TileMap, WebGLTexture>();
   private target: { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null;
   private palette: { key: readonly number[]; tex: WebGLTexture } | null = null;
@@ -241,6 +249,31 @@ class StageGl {
     const f = stage.frame();
     const gl = this.gl;
     const t = this.renderTarget(f.width, f.height);
+    if (f.software) {
+      // Drawn by the software renderer; shown (and the palette rule applied) like any frame.
+      const bytes = stage.render(),
+        row = f.width * 4,
+        flipped = new Uint8Array(bytes.length);
+      for (let y = 0; y < f.height; y++)
+        flipped.set(bytes.subarray((f.height - 1 - y) * row, (f.height - y) * row), y * row);
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        f.width,
+        f.height,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        flipped,
+      );
+      this.last = { w: f.width, h: f.height, palette: null };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      this.show(null);
+      return;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
     gl.viewport(0, 0, f.width, f.height);
     gl.disable(gl.SCISSOR_TEST);
@@ -262,6 +295,8 @@ class StageGl {
     }
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.BLEND);
+    for (const tex of this.frameTextures) gl.deleteTexture(tex);
+    this.frameTextures = [];
     for (const [colors, tex] of this.palettes)
       if (!this.palettesUsed.has(colors)) {
         gl.deleteTexture(tex);
@@ -345,6 +380,12 @@ class StageGl {
       gl.uniform2i(uniform(gl, p, 'wrap'), c.wrapX ? 1 : 0, c.wrapY ? 1 : 0);
       gl.uniform1f(uniform(gl, p, 'screenH'), H);
       gl.uniform1i(uniform(gl, p, 'cells'), c.cells);
+      if (c.lineX || c.lineY) {
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, this.linesTexture(c.lineX, c.lineY, H));
+        gl.uniform1i(uniform(gl, p, 'lines'), 3);
+      }
+      gl.uniform1i(uniform(gl, p, 'useLines'), c.lineX || c.lineY ? 1 : 0);
       if (c.colors) {
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D, this.colorsTexture(c.colors));
@@ -452,6 +493,20 @@ class StageGl {
       cells,
     );
     this.maps.set(map, tex);
+    return tex;
+  }
+
+  // Per-row scroll (x, y) as a 1 x height texture, made for each tilemap that has it.
+  private linesTexture(x: Int32Array | null, y: Int32Array | null, h: number): WebGLTexture {
+    const gl = this.gl;
+    const data = new Int32Array(h * 2);
+    for (let i = 0; i < h; i++) {
+      data[i * 2] = x ? x[i]! : 0;
+      data[i * 2 + 1] = y ? y[i]! : 0;
+    }
+    const tex = this.texture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32I, 1, h, 0, gl.RG_INTEGER, gl.INT, data);
+    this.frameTextures.push(tex);
     return tex;
   }
 

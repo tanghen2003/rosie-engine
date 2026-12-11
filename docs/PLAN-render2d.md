@@ -279,13 +279,22 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - **NES 的共用背景色**：index 0 透明，露出 Stage 的背景色，就是 NES 的 0x3F00 / 0x3F10 共用；不需要另一條規則。
 - WebGL 和軟體在比較頁上 99.9% 相同，其餘只差 1。
 
-### Phase 9：逐行參數（2–3 週）
+### Phase 9：逐行參數（2–3 週）——已完成，測試在 `tests/synthetic/render2d-lines.test.mjs`
 
 - tilemap 指令可以給每一行的捲動值（`lineScrollX`、`lineScrollY`，長度等於畫面高度的陣列）。
 - 整個畫面或一組 layer 可以給每一行的背景色、色盤顏色覆寫、亮度。
 - 對應：NES 的 `setScrollSplits`、SNES HDMA 的捲動、固定色、亮度、CGRAM 寫入。
 - WebGL：每一行的參數存成 1 × 高度的貼圖。
 - 驗收：狀態列分割、波浪水面、天空漸層、視差帶的範例，和 NES / SNES 的翻譯比對。
+
+做法：
+
+- `lineScrollX` / `lineScrollY`：每行一個值，加在 tilemap 的捲動上；加入指令時複製。任何「這一行顯示世界的哪一行」都能用它表達，所以 NES 的捲動分割和 SNES 的 HDMA 捲動都是它的特例。
+- `paletteLines`：從某一行往下改某個色盤顏色，同一行的改動依加入順序。給到哪些指令，就只影響那些指令（SNES 的 CGRAM HDMA 會影響全部，翻譯層把同一份給每個指令）。
+- `lineBackground`：每行一個背景色（天空漸層、SNES 固定色的漸層）。
+- 亮度放到 Phase 11 一起做（它本來就要支援逐行）。
+- 測試的驗收方式：同一張畫面，用「每行一個 clip、各自的捲動和顏色」逐行畫出來，必須逐 pixel 相同。
+- WebGL：逐行捲動用一張 1×高度 的貼圖，背景用每行一個 rect；有 `paletteLines` 的幀改用軟體畫，再交給 GPU 顯示（`StageFrame.software`），所以一定相同，速度和軟體一樣。比較頁：逐行捲動和背景在 GPU 上只差 1。
 
 ### Phase 10：仿射 tilemap（Mode 7）（2 週）
 
