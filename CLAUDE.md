@@ -76,6 +76,21 @@ suite prints a `PASS` line or a check count. Tests import the built `dist/`, so 
   you touch console imports.
 - No game code or ROM-style address comments (`$C0D7`) in `packages/`.
 - Packages are `private`; never publish to npm.
+- **Code length** (lines as written, comments included; `src/content/` data files and tests
+  are exempt):
+  - A function or method: aim for 60 lines at most, never over 100. Split long ones into
+    named helpers by step (check, walk, write), not into arbitrary pieces.
+  - A source file: aim for 500 lines at most, never over 800. Past that, split by
+    responsibility, the way `Stage.ts` became `Stage`, `StyleChecker`, `SoftwareRenderer`
+    and `StageFrame`.
+  - Existing code over the hard limits is known debt, not a precedent: `Stage.ts`
+    (1,041 lines); functions `createInspector` (lumen-spire host), `stageToNes`,
+    `drawBattle` (saltwind present), `SnesStageDraw.draw`, `checkStyleRules`,
+    `decodePng`, `planFrame`, `StyleChecker.checkCells`, `drawField` (saltwind
+    present), `fillPlane`, `SnesRenderer.render`, `SoftwareRenderer.drawTilemap`.
+    Do not make them longer. When a change touches one, split it in the same change if
+    that is cheap, or in a commit of its own just before. Pixel and golden tests must
+    stay unchanged.
 
 ## Style
 
