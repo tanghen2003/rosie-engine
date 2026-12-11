@@ -17,3 +17,16 @@ export * from './Png.js';
 export * from './AssetPack.js';
 export * from './AssetBuild.js';
 export * from './Camera2d.js';
+export {
+  RuleMode,
+  Style,
+  StyleRuleName,
+  StyleViolation,
+  NES_COLORS,
+  STYLE_FREE,
+  STYLE_NES,
+  STYLE_NES_LOOSE,
+  STYLE_SNES,
+  checkOnly,
+  styleReport,
+} from './Style.js';

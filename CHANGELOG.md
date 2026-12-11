@@ -32,6 +32,15 @@ breaking changes are listed under **Breaking**.
   `followCamera` with dead zone, lerp and world bounds, `clampCamera`, `parallax`) is plain
   integer data for the game's state, so it snapshots and replays. Tests:
   `tests/synthetic/render2d-camera.test.mjs`.
+- render2d style rules, Phase 4 of the plan: `new Stage(w, h, style)` with rules
+  `resolution`, `palette` (a colour list or `'bgr555'`, applied to the finished picture),
+  `rotation`, `scale`, `alpha` (allowed levels), `spritesPerLine` (front-most first;
+  rows past the limit are not drawn; optional flicker by `begin`'s new `frame` argument)
+  and `tileSize`, each `'check'` (draw as asked, report) or `'enforce'` (apply). Presets
+  `STYLE_FREE`, `STYLE_NES`, `STYLE_NES_LOOSE`, `STYLE_SNES`; `checkOnly`; `NES_COLORS`.
+  `stage.violations` lists the broken rules of the last frame; `styleReport` turns them
+  into lines for `DebugOverlay`'s `extra`. Images take `sprite: false` to be left out of
+  the sprite count. Tests: `tests/synthetic/render2d-style.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

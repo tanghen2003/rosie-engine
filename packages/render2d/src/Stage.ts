@@ -33,6 +33,8 @@
 //           tileset draw nothing.
 //   rect, line  alpha 0..16; the color's own alpha is ignored.
 //   text    as image (no angle or scale).
+// Style rules (Style.ts) make the Stage follow a console's look: `new Stage(256, 240,
+// STYLE_NES)`; after render, `violations` lists what broke a rule this frame.
 // `clip(x, y, w, h)` limits the commands added after it (screen coordinates); `clip()` resets
 // it. `view(x, y)` makes the commands added after it take world coordinates: (x, y) is the
 // world point at the picture's top-left (a camera position, see Camera2d); `view()` goes
@@ -41,6 +43,15 @@
 import { fixedCos, fixedSin, RasterOutput } from '@rosie-engine/core';
 import { ImageFrame, Tileset, TileMap, checkInt } from './Image2d.js';
 import { BitmapFont } from './BitmapFont.js';
+import {
+  Style,
+  StyleRuleName,
+  StyleViolation,
+  PaletteMap,
+  checkStyleRules,
+  nearestLevel,
+  hex,
+} from './Style.js';
 
 const STAGE_MAX_WIDTH = 1280;
 const STAGE_MAX_HEIGHT = 720;
@@ -55,6 +66,8 @@ type ImageOptions = LayerOption & {
   tint?: number;
   angle?: number;
   scale?: number;
+  // Counted by the spritesPerLine rule (default true).
+  sprite?: boolean;
 };
 type TextOptions = LayerOption & { alpha?: number; tint?: number };
 type ShapeOptions = LayerOption & { alpha?: number };
@@ -78,6 +91,10 @@ type ImageCommand = Common & {
   tint: number | undefined;
   angle: number;
   scale: number;
+  sprite: boolean;
+  // Rows not drawn (spritesPerLine), from the first row of the image's span.
+  skip: Uint8Array | null;
+  skipFrom: number;
 };
 type TilemapCommand = Common & {
   kind: 'tilemap';
@@ -131,6 +148,21 @@ function wrapAxes(w: boolean | 'x' | 'y' | undefined): { wrapX: boolean; wrapY: 
   throw new RangeError(`tilemap wrap must be true, false, 'x' or 'y', not ${String(w)}`);
 }
 
+// Picture box [x0, x1, y0, y1) holding a turned or scaled image: half extents rounded up,
+// plus one, about the frame's centre.
+function turnedBox(c: ImageCommand): [number, number, number, number] {
+  const w = c.frame.w,
+    h = c.frame.h,
+    s = c.scale;
+  const acos = Math.abs(fixedCos(c.angle)),
+    asin = Math.abs(fixedSin(c.angle));
+  const ex = Math.ceil(((acos * w + asin * h) * s) / 33554432) + 1,
+    ey = Math.ceil(((asin * w + acos * h) * s) / 33554432) + 1;
+  const cx = Math.floor((c.x * 65536 + w * 32768) / 65536),
+    cy = Math.floor((c.y * 65536 + h * 32768) / 65536);
+  return [cx - ex, cx + ex + 1, cy - ey, cy + ey + 1];
+}
+
 const coord = (v: number, name: string) => checkInt(v, name, -COORD_LIMIT, COORD_LIMIT);
 const color = (v: number) => checkInt(v, 'color', 0, 0xffffffff);
 const alpha16 = (v: number | undefined) => checkInt(v ?? 16, 'alpha', 0, 16);
@@ -141,6 +173,10 @@ class Stage implements RasterOutput {
   private list: Command[] = [];
   private background = 0xff000000;
   private clipRect: Clip;
+  private readonly style: Style;
+  private readonly paletteMap: PaletteMap | null;
+  private frameNo = 0;
+  private found = new Map<StyleRuleName, StyleViolation>();
   private viewX = 0;
   private viewY = 0;
   private open = false;
@@ -149,9 +185,17 @@ class Stage implements RasterOutput {
   constructor(
     readonly width: number,
     readonly height: number,
+    style: Style = {},
   ) {
     checkInt(width, 'stage width', 1, STAGE_MAX_WIDTH);
     checkInt(height, 'stage height', 1, STAGE_MAX_HEIGHT);
+    this.style = checkStyleRules(style);
+    const res = style.resolution;
+    if (res?.mode === 'enforce' && (res.width !== width || res.height !== height))
+      throw new RangeError(
+        `the style's resolution is ${res.width}x${res.height}, not ${width}x${height}`,
+      );
+    this.paletteMap = style.palette ? new PaletteMap(style.palette.colors) : null;
     this.pixels = new Uint32Array(width * height).fill(this.background);
     this.bytes = new Uint8ClampedArray(this.pixels.buffer);
     this.clipRect = { x0: 0, y0: 0, x1: width, y1: height };
@@ -164,8 +208,11 @@ class Stage implements RasterOutput {
 
   // Starts a frame: forgets the previous frame's commands and resets the clip. The
   // background fills the picture before any command (opaque; its alpha is ignored).
-  begin(background = 0xff000000): void {
+  // `frame` (the game's frame number) turns the spritesPerLine flicker.
+  begin(background = 0xff000000, frame = 0): void {
     this.background = (color(background) | 0xff000000) >>> 0;
+    this.frameNo = checkInt(frame, 'frame', 0, Number.MAX_SAFE_INTEGER);
+    this.found = new Map();
     this.list = [];
     this.clipRect = { x0: 0, y0: 0, x1: this.width, y1: this.height };
     this.viewX = this.viewY = 0;
@@ -209,24 +256,55 @@ class Stage implements RasterOutput {
     return sx < c.x1 && sy < c.y1 && sx + w > c.x0 && sy + h > c.y0;
   }
 
+  // Violations found in the last rendered frame, one per broken rule (renders first if
+  // commands were added since).
+  get violations(): StyleViolation[] {
+    this.render();
+    return [...this.found.values()];
+  }
+
   image(frame: ImageFrame, x: number, y: number, o: ImageOptions = {}): void {
+    const common = this.common(o);
+    const sx = coord(x, 'x') - this.viewX,
+      sy = coord(y, 'y') - this.viewY;
+    let angle = checkInt(o.angle ?? 0, 'angle', -COORD_LIMIT, COORD_LIMIT),
+      scale = checkInt(o.scale ?? 256, 'scale', 1, 4096);
+    const st = this.style;
+    if (st.rotation && angle % 4096 !== 0) {
+      this.report('rotation', 'image drawn turned', sx, sy);
+      if (st.rotation === 'enforce') angle = 0;
+    }
+    if (st.scale && scale !== 256) {
+      this.report('scale', `image drawn at scale ${scale}/256`, sx, sy);
+      if (st.scale === 'enforce') scale = 256;
+    }
     this.add({
       kind: 'image',
-      ...this.common(o),
+      ...common,
       frame,
-      x: coord(x, 'x') - this.viewX,
-      y: coord(y, 'y') - this.viewY,
+      x: sx,
+      y: sy,
       flipX: !!o.flipX,
       flipY: !!o.flipY,
-      alpha: alpha16(o.alpha),
+      alpha: this.alphaRule(alpha16(o.alpha), sx, sy),
       tint: o.tint === undefined ? undefined : color(o.tint),
-      angle: checkInt(o.angle ?? 0, 'angle', -COORD_LIMIT, COORD_LIMIT),
-      scale: checkInt(o.scale ?? 256, 'scale', 1, 4096),
+      angle,
+      scale,
+      sprite: o.sprite ?? true,
+      skip: null,
+      skipFrom: 0,
     });
   }
 
   tilemap(tileset: Tileset, map: TileMap, o: TilemapOptions = {}): void {
     const p = checkInt(o.parallax ?? 256, 'parallax', -4096, 4096);
+    const ts = this.style.tileSize;
+    if (ts && !ts.sizes.includes(tileset.size)) {
+      const allowed = ts.sizes.join(' or ');
+      if (ts.mode === 'enforce')
+        throw new RangeError(`the style allows ${allowed}-pixel tiles, not ${tileset.size}`);
+      this.report('tileSize', `${tileset.size}-pixel tiles (allowed: ${allowed})`);
+    }
     this.add({
       kind: 'tilemap',
       ...this.common(o),
@@ -247,7 +325,7 @@ class Stage implements RasterOutput {
       w: checkInt(w, 'width', 0, COORD_LIMIT),
       h: checkInt(h, 'height', 0, COORD_LIMIT),
       color: color(c),
-      alpha: alpha16(o.alpha),
+      alpha: this.alphaRule(alpha16(o.alpha), x - this.viewX, y - this.viewY),
     });
   }
 
@@ -261,7 +339,7 @@ class Stage implements RasterOutput {
       x1: coord(x1, 'x1') - this.viewX,
       y1: coord(y1, 'y1') - this.viewY,
       color: color(c),
-      alpha: alpha16(o.alpha),
+      alpha: this.alphaRule(alpha16(o.alpha), x0 - this.viewX, y0 - this.viewY),
     });
   }
 
@@ -281,7 +359,7 @@ class Stage implements RasterOutput {
         continue;
       }
       const g = font.glyph(ch);
-      if (g) this.image(g, cx, cy, { layer: o.layer, alpha: o.alpha, tint: o.tint });
+      if (g) this.image(g, cx, cy, { layer: o.layer, alpha: o.alpha, tint: o.tint, sprite: false });
       cx += font.advance;
     }
     return Math.max(widest, cx - x);
@@ -294,6 +372,13 @@ class Stage implements RasterOutput {
     this.dirty = false;
     this.open = false;
     this.list.sort((a, b) => a.layer - b.layer || a.seq - b.seq);
+    const res = this.style.resolution;
+    if (res && (res.width !== this.width || res.height !== this.height))
+      this.report(
+        'resolution',
+        `the picture is ${this.width}x${this.height}, the style's ${res.width}x${res.height}`,
+      );
+    if (this.style.spritesPerLine) this.spriteLines();
     this.pixels.fill(this.background);
     for (const c of this.list) {
       if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1) continue;
@@ -304,7 +389,112 @@ class Stage implements RasterOutput {
       else if (c.kind === 'rect') this.drawRect(c);
       else this.drawLine(c);
     }
+    if (this.paletteMap) this.applyPalette(this.paletteMap, this.style.palette!.mode);
     return this.bytes;
+  }
+
+  private report(rule: StyleRuleName, message: string, x?: number, y?: number, n = 1): void {
+    const v = this.found.get(rule);
+    if (v) v.count += n;
+    else this.found.set(rule, { rule, count: n, message, ...(x === undefined ? {} : { x, y }) });
+  }
+
+  private alphaRule(a: number, x: number, y: number): number {
+    const rule = this.style.alpha;
+    if (!rule || rule.levels.includes(a)) return a;
+    this.report('alpha', `alpha ${a}/16 (allowed: ${rule.levels.join(', ')})`, x, y);
+    return rule.mode === 'enforce' ? nearestLevel(rule.levels, a) : a;
+  }
+
+  // Picture rows an image covers inside its clip, or null when it is outside the clip.
+  private span(c: ImageCommand): [number, number] | null {
+    const clip = c.clip;
+    const box =
+      c.angle === 0 && c.scale === 256
+        ? [c.x, c.x + c.frame.w, c.y, c.y + c.frame.h]
+        : turnedBox(c);
+    const x0 = box[0]!,
+      x1 = box[1]!,
+      y0 = Math.max(box[2]!, clip.y0),
+      y1 = Math.min(box[3]!, clip.y1);
+    if (y0 >= y1 || Math.max(x0, clip.x0) >= Math.min(x1, clip.x1)) return null;
+    return [y0, y1];
+  }
+
+  // spritesPerLine: counts images per row, front-most first (rotated by the frame with
+  // flicker), and marks the rows past the limit.
+  private spriteLines(): void {
+    const rule = this.style.spritesPerLine!;
+    const sprites: [ImageCommand, number, number][] = [];
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const c = this.list[i]!;
+      if (c.kind !== 'image' || !c.sprite) continue;
+      c.skip = null;
+      const s = this.span(c);
+      if (s) sprites.push([c, s[0], s[1]]);
+    }
+    const n = sprites.length;
+    if (n === 0) return;
+    const start = rule.flicker ? this.frameNo % n : 0;
+    const count = new Uint16Array(this.height);
+    let over = 0,
+      firstRow = -1,
+      most = 0;
+    for (let k = 0; k < n; k++) {
+      const [c, y0, y1] = sprites[(start + k) % n]!;
+      for (let y = y0; y < y1; y++) {
+        const m = ++count[y]!;
+        if (m <= rule.limit) continue;
+        if (m === rule.limit + 1) over++;
+        if (firstRow < 0 || y < firstRow) firstRow = y;
+        if (rule.mode === 'enforce') {
+          if (!c.skip) {
+            c.skip = new Uint8Array(y1 - y0);
+            c.skipFrom = y0;
+          }
+          c.skip[y - y0] = 1;
+        }
+      }
+    }
+    if (over === 0) return;
+    for (let y = 0; y < this.height; y++) most = Math.max(most, count[y]!);
+    this.report(
+      'spritesPerLine',
+      `rows with more than ${rule.limit} images; first row ${firstRow}, most on one row ${most}`,
+      0,
+      firstRow,
+      over,
+    );
+  }
+
+  private applyPalette(pm: PaletteMap, mode: 'check' | 'enforce'): void {
+    const px = this.pixels;
+    let off = 0,
+      first = -1,
+      firstColor = 0;
+    for (let i = 0; i < px.length; i++) {
+      const c = px[i]!,
+        m = pm.map(c);
+      if (m === c) continue;
+      if (first < 0) {
+        first = i;
+        firstColor = c;
+      }
+      off++;
+      if (mode === 'enforce') px[i] = m;
+    }
+    if (off) {
+      const x = first % this.width,
+        y = (first / this.width) | 0;
+      const was = mode === 'enforce' ? 'was' : 'is';
+      this.report(
+        'palette',
+        `pixels outside the palette; first at (${x}, ${y}) ${was} ${hex(firstColor)}`,
+        x,
+        y,
+        off,
+      );
+    }
   }
 
   private check(): void {
@@ -338,7 +528,10 @@ class Stage implements RasterOutput {
     const a16 = c.alpha,
       tint = c.tint,
       step = c.flipX ? -1 : 1;
+    const skip = c.skip,
+      from = c.skipFrom;
     for (let y = y0; y < y1; y++) {
+      if (skip && skip[y - from]) continue;
       const ry = y - c.y;
       const sy = f.sy + (c.flipY ? f.h - 1 - ry : ry);
       let si = sy * sw + f.sx + (c.flipX ? f.w - 1 - (x0 - c.x) : x0 - c.x);
@@ -368,19 +561,13 @@ class Stage implements RasterOutput {
       s = c.scale;
     const cos = fixedCos(c.angle),
       sin = fixedSin(c.angle);
-    const acos = Math.abs(cos),
-      asin = Math.abs(sin);
-    // Half extents of the turned, scaled frame in pixels, rounded up, plus one.
-    const ex = Math.ceil(((acos * w + asin * h) * s) / 33554432) + 1,
-      ey = Math.ceil(((asin * w + acos * h) * s) / 33554432) + 1;
     const cxF = c.x * 65536 + w * 32768,
       cyF = c.y * 65536 + h * 32768;
-    const cx = Math.floor(cxF / 65536),
-      cy = Math.floor(cyF / 65536);
-    const x0 = Math.max(cx - ex, clip.x0),
-      x1 = Math.min(cx + ex + 1, clip.x1),
-      y0 = Math.max(cy - ey, clip.y0),
-      y1 = Math.min(cy + ey + 1, clip.y1);
+    const box = turnedBox(c);
+    const x0 = Math.max(box[0], clip.x0),
+      x1 = Math.min(box[1], clip.x1),
+      y0 = Math.max(box[2], clip.y0),
+      y1 = Math.min(box[3], clip.y1);
     if (x0 >= x1 || y0 >= y1) return;
     // Source step per destination pixel (16.16). Products stay below 2^53, so the doubles
     // hold exact integers and every engine computes the same values.
@@ -392,7 +579,10 @@ class Stage implements RasterOutput {
     const a16 = c.alpha,
       tint = c.tint;
     const rx0 = x0 * 65536 + 32768 - cxF;
+    const skip = c.skip,
+      from = c.skipFrom;
     for (let y = y0; y < y1; y++) {
+      if (skip && skip[y - from]) continue;
       const ry = y * 65536 + 32768 - cyF;
       let u = Math.trunc((rx0 * cos + ry * sin) / div) + ub,
         v = Math.trunc((ry * cos - rx0 * sin) / div) + vb;

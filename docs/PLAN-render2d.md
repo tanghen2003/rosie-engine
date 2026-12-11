@@ -2,7 +2,7 @@
 
 狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
 
-Phase 1–3 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。Phase 3：`stage.view` 世界座標、`Camera2d`、tilemap 視差和單軸重複。
+Phase 1–4 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。Phase 3：`stage.view` 世界座標、`Camera2d`、tilemap 視差和單軸重複。Phase 4：風格規則（`new Stage(256, 240, STYLE_NES)`）和 `stage.violations` 報告。
 
 相關計劃：
 
@@ -177,7 +177,17 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - `stage.tilemap`：大地圖只畫看得到的部分。
 - 搭配 `ScrollCamera`，視差捲動用多個 layer 各自的捲動量。
 
-### Phase 4：風格規則（2 週）
+### Phase 4：風格規則（2 週）——已完成，測試在 `tests/synthetic/render2d-style.test.mjs`
+
+做法和原計劃的差別：
+
+- **兩段，不是三段**：規則不寫就是 `off`，寫了就是 `'check'` 或 `'enforce'`。`checkOnly(STYLE_NES)` 把 preset 全部改成只報告，用來看某個風格會改掉什麼。
+- **`colorsPerSprite` 只在建置時檢查**（Phase 2 的 `AssetSpec.style`）。執行時圖片已經轉過、縮放過、染過色，數顏色意義不大。圖片內的半透明 pixel 也一樣在建置時檢查；執行時的 `alpha` 規則只管 `alpha` 選項。
+- **沒有 `pixelSnap`**：座標本來就只收整數。
+- **`palette` 套在整張完成的畫面上**，所以混色和 `tint` 的結果也會被量化。最近色用 RGB 平方距離，同距離取色盤裡較前的顏色。SNES 是 `'bgr555'`：每個 channel 5 bits，用 SNES 的方式展開回 8 bits。
+- **`spritesPerLine` 從最前面的圖片開始算**（最後畫的最先算，跟 NES 的 OAM 0 在最前面一樣）。超出的只是那幾行不畫，不是整張不畫。`flicker: true` 時依 `begin(background, frame)` 的 frame 輪流，每張圖都有機會出現。文字和 `sprite: false` 的圖片不算。
+- **報告**：`stage.violations` 每條規則一筆（`rule`、`count`、`message`、第一個位置），測試可以直接斷言 `[]`；`styleReport()` 轉成文字行，給 `DebugOverlay` 的 `extra` 用（render2d 不依賴 web）。這個格式之後也給 `PLAN-limits.md` 的硬體檢查模式用；兩邊都做好後，再決定要不要搬進 core。
+- **Mode 7 風格的 layer**（SNES 只在特定 layer 允許旋轉）還沒做，`STYLE_SNES` 目前不限制旋轉和縮放。
 
 - 上面表格的規則和 preset，`off` / `check` / `enforce` 三段。
 - 檢查結果的報告格式，在 `DebugOverlay` 顯示，也可以在測試裡斷言「strict 模式下沒有任何違反」。

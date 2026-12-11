@@ -1,0 +1,227 @@
+// Style rules: a Stage can follow a retro console's look without its machinery. Each rule
+// is off (left out), 'check' (draw as asked, but report what breaks the rule) or 'enforce'
+// (the Stage applies the rule). Reports come from `stage.violations` after render, one
+// entry per broken rule, for tests ("no violations in strict mode") and debug overlays
+// (`styleReport`).
+//
+//   resolution      the Stage's size. check: reported every frame; enforce: the
+//                   constructor refuses another size.
+//   palette         the finished picture's colours: a list of RGBA colours (alpha ignored)
+//                   or 'bgr555' (5 bits per channel). enforce: each pixel becomes the
+//                   nearest colour (squared RGB distance; ties go to the earlier colour).
+//   rotation, scale image angle / scale. enforce: drawn unturned / at 1x.
+//   alpha           the alpha option of image, text, rect and line: allowed values of
+//                   0..16. enforce: the nearest allowed value (ties go to the larger).
+//                   Pixel alpha inside images is a build-time check (AssetSpec style).
+//   spritesPerLine  images on one picture row (text glyphs and images drawn with
+//                   sprite: false are not counted). The front-most images count first.
+//                   enforce: rows past the limit are not drawn for the images behind;
+//                   with flicker, the order rotates with begin's frame so every image
+//                   shows some of the time.
+//   tileSize        tilemap tile sizes. enforce: tilemap() refuses other sizes.
+//
+// colorsPerSprite is a build-time rule only (AssetSpec style): checking colours of
+// transformed, tinted images at run time would say little about the art.
+//
+// Coordinates are always whole pixels, so there is no pixelSnap rule.
+type RuleMode = 'check' | 'enforce';
+type Style = {
+  resolution?: { mode: RuleMode; width: number; height: number };
+  palette?: { mode: RuleMode; colors: readonly number[] | 'bgr555' };
+  rotation?: RuleMode;
+  scale?: RuleMode;
+  alpha?: { mode: RuleMode; levels: readonly number[] };
+  spritesPerLine?: { mode: RuleMode; limit: number; flicker?: boolean };
+  tileSize?: { mode: RuleMode; sizes: readonly number[] };
+};
+type StyleRuleName = keyof Style;
+
+// One broken rule in a frame: how many times (pixels, rows or commands, as the message
+// says) and the first case.
+type StyleViolation = {
+  rule: StyleRuleName;
+  count: number;
+  message: string;
+  x?: number;
+  y?: number;
+};
+
+// The NES system palette: 64 entries as commonly used by emulators, RGBA, opaque.
+const NES_COLORS: readonly number[] = (
+  '7C7C7C 0000FC 0000BC 4428BC 940084 A80020 A81000 881400 503000 007800 006800 005800 004058 000000 000000 000000 ' +
+  'BCBCBC 0078F8 0058F8 6844FC D800CC E40058 F83800 E45C10 AC7C00 00B800 00A800 00A844 008888 000000 000000 000000 ' +
+  'F8F8F8 3CBCFC 6888FC 9878F8 F878F8 F85898 F87858 FCA044 F8B800 B8F818 58D854 58F898 00E8D8 787878 000000 000000 ' +
+  'FCFCFC A4E4FC B8B8F8 D8B8F8 F8B8F8 F8A4C0 F0D0B0 FCE0A8 F8D878 D8F878 B8F8B8 B8F8D8 00FCFC F8D8F8 000000 000000'
+)
+  .split(' ')
+  .map((h) => {
+    const n = parseInt(h, 16);
+    return ((n >> 16) | (n & 0xff00) | ((n & 255) << 16) | 0xff000000) >>> 0;
+  });
+
+const STYLE_FREE: Style = {};
+const STYLE_NES: Style = {
+  resolution: { mode: 'enforce', width: 256, height: 240 },
+  palette: { mode: 'enforce', colors: NES_COLORS },
+  rotation: 'enforce',
+  scale: 'enforce',
+  alpha: { mode: 'enforce', levels: [0, 16] },
+  spritesPerLine: { mode: 'enforce', limit: 8 },
+  tileSize: { mode: 'enforce', sizes: [8] },
+};
+// The NES look (palette, resolution, tiles) without its limits on effects and sprites.
+const STYLE_NES_LOOSE: Style = {
+  resolution: STYLE_NES.resolution,
+  palette: STYLE_NES.palette,
+  tileSize: STYLE_NES.tileSize,
+};
+const STYLE_SNES: Style = {
+  resolution: { mode: 'enforce', width: 256, height: 224 },
+  palette: { mode: 'enforce', colors: 'bgr555' },
+  alpha: { mode: 'enforce', levels: [0, 8, 16] },
+  spritesPerLine: { mode: 'enforce', limit: 32 },
+  tileSize: { mode: 'enforce', sizes: [8, 16] },
+};
+
+// The same rules, reporting instead of applying: to see what a style would change.
+function checkOnly(style: Style): Style {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(style) as [string, unknown][]) {
+    if (v === undefined) continue;
+    out[k] = typeof v === 'string' ? 'check' : { ...(v as object), mode: 'check' };
+  }
+  return out as Style;
+}
+
+// Lines for a debug overlay (DebugOverlay's `extra`): one per broken rule.
+function styleReport(violations: readonly StyleViolation[]): string[] {
+  return violations.map((v) => `style ${v.rule} ×${v.count}: ${v.message}`);
+}
+
+const hex = (c: number) =>
+  '#' +
+  [c & 255, (c >>> 8) & 255, (c >>> 16) & 255].map((v) => v.toString(16).padStart(2, '0')).join('');
+
+function to555(v: number): number {
+  const q = ((v * 31 + 127) / 255) | 0;
+  return (q << 3) | (q >> 2);
+}
+
+// Colour mapping for the palette rule, cached per colour (the cache is dropped when it
+// grows past 65536 entries).
+class PaletteMap {
+  private readonly cache = new Map<number, number>();
+  private readonly colors: number[] | null;
+  constructor(colors: readonly number[] | 'bgr555') {
+    if (colors === 'bgr555') this.colors = null;
+    else {
+      if (colors.length === 0) throw new RangeError('style palette needs at least one colour');
+      this.colors = colors.map((c, i) => {
+        if (!Number.isInteger(c) || c < 0 || c > 0xffffffff)
+          throw new RangeError(`style palette colour ${i} is not an RGBA integer`);
+        return (c | 0xff000000) >>> 0;
+      });
+    }
+  }
+  // The allowed colour nearest to c (opaque).
+  map(c: number): number {
+    const hit = this.cache.get(c);
+    if (hit !== undefined) return hit;
+    const r = c & 255,
+      g = (c >>> 8) & 255,
+      b = (c >>> 16) & 255;
+    let best: number;
+    if (this.colors === null)
+      best = (to555(r) | (to555(g) << 8) | (to555(b) << 16) | 0xff000000) >>> 0;
+    else {
+      best = this.colors[0]!;
+      let bd = Infinity;
+      for (const p of this.colors) {
+        const dr = (p & 255) - r,
+          dg = ((p >>> 8) & 255) - g,
+          db = ((p >>> 16) & 255) - b,
+          d = dr * dr + dg * dg + db * db;
+        if (d < bd) {
+          bd = d;
+          best = p;
+        }
+      }
+    }
+    if (this.cache.size >= 65536) this.cache.clear();
+    this.cache.set(c, best);
+    return best;
+  }
+}
+
+// Validates a style and returns it, so bad rules fail when the Stage is made.
+function checkStyleRules(style: Style): Style {
+  const mode = (m: unknown, name: string) => {
+    if (m !== 'check' && m !== 'enforce')
+      throw new RangeError(`style ${name} must be 'check' or 'enforce', not ${String(m)}`);
+  };
+  const ints = (a: readonly number[], name: string, lo: number, hi: number) => {
+    if (!Array.isArray(a) || a.length === 0) throw new RangeError(`style ${name} needs a list`);
+    for (const v of a)
+      if (!Number.isInteger(v) || v < lo || v > hi)
+        throw new RangeError(`style ${name} values must be integers ${lo}..${hi}, not ${v}`);
+  };
+  for (const k of Object.keys(style))
+    if (
+      ![
+        'resolution',
+        'palette',
+        'rotation',
+        'scale',
+        'alpha',
+        'spritesPerLine',
+        'tileSize',
+      ].includes(k)
+    )
+      throw new RangeError(`unknown style rule "${k}"`);
+  if (style.resolution) mode(style.resolution.mode, 'resolution');
+  if (style.palette) mode(style.palette.mode, 'palette');
+  if (style.rotation) mode(style.rotation, 'rotation');
+  if (style.scale) mode(style.scale, 'scale');
+  if (style.alpha) {
+    mode(style.alpha.mode, 'alpha');
+    ints(style.alpha.levels, 'alpha levels', 0, 16);
+  }
+  if (style.spritesPerLine) {
+    mode(style.spritesPerLine.mode, 'spritesPerLine');
+    ints([style.spritesPerLine.limit], 'spritesPerLine limit', 1, 4096);
+  }
+  if (style.tileSize) {
+    mode(style.tileSize.mode, 'tileSize');
+    ints(style.tileSize.sizes, 'tileSize sizes', 1, 4096);
+  }
+  return style;
+}
+
+// The allowed level nearest to a (ties go to the larger).
+function nearestLevel(levels: readonly number[], a: number): number {
+  let best = levels[0]!;
+  for (const l of levels) {
+    const d = Math.abs(l - a),
+      bd = Math.abs(best - a);
+    if (d < bd || (d === bd && l > best)) best = l;
+  }
+  return best;
+}
+
+export {
+  RuleMode,
+  Style,
+  StyleRuleName,
+  StyleViolation,
+  NES_COLORS,
+  STYLE_FREE,
+  STYLE_NES,
+  STYLE_NES_LOOSE,
+  STYLE_SNES,
+  checkOnly,
+  styleReport,
+  PaletteMap,
+  checkStyleRules,
+  nearestLevel,
+  hex,
+};
