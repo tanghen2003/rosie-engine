@@ -311,13 +311,22 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - WebGL：同一套整數運算寫在 tilemap shader 裡，逐行矩陣用 1×高度 的貼圖；數值大到可能超出 32 位元時改用軟體畫。比較頁兩個場景都只差 1。
 - 順便修了 tilemap shader 的 sampler 都預設在 unit 0 的問題（不同種類的 sampler 不能共用一個 unit，有些驅動會讓整個 draw 失敗）。
 
-### Phase 11：混色、合成、亮度、mosaic（2–3 週）
+### Phase 11：混色、合成、亮度、mosaic（2–3 週）——已完成，測試在 `tests/synthetic/render2d-composite.test.mjs`
 
 - 混色模式：`normal`（現在的 alpha）、`add`、`subtract`，各自可加「減半」。
 - **合成組**：幾個 layer 先畫成一張，再和另一組混合。這對應 SNES 的 main screen / sub screen，也讓一般遊戲可以做「整組半透明」。
 - 整體亮度（0–15 級，對應 SNES 的 master brightness）和固定色混合。
 - mosaic：每個 layer 可設方塊大小。
 - 驗收：SNES color math 的每種組合、淡入淡出、半透明水面；翻譯比對。
+
+做法：
+
+- 每個指令可加 `screen`（`main` / `sub` / `both`）、`math`（參與混色）、`mosaic`（1–16）。
+- `stage.composite({ math, brightness, bits })` 設定整幀：`math` 是 add / subtract、可減半，對象是 sub screen 或固定色（`fixedLines` 可逐行），`background: true` 讓背景也參與；`brightness` 0–15，可逐行；`bits: 5` 用 SNES 的精度計算（取每個 channel 的高 5 位元，算完再照 SNES 的方式展開），所以 Phase 13 的翻譯可以逐 pixel 相同。
+- SNES 的細節照做：sub screen 沒東西的地方用固定色，而且那裡不減半；亮度 0 是全黑；混色在亮度之前。
+- 「整組半透明」不另做合成組：把那幾層畫進另一個 Stage，再用 `stage.output` 加 alpha 畫上來（Phase 7 已有）。
+- 實作：每個指令畫的時候在一張 per-pixel 標記表記下「最前面的 pixel 要不要混色」；sub screen 另畫一張，附覆蓋表；mosaic 先畫進暫存再按方塊取樣。不用這些功能時，軟體速度不變（比較頁 4,000 sprites 42.6 ms，之前 40.8 ms，在誤差內）。
+- WebGL：用到這些的幀改用軟體畫再交給 GPU 顯示（和 Phase 9 的 `paletteLines` 一樣）。亮度和 mosaic 之後可以移到 GPU，屬於效能優化，不影響結果。
 
 ### Phase 12：遮罩（1–2 週）
 

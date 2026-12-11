@@ -52,6 +52,24 @@
 //   paletteLines (images and tilemaps with indexed art): palette colour changes that
 //           apply from a picture row down (a sky gradient, water below a line).
 //   lineBackground(colors): one background colour per picture row.
+//
+// Composite (a console's main and sub screens, colour math, master brightness, mosaic):
+//   Every command takes `screen` ('main' default, 'sub' or 'both'), `math` (its pixels
+//   take part in colour math) and `mosaic` (1..16: each block of that size, counted from
+//   the picture's top-left, shows the command's pixel at the block's top-left).
+//   stage.composite({ math, brightness, bits }) sets, for the frame:
+//     math: { mode 'add' | 'subtract', half, with 'sub' | 'fixed', fixed, fixedLines,
+//             background } — where the front-most main pixel came from a command with
+//             `math` (or the background, with background: true), it is combined with the
+//             sub screen's pixel (with: 'sub'; the fixed colour where the sub screen has
+//             nothing, and then half is skipped, like the SNES) or the fixed colour.
+//     brightness: 0..15 (15 full, 0 black), or one value per row.
+//     bits: 8 (default) or 5: the precision of the math and brightness. 5 is the SNES's:
+//             channels are taken as their top 5 bits and widened back like the SNES.
+//   The sub screen is drawn only when math uses it; it starts black for blending. A GPU
+//   backend draws frames that use any of this in software (StageFrame.software). For
+//   "draw these layers, then fade them as one", draw them into their own Stage and output
+//   it with alpha.
 //   rect, line  alpha 0..16; the color's own alpha is ignored.
 //   text    as image (no angle or scale).
 // Style rules (Style.ts) make the Stage follow a console's look: `new Stage(256, 240,
@@ -91,7 +109,39 @@ const STAGE_MAX_HEIGHT = 720;
 const COORD_LIMIT = 1 << 20;
 const LAYER_LIMIT = 1 << 16;
 
-type LayerOption = { layer?: number };
+type LayerOption = {
+  layer?: number;
+  screen?: 'main' | 'sub' | 'both';
+  math?: boolean;
+  mosaic?: number;
+};
+
+type CompositeOptions = {
+  math?: {
+    mode?: 'add' | 'subtract';
+    half?: boolean;
+    with?: 'sub' | 'fixed';
+    fixed?: number;
+    fixedLines?: ArrayLike<number>;
+    background?: boolean;
+  } | null;
+  brightness?: number | ArrayLike<number>;
+  bits?: 5 | 8;
+};
+
+type CompositeState = {
+  math: {
+    subtract: boolean;
+    half: boolean;
+    sub: boolean;
+    fixed: Uint32Array;
+    background: boolean;
+  } | null;
+  brightness: Uint8Array | null;
+  bits: 5 | 8;
+};
+
+const widen5 = (v: number) => (v << 3) | (v >> 2);
 type ImageOptions = LayerOption & {
   flipX?: boolean;
   flipY?: boolean;
@@ -200,7 +250,15 @@ function colorsAt(rows: RowColors, y: number): Uint32Array {
 }
 
 type Clip = { x0: number; y0: number; x1: number; y1: number };
-type Common = { layer: number; seq: number; clip: Clip };
+// screen: 0 main, 1 sub, 2 both.
+type Common = {
+  layer: number;
+  seq: number;
+  clip: Clip;
+  screen: 0 | 1 | 2;
+  math: boolean;
+  mosaic: number;
+};
 type ImageCommand = Common & {
   kind: 'image';
   frame: ImageFrame;
@@ -299,9 +357,13 @@ type StageFrame = {
   software: boolean;
 };
 
+let keepWeight = false;
+
 // d over s with weight a (0..256 = source only). The weights add up to 256, so each product
 // stays below 2^32.
 function blend(d: number, s: number, a: number): number {
+  // Drawing a mosaic command into its own buffer: keep the weight as the alpha.
+  if (keepWeight) return ((s & 0xffffff) | ((a > 255 ? 255 : a) << 24)) >>> 0;
   const rb = ((((s & 0xff00ff) * a + (d & 0xff00ff) * (256 - a)) >>> 8) & 0xff00ff) >>> 0;
   const g = ((((s & 0xff00) * a + (d & 0xff00) * (256 - a)) >>> 8) & 0xff00) >>> 0;
   return (rb | g | 0xff000000) >>> 0;
@@ -412,6 +474,15 @@ class Stage implements RasterOutput {
   private open = false;
   private prepared = false;
   private bgLines: Uint32Array | null = null;
+  // Where draws go and the per-pixel marks they leave (composite).
+  private target: Uint32Array;
+  private mark: Uint8Array | null = null;
+  private markValue = 0;
+  private comp: CompositeState | null = null;
+  private mathMask: Uint8Array | null = null;
+  private subBuf: Uint32Array | null = null;
+  private subCover: Uint8Array | null = null;
+  private mosaicBuf: Uint32Array | null = null;
   // Something this frame needs the software renderer (see StageFrame.software).
   private software = false;
   // A copy of each output()'s picture, kept between frames.
@@ -434,6 +505,7 @@ class Stage implements RasterOutput {
     this.paletteMap = style.palette ? new PaletteMap(style.palette.colors) : null;
     this.pixels = new Uint32Array(width * height).fill(this.background);
     this.bytes = new Uint8ClampedArray(this.pixels.buffer);
+    this.target = this.pixels;
     this.clipRect = { x0: 0, y0: 0, x1: width, y1: height };
   }
 
@@ -456,6 +528,7 @@ class Stage implements RasterOutput {
     this.prepared = false;
     this.bgLines = null;
     this.software = false;
+    this.comp = null;
     this.dirty = true;
   }
 
@@ -871,17 +944,34 @@ class Stage implements RasterOutput {
       for (let y = 0, W = this.width; y < this.height; y++)
         this.pixels.fill(this.bgLines[y]!, y * W, y * W + W);
     else this.pixels.fill(this.background);
-    for (const c of this.list) {
-      if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1) continue;
-      if (c.kind === 'image') {
-        if (c.angle === 0 && c.scale === 256) this.drawPlain(c);
-        else this.drawTransformed(c);
-      } else if (c.kind === 'tilemap') {
-        if (c.affine) this.drawAffine(c);
-        else this.drawTilemap(c);
-      } else if (c.kind === 'rect') this.drawRect(c);
-      else this.drawLine(c);
+    const k = this.comp,
+      N = this.width * this.height;
+    this.target = this.pixels;
+    this.mark = null;
+    if (k?.math) {
+      this.mathMask ??= new Uint8Array(N);
+      this.mathMask.fill(k.math.background ? 1 : 0);
+      this.mark = this.mathMask;
     }
+    for (const c of this.list) {
+      if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1 || c.screen === 1) continue;
+      this.markValue = c.math ? 1 : 0;
+      this.draw(c);
+    }
+    if (k?.math?.sub) {
+      this.subBuf ??= new Uint32Array(N);
+      this.subCover ??= new Uint8Array(N);
+      this.subBuf.fill(0xff000000);
+      this.subCover.fill(0);
+      this.target = this.subBuf;
+      this.mark = this.subCover;
+      this.markValue = 1;
+      for (const c of this.list)
+        if (c.screen !== 0 && c.clip.x0 < c.clip.x1 && c.clip.y0 < c.clip.y1) this.draw(c);
+    }
+    this.target = this.pixels;
+    this.mark = null;
+    if (k) this.finish(k);
     if (this.paletteMap) this.applyPalette(this.paletteMap, this.style.palette!.mode);
     return this.bytes;
   }
@@ -1117,8 +1207,175 @@ class Stage implements RasterOutput {
       layer: checkInt(o.layer ?? 0, 'layer', -LAYER_LIMIT, LAYER_LIMIT),
       seq: this.list.length,
       clip: this.clipRect,
+      ...this.compositeFields(o),
     };
   }
+  private compositeFields(o: LayerOption): Pick<Common, 'screen' | 'math' | 'mosaic'> {
+    const sc = o.screen ?? 'main';
+    if (sc !== 'main' && sc !== 'sub' && sc !== 'both')
+      throw new RangeError(`screen must be 'main', 'sub' or 'both', not ${String(sc)}`);
+    const mosaic = checkInt(o.mosaic ?? 1, 'mosaic', 1, 16);
+    const screen = sc === 'main' ? 0 : sc === 'sub' ? 1 : 2;
+    if (screen !== 0 || mosaic > 1) this.software = true;
+    return { screen, math: !!o.math, mosaic };
+  }
+
+  // Colour math, brightness and their precision for this frame (see the header). Until
+  // the next begin(); a later call replaces the earlier one.
+  composite(o: CompositeOptions): void {
+    this.check();
+    const bits = o.bits ?? 8;
+    if (bits !== 5 && bits !== 8) throw new RangeError(`bits must be 5 or 8, not ${String(bits)}`);
+    let math: CompositeState['math'] = null;
+    if (o.math) {
+      const m = o.math;
+      const mode = m.mode ?? 'add';
+      if (mode !== 'add' && mode !== 'subtract')
+        throw new RangeError(`math mode must be 'add' or 'subtract', not ${String(mode)}`);
+      const w = m.with ?? 'fixed';
+      if (w !== 'sub' && w !== 'fixed')
+        throw new RangeError(`math with must be 'sub' or 'fixed', not ${String(w)}`);
+      const fixed = new Uint32Array(this.height).fill(color(m.fixed ?? 0) & 0xffffff);
+      if (m.fixedLines) {
+        if (m.fixedLines.length !== this.height)
+          throw new RangeError(
+            `fixedLines: ${m.fixedLines.length} colours, one per row (${this.height})`,
+          );
+        for (let y = 0; y < this.height; y++) fixed[y] = color(m.fixedLines[y]!) & 0xffffff;
+      }
+      math = {
+        subtract: mode === 'subtract',
+        half: !!m.half,
+        sub: w === 'sub',
+        fixed,
+        background: !!m.background,
+      };
+    }
+    let brightness: Uint8Array | null = null;
+    const b = o.brightness ?? 15;
+    if (typeof b === 'number') {
+      checkInt(b, 'brightness', 0, 15);
+      if (b < 15) brightness = new Uint8Array(this.height).fill(b);
+    } else {
+      if (b.length !== this.height)
+        throw new RangeError(`brightness: ${b.length} values, one per row (${this.height})`);
+      brightness = new Uint8Array(this.height);
+      for (let y = 0; y < this.height; y++)
+        brightness[y] = checkInt(b[y]!, `brightness line ${y}`, 0, 15);
+    }
+    this.comp = math || brightness ? { math, brightness, bits } : null;
+    if (this.comp) this.software = true;
+    this.dirty = true;
+  }
+
+  // Draws one command into this.target (through a mosaic buffer when it has mosaic).
+  private draw(c: Command): void {
+    if (c.mosaic > 1) return this.drawMosaic(c);
+    if (c.kind === 'image') {
+      if (c.angle === 0 && c.scale === 256) this.drawPlain(c);
+      else this.drawTransformed(c);
+    } else if (c.kind === 'tilemap') {
+      if (c.affine) this.drawAffine(c);
+      else this.drawTilemap(c);
+    } else if (c.kind === 'rect') this.drawRect(c);
+    else this.drawLine(c);
+  }
+
+  private drawMosaic(c: Command): void {
+    const W = this.width,
+      n = c.mosaic,
+      clip = c.clip;
+    const buf = (this.mosaicBuf ??= new Uint32Array(W * this.height));
+    // Block corners can sit above / left of the clip: clear from there.
+    const bx0 = clip.x0 - (clip.x0 % n),
+      by0 = clip.y0 - (clip.y0 % n);
+    for (let y = by0; y < clip.y1; y++) buf.fill(0, y * W + bx0, y * W + clip.x1);
+    const target = this.target,
+      mk = this.mark,
+      mv = this.markValue;
+    this.target = buf;
+    this.mark = null;
+    keepWeight = true;
+    try {
+      this.draw({ ...c, mosaic: 1 } as Command);
+    } finally {
+      keepWeight = false;
+      this.target = target;
+      this.mark = mk;
+    }
+    for (let y = clip.y0; y < clip.y1; y++) {
+      const row = (y - (y % n)) * W;
+      for (let x = clip.x0, di = y * W + x; x < clip.x1; x++, di++) {
+        const p = buf[row + x - (x % n)]!,
+          pa = p >>> 24;
+        if (!pa) continue;
+        target[di] = pa === 255 ? (p | 0xff000000) >>> 0 : blend(target[di]!, p, pa);
+        if (mk) mk[di] = mv;
+      }
+    }
+  }
+
+  // Colour math and brightness over the finished main picture.
+  private finish(k: CompositeState): void {
+    const px = this.pixels,
+      W = this.width,
+      five = k.bits === 5,
+      top = five ? 31 : 255;
+    const m = k.math,
+      mask = this.mathMask,
+      sub = this.subBuf,
+      cover = this.subCover;
+    const ch = (v: number) => (five ? (v & 255) >> 3 : v & 255);
+    const out = (v: number) => (five ? widen5(v) : v);
+    for (let y = 0; y < this.height; y++) {
+      const br = k.brightness ? k.brightness[y]! : 15;
+      if (br === 0) {
+        px.fill(0xff000000, y * W, y * W + W);
+        continue;
+      }
+      const fixed = m ? m.fixed[y]! : 0;
+      for (let x = 0, i = y * W; x < W; x++, i++) {
+        const doMath = m !== null && mask![i] === 1;
+        if (!doMath && br === 15) continue;
+        const c = px[i]!;
+        let r = ch(c),
+          g = ch(c >>> 8),
+          b = ch(c >>> 16);
+        if (doMath) {
+          const fromSub = m.sub && cover![i] === 1;
+          const o = fromSub ? sub![i]! : fixed;
+          const half = m.half && !(m.sub && !fromSub);
+          const r2 = ch(o),
+            g2 = ch(o >>> 8),
+            b2 = ch(o >>> 16);
+          if (m.subtract) {
+            r = Math.max(0, r - r2);
+            g = Math.max(0, g - g2);
+            b = Math.max(0, b - b2);
+          } else {
+            r += r2;
+            g += g2;
+            b += b2;
+          }
+          if (half) {
+            r >>= 1;
+            g >>= 1;
+            b >>= 1;
+          }
+          r = Math.min(top, r);
+          g = Math.min(top, g);
+          b = Math.min(top, b);
+        }
+        if (br < 15) {
+          r = (r * (br + 1)) >> 4;
+          g = (g * (br + 1)) >> 4;
+          b = (b * (br + 1)) >> 4;
+        }
+        px[i] = (out(r) | (out(g) << 8) | (out(b) << 16) | 0xff000000) >>> 0;
+      }
+    }
+  }
+
   private add(c: Command): void {
     this.list.push(c);
     this.dirty = true;
@@ -1132,7 +1389,9 @@ class Stage implements RasterOutput {
       src = lut ? null : (f.image as Image2d).pixels,
       idx = lut ? (f.image as IndexedImage).indices : null,
       sw = f.image.width,
-      dst = this.pixels,
+      dst = this.target,
+      mk = this.mark,
+      mv = this.markValue,
       W = this.width,
       clip = c.clip;
     const x0 = Math.max(c.x, clip.x0),
@@ -1159,6 +1418,7 @@ class Stage implements RasterOutput {
         if (tint !== undefined) t = tinted(t, tint);
         if (ta === 255 && a16 === 16) dst[di] = t;
         else dst[di] = blend(dst[di]!, t, ((ta + (ta >> 7)) * a16) >> 4);
+        if (mk) mk[di] = mv;
       }
     }
   }
@@ -1173,7 +1433,9 @@ class Stage implements RasterOutput {
       src = lut ? null : (f.image as Image2d).pixels,
       idx = lut ? (f.image as IndexedImage).indices : null,
       sw = f.image.width,
-      dst = this.pixels,
+      dst = this.target,
+      mk = this.mark,
+      mv = this.markValue,
       W = this.width,
       clip = c.clip;
     const w = f.w,
@@ -1219,6 +1481,7 @@ class Stage implements RasterOutput {
         if (tint !== undefined) t = tinted(t, tint);
         if (ta === 255 && a16 === 16) dst[di] = t;
         else dst[di] = blend(dst[di]!, t, ((ta + (ta >> 7)) * a16) >> 4);
+        if (mk) mk[di] = mv;
       }
     }
   }
@@ -1229,7 +1492,9 @@ class Stage implements RasterOutput {
     const src = indexed ? null : (image as Image2d).pixels,
       idx = indexed ? (image as IndexedImage).indices : null,
       sw = image.width,
-      dst = this.pixels,
+      dst = this.target,
+      mk = this.mark,
+      mv = this.markValue,
       W = this.width,
       clip = c.clip;
     const { width: mw, height: mh, tiles, attrs } = c.map;
@@ -1289,13 +1554,17 @@ class Stage implements RasterOutput {
           let di = y * W + x;
           if (!indexed && !(a & TILE_FLIP_X)) {
             let si = sy * sw + ox + tx;
-            if (opaque) for (let k = 0; k < run; k++) dst[di++] = src![si++]!;
-            else
+            if (opaque) {
+              if (mk) mk.fill(mv, di, di + run);
+              for (let k = 0; k < run; k++) dst[di++] = src![si++]!;
+            } else
               for (let k = 0; k < run; k++, si++, di++) {
                 const p = src![si]!,
                   pa = p >>> 24;
-                if (pa === 255) dst[di] = p;
-                else if (pa) dst[di] = blend(dst[di]!, p, pa + (pa >> 7));
+                if (pa) {
+                  dst[di] = pa === 255 ? p : blend(dst[di]!, p, pa + (pa >> 7));
+                  if (mk) mk[di] = mv;
+                }
               }
           } else {
             // Flipped across, or indexed: one texel at a time.
@@ -1306,8 +1575,10 @@ class Stage implements RasterOutput {
             for (let k = 0; k < run; k++, si += step, di++) {
               const p = lut === null ? src![si]! : lut[idx![si]!]!,
                 pa = p >>> 24;
-              if (pa === 255) dst[di] = p;
-              else if (pa) dst[di] = blend(dst[di]!, p, pa + (pa >> 7));
+              if (pa) {
+                dst[di] = pa === 255 ? p : blend(dst[di]!, p, pa + (pa >> 7));
+                if (mk) mk[di] = mv;
+              }
             }
           }
         }
@@ -1326,7 +1597,9 @@ class Stage implements RasterOutput {
     const src = indexed ? null : (image as Image2d).pixels,
       idx = indexed ? (image as IndexedImage).indices : null,
       sw = image.width,
-      dst = this.pixels,
+      dst = this.target,
+      mk = this.mark,
+      mv = this.markValue,
       W = this.width,
       clip = c.clip;
     const { width: mw, height: mh, tiles, attrs } = c.map;
@@ -1398,15 +1671,19 @@ class Stage implements RasterOutput {
         const p = indexed ? lutOf(a & TILE_PALETTE)[idx![si]!]! : src![si]!,
           pa = p >>> 24;
         const di = y * W + x;
-        if (pa === 255) dst[di] = p;
-        else if (pa) dst[di] = blend(dst[di]!, p, pa + (pa >> 7));
+        if (pa) {
+          dst[di] = pa === 255 ? p : blend(dst[di]!, p, pa + (pa >> 7));
+          if (mk) mk[di] = mv;
+        }
       }
     }
   }
 
   private drawRect(c: RectCommand): void {
     const clip = c.clip,
-      dst = this.pixels,
+      dst = this.target,
+      mk = this.mark,
+      mv = this.markValue,
       W = this.width;
     const x0 = Math.max(c.x, clip.x0),
       x1 = Math.min(c.x + c.w, clip.x1),
@@ -1415,17 +1692,21 @@ class Stage implements RasterOutput {
     if (x0 >= x1 || y0 >= y1 || c.alpha === 0) return;
     const solid = (c.color | 0xff000000) >>> 0,
       a = c.alpha * 16;
-    for (let y = y0; y < y1; y++)
+    for (let y = y0; y < y1; y++) {
       if (a === 256) dst.fill(solid, y * W + x0, y * W + x1);
       else
         for (let di = y * W + x0, e = y * W + x1; di < e; di++) dst[di] = blend(dst[di]!, solid, a);
+      if (mk) mk.fill(mv, y * W + x0, y * W + x1);
+    }
   }
 
   // Bresenham: integer steps, both ends included.
   private drawLine(c: LineCommand): void {
     if (c.alpha === 0) return;
     const clip = c.clip,
-      dst = this.pixels,
+      dst = this.target,
+      mk = this.mark,
+      mv = this.markValue,
       W = this.width;
     const solid = (c.color | 0xff000000) >>> 0,
       a = c.alpha * 16;
@@ -1433,6 +1714,7 @@ class Stage implements RasterOutput {
       if (x >= clip.x0 && x < clip.x1 && y >= clip.y0 && y < clip.y1) {
         const di = y * W + x;
         dst[di] = a === 256 ? solid : blend(dst[di]!, solid, a);
+        if (mk) mk[di] = mv;
       }
     });
   }
@@ -1452,6 +1734,7 @@ export {
   PaletteLines,
   paletteLines,
   Affine,
+  CompositeOptions,
   RowColors,
   colorsAt,
   turnedBox,

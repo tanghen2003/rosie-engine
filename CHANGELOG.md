@@ -84,6 +84,11 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   (perspective floors) and `outside` for wrap, clear or a fill tile. The integer steps are
   the SNES's Mode 7, and the tests match `SnesRenderer`'s Mode 7 pixel for pixel. `StageGl`
   draws it in the tilemap shader. Tests: `tests/synthetic/render2d-affine.test.mjs`.
+- render2d composite, Phase 11 of the plan: commands take `screen` ('main', 'sub',
+  'both'), `math` and `mosaic`; `stage.composite({ math, brightness, bits })` adds or
+  subtracts (optionally halved) the sub screen or a fixed colour, sets brightness 0-15
+  (also per row), and with `bits: 5` computes at the SNES's precision. A GPU backend draws
+  such frames in software. Tests: `tests/synthetic/render2d-composite.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 
