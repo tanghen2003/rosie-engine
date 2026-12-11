@@ -8,8 +8,12 @@
 //
 //   present(state, events, stage) {
 //     stage.begin(rgba(16, 20, 40));
-//     stage.tilemap(tiles, state.map, { scrollX: state.camera });
-//     for (const e of state.enemies) stage.image(enemyFrames[e.anim], e.x - state.camera, e.y);
+//     stage.view(state.camera.x, state.camera.y);        // world coordinates from here
+//     stage.tilemap(sky, skyMap, { parallax: 64 });        // a quarter of the camera's speed
+//     stage.tilemap(ground, state.map, { wrap: false });
+//     for (const e of state.enemies)
+//       if (stage.visible(e.x, e.y, 16, 16)) stage.image(enemyFrames[e.anim], e.x, e.y);
+//     stage.view();                                        // back to screen coordinates
 //     stage.text(font, `SCORE ${state.score}`, 8, 8, { layer: 10 });
 //   }
 //
@@ -23,10 +27,17 @@
 //           (RGBA: each channel scales the image's, 255 = unchanged); angle in ANGLE_UNITS
 //           (4096 per turn, clockwise) and scale in 8.8 (256 = 1x, 1..4096), both about the
 //           frame's centre; nearest-texel sampling.
-//   tilemap scrollX, scrollY (wrapping); tile numbers past the tileset draw nothing.
+//   tilemap scrollX, scrollY; wrap (default true: the map repeats; 'x' or 'y': repeats along
+//           that axis only, as for a parallax background; false: nothing outside it); parallax in 8.8 (256 = moves with the view, 128 = half as fast, 0 = fixed).
+//           Only the visible part is drawn, whatever the map's size. Tile numbers past the
+//           tileset draw nothing.
 //   rect, line  alpha 0..16; the color's own alpha is ignored.
 //   text    as image (no angle or scale).
-// `clip(x, y, w, h)` limits the commands added after it; `clip()` resets it.
+// `clip(x, y, w, h)` limits the commands added after it (screen coordinates); `clip()` resets
+// it. `view(x, y)` makes the commands added after it take world coordinates: (x, y) is the
+// world point at the picture's top-left (a camera position, see Camera2d); `view()` goes
+// back to screen coordinates. `visible(x, y, w, h)` says whether a world rectangle would
+// show, for skipping objects off screen. begin() resets both.
 import { fixedCos, fixedSin, RasterOutput } from '@rosie-engine/core';
 import { ImageFrame, Tileset, TileMap, checkInt } from './Image2d.js';
 import { BitmapFont } from './BitmapFont.js';
@@ -47,7 +58,12 @@ type ImageOptions = LayerOption & {
 };
 type TextOptions = LayerOption & { alpha?: number; tint?: number };
 type ShapeOptions = LayerOption & { alpha?: number };
-type TilemapOptions = LayerOption & { scrollX?: number; scrollY?: number };
+type TilemapOptions = LayerOption & {
+  scrollX?: number;
+  scrollY?: number;
+  wrap?: boolean | 'x' | 'y';
+  parallax?: number;
+};
 
 type Clip = { x0: number; y0: number; x1: number; y1: number };
 type Common = { layer: number; seq: number; clip: Clip };
@@ -69,6 +85,8 @@ type TilemapCommand = Common & {
   map: TileMap;
   scrollX: number;
   scrollY: number;
+  wrapX: boolean;
+  wrapY: boolean;
 };
 type RectCommand = Common & {
   kind: 'rect';
@@ -106,6 +124,13 @@ function tinted(t: number, tint: number): number {
   return (r | (g << 8) | (b << 16) | (t & 0xff000000)) >>> 0;
 }
 
+function wrapAxes(w: boolean | 'x' | 'y' | undefined): { wrapX: boolean; wrapY: boolean } {
+  if (w === undefined || w === true) return { wrapX: true, wrapY: true };
+  if (w === false) return { wrapX: false, wrapY: false };
+  if (w === 'x' || w === 'y') return { wrapX: w === 'x', wrapY: w === 'y' };
+  throw new RangeError(`tilemap wrap must be true, false, 'x' or 'y', not ${String(w)}`);
+}
+
 const coord = (v: number, name: string) => checkInt(v, name, -COORD_LIMIT, COORD_LIMIT);
 const color = (v: number) => checkInt(v, 'color', 0, 0xffffffff);
 const alpha16 = (v: number | undefined) => checkInt(v ?? 16, 'alpha', 0, 16);
@@ -116,6 +141,8 @@ class Stage implements RasterOutput {
   private list: Command[] = [];
   private background = 0xff000000;
   private clipRect: Clip;
+  private viewX = 0;
+  private viewY = 0;
   private open = false;
   private dirty = true;
 
@@ -141,6 +168,7 @@ class Stage implements RasterOutput {
     this.background = (color(background) | 0xff000000) >>> 0;
     this.list = [];
     this.clipRect = { x0: 0, y0: 0, x1: this.width, y1: this.height };
+    this.viewX = this.viewY = 0;
     this.open = true;
     this.dirty = true;
   }
@@ -165,13 +193,29 @@ class Stage implements RasterOutput {
     };
   }
 
+  // World coordinates for the commands added after it: (x, y) is the world point at the
+  // picture's top-left. No arguments: screen coordinates again.
+  view(x = 0, y = 0): void {
+    this.check();
+    this.viewX = coord(x, 'view x');
+    this.viewY = coord(y, 'view y');
+  }
+
+  // Whether the rectangle (x, y, w, h), in the current coordinates, overlaps the clip.
+  visible(x: number, y: number, w: number, h: number): boolean {
+    const c = this.clipRect,
+      sx = x - this.viewX,
+      sy = y - this.viewY;
+    return sx < c.x1 && sy < c.y1 && sx + w > c.x0 && sy + h > c.y0;
+  }
+
   image(frame: ImageFrame, x: number, y: number, o: ImageOptions = {}): void {
     this.add({
       kind: 'image',
       ...this.common(o),
       frame,
-      x: coord(x, 'x'),
-      y: coord(y, 'y'),
+      x: coord(x, 'x') - this.viewX,
+      y: coord(y, 'y') - this.viewY,
       flipX: !!o.flipX,
       flipY: !!o.flipY,
       alpha: alpha16(o.alpha),
@@ -182,13 +226,15 @@ class Stage implements RasterOutput {
   }
 
   tilemap(tileset: Tileset, map: TileMap, o: TilemapOptions = {}): void {
+    const p = checkInt(o.parallax ?? 256, 'parallax', -4096, 4096);
     this.add({
       kind: 'tilemap',
       ...this.common(o),
       tileset,
       map,
-      scrollX: coord(o.scrollX ?? 0, 'scrollX'),
-      scrollY: coord(o.scrollY ?? 0, 'scrollY'),
+      scrollX: coord(o.scrollX ?? 0, 'scrollX') + Math.floor((this.viewX * p) / 256),
+      scrollY: coord(o.scrollY ?? 0, 'scrollY') + Math.floor((this.viewY * p) / 256),
+      ...wrapAxes(o.wrap),
     });
   }
 
@@ -196,8 +242,8 @@ class Stage implements RasterOutput {
     this.add({
       kind: 'rect',
       ...this.common(o),
-      x: coord(x, 'x'),
-      y: coord(y, 'y'),
+      x: coord(x, 'x') - this.viewX,
+      y: coord(y, 'y') - this.viewY,
       w: checkInt(w, 'width', 0, COORD_LIMIT),
       h: checkInt(h, 'height', 0, COORD_LIMIT),
       color: color(c),
@@ -210,10 +256,10 @@ class Stage implements RasterOutput {
     this.add({
       kind: 'line',
       ...this.common(o),
-      x0: coord(x0, 'x0'),
-      y0: coord(y0, 'y0'),
-      x1: coord(x1, 'x1'),
-      y1: coord(y1, 'y1'),
+      x0: coord(x0, 'x0') - this.viewX,
+      y0: coord(y0, 'y0') - this.viewY,
+      x1: coord(x1, 'x1') - this.viewX,
+      y1: coord(y1, 'y1') - this.viewY,
       color: color(c),
       alpha: alpha16(o.alpha),
     });
@@ -376,13 +422,21 @@ class Stage implements RasterOutput {
     const { width: mw, height: mh, tiles } = c.map;
     const pw = mw * size,
       ph = mh * size;
+    const { wrapX, wrapY } = c;
     for (let y = clip.y0; y < clip.y1; y++) {
-      const wy = (((y + c.scrollY) % ph) + ph) % ph;
+      let wy = y + c.scrollY;
+      if (wrapY) wy = ((wy % ph) + ph) % ph;
+      else if (wy < 0 || wy >= ph) continue;
       const row = Math.floor(wy / size) * mw,
         ty = wy % size;
       let x = clip.x0,
-        wx = ((((clip.x0 + c.scrollX) % pw) + pw) % pw) | 0;
-      while (x < clip.x1) {
+        wx = clip.x0 + c.scrollX;
+      if (wrapX) wx = ((wx % pw) + pw) % pw;
+      else if (wx < 0) {
+        x -= wx; // the map starts to the right of the clip's left edge
+        wx = 0;
+      }
+      while (x < clip.x1 && wx < pw) {
         const tx = wx % size,
           run = Math.min(size - tx, clip.x1 - x);
         const id = tiles[row + Math.floor(wx / size)]!;
@@ -401,7 +455,7 @@ class Stage implements RasterOutput {
         }
         x += run;
         wx += run;
-        if (wx >= pw) wx -= pw;
+        if (wx >= pw && wrapX) wx -= pw;
       }
     }
   }

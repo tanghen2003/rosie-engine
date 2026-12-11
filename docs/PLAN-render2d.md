@@ -2,7 +2,7 @@
 
 狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
 
-Phase 1、2 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。
+Phase 1–3 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。Phase 3：`stage.view` 世界座標、`Camera2d`、tilemap 視差和單軸重複。
 
 相關計劃：
 
@@ -165,7 +165,14 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - 執行時的讀取 API，在 `prepare` 用。
 - 建置時的風格檢查（`colorsPerSprite`、`tileSize`），錯誤訊息要指出是哪張圖、哪個位置。
 
-### Phase 3：Tilemap 和 camera（1–2 週）
+### Phase 3：Tilemap 和 camera（1–2 週）——已完成，測試在 `tests/synthetic/render2d-camera.test.mjs`
+
+做法和原計劃的差別：
+
+- **沒有用 core 的 `ScrollCamera`。** 那是照 NES 遊戲寫的（一個畫面一段、到 pivot 才捲、16 位元繞回），一般 2D 遊戲要的是 dead zone、平滑跟隨和世界邊界。所以另外寫 `Camera2d`：純資料、整數，放在遊戲 state 裡，跟其他 state 一樣可以 snapshot 和重播。
+- **視差不必自己算每層的捲動量**：`stage.view(x, y)` 之後的指令都用世界座標，tilemap 的 `parallax`（8.8）決定這一層跟鏡頭移動的比例。
+- **tilemap 可以只沿一個軸重複**（`wrap: 'x'`）：視差背景通常只左右重複，上下不重複。
+- 4096×2048 tile 的地圖每格只畫看得到的部分；`tileAt` / `setTile` 給 `step` 做碰撞和改地圖。
 
 - `stage.tilemap`：大地圖只畫看得到的部分。
 - 搭配 `ScrollCamera`，視差捲動用多個 layer 各自的捲動量。

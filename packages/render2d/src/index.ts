@@ -1,8 +1,19 @@
 // @rosie-engine/render2d: a general-purpose 2D software renderer (any picture up to
 // 1280x720) for games on @rosie-engine/core. Experimental: see docs/PLAN-render2d.md.
-export { rgba, Image2d, ImageFrame, Tileset, tileset, TileMap, tileMap } from './Image2d.js';
+export {
+  rgba,
+  Image2d,
+  ImageFrame,
+  Tileset,
+  tileset,
+  TileMap,
+  tileMap,
+  tileAt,
+  setTile,
+} from './Image2d.js';
 export * from './BitmapFont.js';
 export * from './Stage.js';
 export * from './Png.js';
 export * from './AssetPack.js';
 export * from './AssetBuild.js';
+export * from './Camera2d.js';

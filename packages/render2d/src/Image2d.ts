@@ -136,4 +136,36 @@ function tileMap(width: number, height: number, tiles?: ArrayLike<number>): Tile
   return { width, height, tiles: out };
 }
 
-export { rgba, Image2d, ImageFrame, Tileset, tileset, TileMap, tileMap, checkInt, IMAGE_MAX_SIZE };
+// The tile at tile coordinates (tx, ty). Outside the map: 0 (empty), or with `wrap` the
+// tile the map repeats there (as Stage.tilemap draws it by default). For collision checks in
+// `step`.
+function tileAt(map: TileMap, tx: number, ty: number, wrap = false): number {
+  checkInt(tx, 'tile x', -0x7fffffff, 0x7fffffff);
+  checkInt(ty, 'tile y', -0x7fffffff, 0x7fffffff);
+  if (wrap) {
+    tx = ((tx % map.width) + map.width) % map.width;
+    ty = ((ty % map.height) + map.height) % map.height;
+  } else if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return 0;
+  return map.tiles[ty * map.width + tx]!;
+}
+
+// Changes one tile (a door opens, a block breaks). Outside the map is an error.
+function setTile(map: TileMap, tx: number, ty: number, tile: number): void {
+  checkInt(tx, 'tile x', 0, map.width - 1);
+  checkInt(ty, 'tile y', 0, map.height - 1);
+  map.tiles[ty * map.width + tx] = checkInt(tile, 'tile', 0, 65535);
+}
+
+export {
+  rgba,
+  Image2d,
+  ImageFrame,
+  Tileset,
+  tileset,
+  TileMap,
+  tileMap,
+  tileAt,
+  setTile,
+  checkInt,
+  IMAGE_MAX_SIZE,
+};

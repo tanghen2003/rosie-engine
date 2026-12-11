@@ -24,6 +24,14 @@ breaking changes are listed under **Breaking**.
   (`bin/rosie-pack.mjs`; fails on a style problem unless `--warn`), and `decodePng` /
   `imageFromPng` / `inflateZlib`, a PNG decoder in plain TypeScript with no colour
   management. Tests: `tests/synthetic/render2d-assets.test.mjs`.
+- render2d camera, Phase 3 of the plan: `stage.view(x, y)` makes the commands after it
+  take world coordinates (`view()` goes back to the screen); `stage.visible` tests a world
+  rectangle against the clip. Tilemaps take `parallax` (8.8 share of the view's movement)
+  and `wrap` (`true`, `false`, or one axis: `'x'`, `'y'`), and draw only the visible part
+  of any map. `tileAt` / `setTile` read and change a map. `Camera2d` (`camera2d`,
+  `followCamera` with dead zone, lerp and world bounds, `clampCamera`, `parallax`) is plain
+  integer data for the game's state, so it snapshots and replays. Tests:
+  `tests/synthetic/render2d-camera.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 
