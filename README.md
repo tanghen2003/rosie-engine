@@ -11,7 +11,7 @@ code or game data. The engine tests use synthetic data only.
 Current version: **0.14.0**
 
 License: the engine packages (`packages/core`, `packages/nes`, `packages/snes`, `packages/web`, `packages/render2d`) are MIT; see
-the `LICENSE` file in each. The example games in `games/lumen-spire` and `games/saltwind-saga` are not covered by it. `CHANGELOG.md` lists every change and migration note.
+the `LICENSE` file in each. The example games in `games/lumen-spire`, `games/saltwind-saga` and `games/glowmoth-hollow` are not covered by it. `CHANGELOG.md` lists every change and migration note.
 
 ```sh
 npm install        # links the workspace packages
@@ -21,9 +21,11 @@ npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run build:game # example game → games/lumen-spire/dist-web/index.html
 npm run build:saltwind # SNES example → games/saltwind-saga/dist-web/index.html
+npm run build:glowmoth # render2d example → games/glowmoth-hollow/dist-web/index.html
 npm run build:wide-demo # wide picture demo → demos/wide-picture/dist-web/index.html
 npm run golden:game    # re-record Lumen Spire's golden behaviour (after a deliberate change)
 npm run golden:saltwind # the same for Saltwind Saga
+npm run golden:glowmoth # the same for Glowmoth Hollow
 ```
 
 ## Layout
@@ -40,6 +42,7 @@ packages/
   render2d/             @rosie-engine/render2d — general 2D software renderer; depends on core (experimental)
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
+games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
 demos/wide-picture/     wide and tall pictures on NES and SNES
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
 spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)

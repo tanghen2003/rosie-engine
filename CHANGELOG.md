@@ -41,6 +41,11 @@ breaking changes are listed under **Breaking**.
   `stage.violations` lists the broken rules of the last frame; `styleReport` turns them
   into lines for `DebugOverlay`'s `extra`. Images take `sprite: false` to be left out of
   the sprite count. Tests: `tests/synthetic/render2d-style.test.mjs`.
+- `games/glowmoth-hollow`: the render2d sample game, Phase 5 of the plan. An original
+  platformer drawn with `STYLE_NES_LOOSE` (no style violations on any frame of the bot's
+  run), using `Camera2d`, parallax tilemaps, `tileAt` collisions and `BitmapFont`, with a
+  bot that plays to the door, golden tapes, and replay, rewind and rule tests.
+  `npm run build:glowmoth`, `npm run golden:glowmoth`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

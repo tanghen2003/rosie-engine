@@ -2,7 +2,7 @@
 
 狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
 
-Phase 1–4 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。Phase 3：`stage.view` 世界座標、`Camera2d`、tilemap 視差和單軸重複。Phase 4：風格規則（`new Stage(256, 240, STYLE_NES)`）和 `stage.violations` 報告。
+Phase 1–5 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。Phase 3：`stage.view` 世界座標、`Camera2d`、tilemap 視差和單軸重複。Phase 4：風格規則（`new Stage(256, 240, STYLE_NES)`）和 `stage.violations` 報告。Phase 5：範例遊戲 `games/glowmoth-hollow`。
 
 相關計劃：
 
@@ -193,7 +193,18 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - 檢查結果的報告格式，在 `DebugOverlay` 顯示，也可以在測試裡斷言「strict 模式下沒有任何違反」。
 - 這份報告和 `PLAN-limits.md` 的「硬體檢查模式」用同一個格式。
 
-### Phase 5：範例遊戲（2–3 週）
+### Phase 5：範例遊戲（2–3 週）——已完成：`games/glowmoth-hollow`
+
+一個原創的小平台遊戲，用 `STYLE_NES_LOOSE`。bot 從標題玩到出口（約 1,260 幀，死一次），整段每一幀都沒有風格違反；golden 測試記錄兩卷 tape 每一幀的畫面 hash 和事件。用到了 `Camera2d`、兩層視差、`tileAt` 碰撞、`BitmapFont`、`visible` 和 `checkOnly(STYLE_NES)`（debug panel 顯示嚴格 NES 規則會反對什麼：只有標題放大的字）。
+
+做的過程中發現的 API 問題，留給之後處理：
+
+- **render2d 沒有聲音。** `AudioSync` 吃的是 console 的 `audio` 狀態，`Stage` 沒有，所以範例遊戲沒有聲音。要嘛 render2d 加一個跟 console 一樣的音效指令狀態，要嘛把音效指令從 console 拆出來變成獨立的 output。
+- **`text` 不能縮放。** 標題要逐字用 `image` 加 `scale` 畫，還要自己算「從中心縮放」的位移。可以給 `text` 加 `scale`，或給 `image` 加一個從左上角縮放的選項。
+- **`tint` 只有在原色是純白（255）時才得到剛好的顏色。** NES 白（#FCFCFC）染成金色會偏一點點，`palette` 規則就會報告。範例遊戲改用純白字型；文件要寫清楚，或讓 `tint` 對 255 以外的值也精確。
+- **半透明遮罩會離開色盤**，`STYLE_NES_LOOSE` 下會被量化並報告。範例改用不透明的底。這是規則的本意，但 preset 的說明可以提醒。
+- **範例沒用到 `AssetPack`**：美術寫成文字放在 content 裡（content 不能 import），在 present 轉成 `Image2d`。小遊戲這樣就夠；素材包要等有真的 PNG 美術的遊戲再驗證。
+- **按鍵的「按下」**：`FrameInput.edges` 只有 `InputMapper` 會填，bot 和測試只給 `held`，所以遊戲自己記上一幀的按鍵來判斷按下。這是 core 本來的設計，不是 render2d 的問題，但新遊戲很容易踩到。
 
 - 一個小型原創遊戲，用 `STYLE_NES_LOOSE`，包含 golden 測試和 bot 玩到結尾的測試。
 - 目的是驗證 API 好不好用，不是做大遊戲。

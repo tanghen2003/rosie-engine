@@ -6,7 +6,7 @@
     "build": "tsc -b",
     "typecheck": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "tsc -b && node tests/run.mjs && node scripts/api-report.mjs --check && node games/lumen-spire/test/run.mjs && node games/saltwind-saga/test/run.mjs",
+    "test": "tsc -b && node tests/run.mjs && node scripts/api-report.mjs --check && node games/lumen-spire/test/run.mjs && node games/saltwind-saga/test/run.mjs && node games/glowmoth-hollow/test/run.mjs",
     "api": "tsc -b && node scripts/api-report.mjs",
     "lint": "tsc -b && eslint packages games/*/src",
     "bench": "tsc -b && node bench/run.mjs",
@@ -17,7 +17,9 @@
     "build:saltwind": "tsc -b && node games/saltwind-saga/build.mjs",
     "golden:game": "tsc -b && node games/lumen-spire/test/golden/capture.mjs",
     "build:wide-demo": "tsc -b && node demos/wide-picture/build.mjs",
-    "golden:saltwind": "tsc -b && node games/saltwind-saga/test/golden/capture.mjs"
+    "golden:saltwind": "tsc -b && node games/saltwind-saga/test/golden/capture.mjs",
+    "build:glowmoth": "tsc -b && node games/glowmoth-hollow/build.mjs",
+    "golden:glowmoth": "tsc -b && node games/glowmoth-hollow/test/golden/capture.mjs"
   },
   "devDependencies": {
     "c8": "^10.1.3",
@@ -34,6 +36,7 @@
     "packages/web",
     "packages/render2d",
     "games/lumen-spire",
-    "games/saltwind-saga"
+    "games/saltwind-saga",
+    "games/glowmoth-hollow"
   ]
 }
