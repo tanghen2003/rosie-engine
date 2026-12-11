@@ -18,6 +18,7 @@ export * from './PaletteSetup.js';
 export * from './PpuDebugViews.js';
 export * from './PpuRenderer.js';
 export * from './NesStage.js';
+export * from './StageToNes.js';
 export * from './SheetRenderer.js';
 export * from './SpriteAtlas.js';
 export * from './SpriteList.js';
