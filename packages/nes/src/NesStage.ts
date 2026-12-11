@@ -26,11 +26,11 @@ import {
   TileMap,
   Tileset,
   rgba,
-  tileset,
   tileMap,
   tileAt,
 } from '@rosie-engine/render2d';
 import { VirtualPpu } from './VirtualPpu.js';
+import { chrTileset } from './NesAssets.js';
 import {
   PpuRenderOptions,
   newSpriteLine,
@@ -142,21 +142,8 @@ class NesStageDraw {
   // Both pattern tables as 512 tiles of 8x8 (16 per row), made again when CHR changes.
   private tileset(ppu: VirtualPpu): Tileset {
     if (this.tiles && this.chrRevision === ppu.revisions.chr) return this.tiles;
-    const img = new IndexedImage(128, 256, undefined, { palette: this.palette });
-    const chr = ppu.chr,
-      px = img.indices;
-    for (let t = 0; t < 512; t++) {
-      const ox = (t & 15) * 8,
-        oy = (t >> 4) * 8;
-      for (let r = 0; r < 8; r++) {
-        const lo = chr[t * 16 + r]!,
-          hi = chr[t * 16 + r + 8]!;
-        for (let b = 0; b < 8; b++)
-          px[(oy + r) * 128 + ox + b] = ((lo >> (7 - b)) & 1) | (((hi >> (7 - b)) & 1) << 1);
-      }
-    }
     this.chrRevision = ppu.revisions.chr;
-    return (this.tiles = tileset(img, 8));
+    return (this.tiles = chrTileset(ppu.chr, this.palette));
   }
 
   // The scroll plane's cells: tile (pattern table + tile + 1) and attribute palette. A new

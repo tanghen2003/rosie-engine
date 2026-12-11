@@ -121,6 +121,12 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   `width` or `height` be left out (any value on that side). `STYLE_NES_LOOSE` now asks
   only for 240 rows, so wide NES-style pictures work; `STYLE_SNES` also allows the
   256x239 overscan size. `STYLE_NES` / `STYLE_NES_STRICT` stay at 256x240.
+- NES art as render2d assets, in `@rosie-engine/nes/render2d` (experimental): `nesTileset`
+  (tiles as drawn rows, what `setTile` takes), `chrTileset` (CHR bytes), `tileFrame` (a
+  tile as an image frame, for sprites) and `nesPalette` (a `PaletteSet` or palette RAM as a
+  32-colour `Palette`). A 0.12 NES game can draw its existing tiles and palettes on a Stage
+  without redrawing them; a test draws a background and sprites both ways and gets
+  PpuRenderer's pixels. `NesStageDraw` builds its tileset with `chrTileset`.
 - `stageToNes(stage)` in `@rosie-engine/nes/render2d`: the reverse of the render2d NES translation.
   It turns a finished 256x240 frame into `VirtualPpu` state (CHR, four-screen nametables,
   attributes, palette RAM, OAM, scroll and splits), or lists why the NES cannot show it.

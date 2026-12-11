@@ -141,6 +141,8 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 
 NES / SNES 的翻譯層（Phase 13）畫出的每一幀都符合自己的 STRICT 新規則：隨機狀態比對時同時檢查（NES 30 個、SNES 40 個），也就是「console 畫得出來的，STRICT 都允許」。反方向也做了：`stageToNes(stage)`（`packages/nes/src/StageToNes.ts`，測試在 `tests/synthetic/stage-to-nes.test.mjs`）把一幀 render2d 畫面轉成 `VirtualPpu` 狀態（CHR、四個 nametable、attribute、palette RAM、OAM、捲動和 split），再用舊的 `PpuRenderer` 畫出來逐 pixel 比對。60 個符合 STRICT 的隨機畫面（背景加 lineScroll、翻轉、包裝或不包裝的 map、最多 80 個 sprite、前後層、左 8 遮罩）全部轉換成功且 pixel 相同；被 sprite 上限丟掉的也丟得一樣。
 
+舊 NES 遊戲的素材可以直接沿用：`nesTileset`、`chrTileset`、`tileFrame`、`nesPalette`（`packages/nes/src/NesAssets.ts`，測試在 `tests/synthetic/nes-assets.test.mjs`）把 `setTile` 的 tile 列、CHR 位元組和 `PaletteSet` 轉成 render2d 的 tileset 和 32 色 `Palette`。用它們在 Stage 上畫背景和 sprite，和 `PpuRenderer` 畫同一份資料逐 pixel 相同。
+
 轉不了時會說原因。這些原因找出的缺口已經補成規則，加進 `STYLE_NES_STRICT`：
 
 | 規則                                  | 管什麼                                       | NES（STRICT）            | enforce 時     |
