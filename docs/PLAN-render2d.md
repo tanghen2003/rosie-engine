@@ -236,20 +236,106 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - **WebGL**：這種圖每幀會變，`planFrame` 標成 `live`，`StageGl` 每幀重新上傳一次（同一張圖在同一幀只傳一次）。
 - **沒做的**：poly（3D）還沒有 `RasterOutput` 可以試；core 的 audio 仍然由各 console 自己管，Stage 不混音。
 
+## 第二部分：讓 render2d 取代 NES / SNES 的畫法，不失去任何效果
+
+Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體的幾種技巧還做不到：換色盤、逐行捲動（NES 的捲動分割、SNES 的 HDMA）、Mode 7、color math、亮度、mosaic、window，還有聲音。現在要完全一樣的效果，只能用 `stage.output()` 把 `NesConsole` / `SnesConsole` 當成一層。
+
+### 目標
+
+- render2d 補上**通用**的能力，任何 2D 遊戲都能用，不是 NES / SNES 專用的功能。
+- `nes`、`snes` 套件保留「硬體狀態」：VRAM、CHR、nametable、CGRAM、OAM、暫存器、HDMA 和 scroll split、snapshot。它們的 renderer 改成「把硬體狀態翻譯成 Stage 指令」，由 render2d 畫。
+- 硬體限制由 `Style` 規則補回來，和現在一樣每條可以選 `check` 或 `enforce`。
+
+### 驗收方式：不能少任何效果
+
+- `games/lumen-spire`、`games/saltwind-saga` 的 tape 和 golden 逐 pixel 不變。
+- 新增比對測試：同一個 PPU 狀態，現有的 `PpuRenderer` / `SnesRenderer` 和「翻譯成 Stage 再畫」兩條路，畫出的 RGBA 必須相同。涵蓋 NES 的捲動分割、8×16 sprite、優先權、每行 sprite 上限；SNES 的 mode 0/1/3/7、HDMA 每一種目標、color math、亮度、mosaic、window。
+- 只比軟體 renderer。WebGL 照 Phase 6 的原則，只要求接近。
+- 舊 renderer 一直留著當對照組，直到 Phase 13 結束後才決定要不要移除。
+
+### 原則
+
+- **效果是資料，不是 callback。** 逐行參數是陣列，存在指令裡，這樣才能 snapshot、雜湊，WebGL 也能把它上傳成貼圖。
+- **整數運算。** 和 Phase 1 一樣，同樣的指令在每個 engine 都畫出同樣的 pixel。
+- **不用的人不付代價。** 沒有用到新能力的指令，畫法和速度都和現在一樣。
+
+### Phase 8：索引色圖片和色盤（2–3 週）
+
+- `IndexedImage`：每個 pixel 存色盤索引（8 位元），0 號可以設成透明。
+- `Palette`：一組顏色，可以在 `present` 裡每幀改；圖片和 tilemap 畫的時候才查色盤。
+- 圖片指令加 `palette` 和 `paletteOffset`（例如 NES 的 4 組 sub-palette、SNES 的 8 組 16 色）。
+- tilemap 的每一格加欄位：色盤號碼、水平和垂直翻轉、優先權。優先權讓一張 tilemap 可以分成「在 sprite 後面」和「在 sprite 前面」兩層畫。
+- `AssetPack` 可以存 `IndexedImage`（現在 256 色以內已經是存索引，只是讀出來時展開成 RGBA）。
+- WebGL：索引圖存成 R8 貼圖，色盤存成一列貼圖，在 shader 裡查。
+- Style：`colorsPerTile`、`subPalettes`（例如 NES 背景 4 組、每組 3 色加共用的背景色），在執行時檢查。
+- 驗收：色盤循環、同一張圖換色、受傷閃色的範例；NES 色盤 RAM 的「0x10 / 0x00 共用」規則可以用 Style 表達。
+
+### Phase 9：逐行參數（2–3 週）
+
+- tilemap 指令可以給每一行的捲動值（`lineScrollX`、`lineScrollY`，長度等於畫面高度的陣列）。
+- 整個畫面或一組 layer 可以給每一行的背景色、色盤顏色覆寫、亮度。
+- 對應：NES 的 `setScrollSplits`、SNES HDMA 的捲動、固定色、亮度、CGRAM 寫入。
+- WebGL：每一行的參數存成 1 × 高度的貼圖。
+- 驗收：狀態列分割、波浪水面、天空漸層、視差帶的範例，和 NES / SNES 的翻譯比對。
+
+### Phase 10：仿射 tilemap（Mode 7）（2 週）
+
+- tilemap 指令加 2×2 矩陣、中心點和平移；加上逐行矩陣（由 Phase 9 提供），就能做透視地板。
+- 超出 map 範圍時：重複、透明或填一個 tile，對應 SNES 的三種設定。
+- 運算照 SNES 的定點數規則，讓翻譯結果逐 pixel 相同。
+- 驗收：賽車和地圖旋轉的範例；SNES mode 7 翻譯比對。
+
+### Phase 11：混色、合成、亮度、mosaic（2–3 週）
+
+- 混色模式：`normal`（現在的 alpha）、`add`、`subtract`，各自可加「減半」。
+- **合成組**：幾個 layer 先畫成一張，再和另一組混合。這對應 SNES 的 main screen / sub screen，也讓一般遊戲可以做「整組半透明」。
+- 整體亮度（0–15 級，對應 SNES 的 master brightness）和固定色混合。
+- mosaic：每個 layer 可設方塊大小。
+- 驗收：SNES color math 的每種組合、淡入淡出、半透明水面；翻譯比對。
+
+### Phase 12：遮罩（1–2 週）
+
+- 每一行最多兩段水平範圍，用 OR / AND / XOR / XNOR 組合，決定哪些 layer 顯示、哪些地方做混色。範圍可以逐行改（Phase 9）。
+- 對應 SNES 的 window 1 / 2 和 `window.main`、`window.sub`、`window.color`。一般遊戲可以拿來做聚光燈、圓形轉場、分割畫面。
+- 驗收：SNES window 翻譯比對；聚光燈範例。
+
+### Phase 13：把 NES / SNES 的畫法換到 render2d 上，加上聲音（3–4 週）
+
+- `NesConsole.drawTo(stage)` / `SnesConsole.drawTo(stage)`：把 PPU 狀態翻譯成 Stage 指令。CHR 和 VRAM 改變時才更新對應的 `IndexedImage`（用現有的 revision 計數）。
+- 兩個現有遊戲加一個選項，改用新路徑畫，跑完全部 tape 和 golden。
+- 聲音：`VirtualApu` 和 `VirtualSnesAudio` 抽成不依附 console 的聲音模組，render2d 的遊戲也能用。多個效果音同時播放要配合 `PLAN-limits.md` 的 N11 / S11 一起做。
+- 驗收：上面「驗收方式」的全部項目。通過之後再決定：`PpuRenderer` / `SnesRenderer` 是保留當對照組，還是移除。
+
+### 第二部分的風險
+
+| 風險                                 | 影響                              | 應對                                                                  |
+| ------------------------------------ | --------------------------------- | --------------------------------------------------------------------- |
+| 逐行效果在大畫面上的軟體效能不夠     | 1280×720 加逐行效果可能掉幀       | 每個 Phase 量一次；大畫面走 WebGL，軟體 renderer 負責 golden          |
+| API 變複雜（逐行參數、合成組、遮罩） | render2d 不再「簡單」             | 新能力全部是選填；先用一個 SNES 範例場景試用，再定 API                |
+| 翻譯結果和舊 renderer 有細微差異     | golden 失敗，或為了相同而扭曲 API | 比對測試從 Phase 8 就開始寫，差異一出現就處理；必要時翻譯層多做一點事 |
+| WebGL 的混色和逐行效果難以完全一致   | GPU 畫面和軟體有差                | 照 Phase 6：golden 只跑軟體；比較頁列出差異                           |
+| 硬體狀態和 render2d 各有一份資料     | 記憶體和同步成本                  | 用 revision 計數只更新改過的部分                                      |
+
 ## 時程總覽
 
-| Phase | 內容               | 粗估   | 可以延後 |
-| ----- | ------------------ | ------ | -------- |
-| 0     | Spike              | 1 週   |          |
-| 1     | `Stage` 和繪圖指令 | 2–3 週 |          |
-| 2     | 素材流程           | 2 週   |          |
-| 3     | Tilemap 和 camera  | 1–2 週 |          |
-| 4     | 風格規則           | 2 週   |          |
-| 5     | 範例遊戲           | 2–3 週 |          |
-| 6     | WebGL 後端         | 3–4 週 | 是       |
-| 7     | 和其他 output 合用 | 1 週   | 是       |
+| Phase | 內容                | 粗估   | 可以延後 |
+| ----- | ------------------- | ------ | -------- |
+| 0     | Spike               | 1 週   |          |
+| 1     | `Stage` 和繪圖指令  | 2–3 週 |          |
+| 2     | 素材流程            | 2 週   |          |
+| 3     | Tilemap 和 camera   | 1–2 週 |          |
+| 4     | 風格規則            | 2 週   |          |
+| 5     | 範例遊戲            | 2–3 週 |          |
+| 6     | WebGL 後端          | 3–4 週 | 是       |
+| 7     | 和其他 output 合用  | 1 週   | 是       |
+| 8     | 索引色圖片和色盤    | 2–3 週 |          |
+| 9     | 逐行參數            | 2–3 週 |          |
+| 10    | 仿射 tilemap        | 2 週   | 是       |
+| 11    | 混色、合成、亮度    | 2–3 週 |          |
+| 12    | 遮罩                | 1–2 週 | 是       |
+| 13    | 換到 render2d、聲音 | 3–4 週 |          |
 
-不含 Phase 6、7 大約 10–13 週。
+不含 Phase 6、7 大約 10–13 週（Phase 0–7 已完成）。第二部分（Phase 8–13）大約 12–17 週；Phase 8、9、11 是取代 NES / SNES 的必要條件，10 和 12 只有 SNES 需要。
 
 ## 涉及改動
 
@@ -267,7 +353,7 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 ### 不會改的東西
 
 - `packages/core`：公開 API 不變。如果 Phase 1 發現需要改，必須是新增的選填欄位。
-- `packages/nes`、`packages/snes`：完全不動。
+- `packages/nes`、`packages/snes`：Phase 0–12 完全不動。Phase 13 才加 `drawTo(stage)`，現有的 renderer 和 API 保留。
 - `games/lumen-spire`、`games/saltwind-saga`：原始碼、tape、golden 不變。
 - `packages/web`：`ConsoleCanvas` 已經能畫任何 `RasterOutput`。只有 Phase 4 會在 `DebugOverlay` 加風格檢查的顯示。
 
@@ -287,4 +373,5 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 2. **優先順序**：這份、`PLAN-limits.md`、`PLAN-poly-3d.md` 先做哪一個？`PLAN-limits.md` 的硬體檢查模式和這裡的 Phase 4 可以一起做。
 3. **解析度上限**：已決定 1280×720（`STAGE_MAX_WIDTH` / `STAGE_MAX_HEIGHT`）。手機還沒量。
 4. **`present` 要不要接受浮點數座標**：Phase 1 先只收整數（非整數會丟 RangeError）。只收整數可以保證逐 pixel 一致，但寫起來比較不方便。另一個選項是接受浮點數，在進 renderer 前就取整。
-5. **音效**：`render2d` 的遊戲會想同時播多個效果音，這要先做 `PLAN-limits.md` 的 N11 / S11（一般化的音效 command model）。要放在哪個計劃裡？
+5. **第二部分要不要做到底**：Phase 13 通過後，`PpuRenderer` / `SnesRenderer` 要保留當對照組，還是移除，讓 render2d 成為唯一的畫法？
+6. **音效**：`render2d` 的遊戲會想同時播多個效果音，這要先做 `PLAN-limits.md` 的 N11 / S11（一般化的音效 command model）。暫定放在 Phase 13，和 N11 / S11 一起做。
