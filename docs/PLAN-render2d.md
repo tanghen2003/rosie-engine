@@ -209,7 +209,17 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 - 一個小型原創遊戲，用 `STYLE_NES_LOOSE`，包含 golden 測試和 bot 玩到結尾的測試。
 - 目的是驗證 API 好不好用，不是做大遊戲。
 
-### Phase 6：WebGL 後端（3–4 週，可以延後）
+### Phase 6：WebGL 後端（3–4 週，可以延後）——已完成：`StageGl`，測試在 `tests/synthetic/render2d-gl.test.mjs`，比較頁在 `demos/render2d-webgl`
+
+做法和結果：
+
+- **放在 render2d，不放 web。** `StageGl` 只用瀏覽器內建的 WebGL2，不需要 web 套件；這樣 web 不用依賴 render2d。不能用 GPU 時 `create` 回傳 null，遊戲照舊用 `ConsoleCanvas`。
+- **分兩層。** `stage.frame()` 給排好序、已套用風格規則（除了 palette）的 draw list；`planFrame` 是純函式，把它變成 GPU 操作（同圖同 clip 的 image 合成一次 instanced draw、被 `spritesPerLine` 丟掉的列切成多段 scissor、line 展開成和軟體一樣的 Bresenham pixel）。這層在 Node 測；`StageGl` 本身用假的 WebGL2 context 記錄呼叫來測。
+- **Tilemap 在 shader 裡查表**：map 存成 R16UI 貼圖，一個 tilemap 一次全畫面 draw。
+- **Palette 在顯示時套用**，shader 逐色找最近的顏色，規則和軟體一樣（平方距離、同距取前面的）。原本想用 64 階的 lookup 貼圖，但量化會讓少數 pixel 選錯色，就改成直接比。
+- **tint 和 alpha 在 shader 裡照軟體的整數步驟算**。和軟體比對（M1 Pro、Chrome）：平移、翻轉、tilemap、rect、line、clip、palette 幾乎完全一樣，差別只在半透明混色的最後一位（最多差 1）；旋轉和縮放邊緣有少數 pixel 取樣不同。
+- **速度**：1280×720、4,000 個旋轉縮放半透明 sprite 加一層 tilemap，軟體約 40 ms，WebGL 約 3 ms（含建 draw list）。
+- **沒做的**：圖片不拼 atlas（同一張圖本來就會合批）；style 的違規報告只在軟體 renderer 產生。
 
 - 同一套 draw list 的 WebGL 版本，處理大解析度和大量物件。
 - WebGL 不保證逐 pixel 一致，所以 golden 圖片測試只跑軟體 renderer。state hash 和 replay 不受影響。

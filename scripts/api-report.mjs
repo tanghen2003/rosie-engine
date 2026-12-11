@@ -67,6 +67,8 @@ const EXPERIMENTAL = new Set([
   'AssetBuild',
   'Camera2d',
   'Style',
+  'StageGl',
+  'GlPlan',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';

@@ -46,6 +46,16 @@ breaking changes are listed under **Breaking**.
   run), using `Camera2d`, parallax tilemaps, `tileAt` collisions and `BitmapFont`, with a
   bot that plays to the door, golden tapes, and replay, rewind and rule tests.
   `npm run build:glowmoth`, `npm run golden:glowmoth`.
+- render2d WebGL backend, Phase 6 of the plan: `StageGl.create(canvas)` (null without
+  WebGL2) and `gl.draw(stage)` draw a Stage's frame on the GPU: images as instanced quads
+  batched by image and clip, tilemaps in one shader pass each, rects and lines (the same
+  Bresenham pixels), clips as scissors, rows dropped by `spritesPerLine`, and an enforced
+  palette (exact nearest colour, or `bgr555`) when the picture is shown. Images and maps
+  are uploaded once; `refresh` after changing one. `readPixels` for comparisons.
+  `stage.frame()` gives the sorted draw list with the style rules applied (`StageFrame`),
+  `planFrame` turns it into GPU operations. Golden tests stay on the software renderer.
+  `demos/render2d-webgl` compares the two in a browser; Glowmoth Hollow takes `?gl`.
+  Tests: `tests/synthetic/render2d-gl.test.mjs`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

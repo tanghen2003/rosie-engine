@@ -1,7 +1,14 @@
 // Browser entry: wires Glowmoth Hollow's controls and page to @rosie-engine/web and core's
 // ReplaySession. Everything generic comes from the engine.
 import { FrameInput, InputMapper, ReplaySession, VerifyJob } from '@rosie-engine/core';
-import { STYLE_NES, STYLE_NES_LOOSE, Stage, checkOnly, styleReport } from '@rosie-engine/render2d';
+import {
+  STYLE_NES,
+  STYLE_NES_LOOSE,
+  Stage,
+  StageGl,
+  checkOnly,
+  styleReport,
+} from '@rosie-engine/render2d';
 import {
   ConsoleCanvas,
   DebugOverlay,
@@ -37,7 +44,16 @@ const OTHER = PAD.bindings({
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('screen');
-const screen = new ConsoleCanvas(canvas.getContext('2d')!);
+// ?gl draws with WebGL (StageGl) instead of the software renderer. The game and its replays
+// are the same either way; a canvas keeps the kind of context it was first given, so the
+// choice is made once, when the page loads.
+const wantGl = new URLSearchParams(location.search).has('gl');
+const gl = wantGl ? StageGl.create(canvas) : null;
+const soft = gl ? null : new ConsoleCanvas(canvas.getContext('2d')!);
+const show = (stage: Stage) => (gl ? gl.draw(stage) : soft!.draw(stage));
+$('backend').innerHTML = gl
+  ? 'Now drawn with <b>WebGL</b>. <a href="?">Use the software renderer</a>.'
+  : `${wantGl ? 'This browser has no WebGL2, so it is drawn in software.' : 'Now drawn in software.'} <a href="?gl">Try WebGL</a>.`;
 const status = $('status'),
   result = $('result');
 const verifyBtn = $<HTMLButtonElement>('verify'),
@@ -107,13 +123,13 @@ const overlay = new DebugOverlay({
 });
 
 let lastStatus = 0;
-screen.draw(session.output);
+show(session.output);
 runFrameLoop((now) => {
   const t0 = performance.now();
   input.poll();
   continueVerify();
   if (!session.pump(now)) return;
-  screen.draw(session.output);
+  show(session.output);
   verifyBtn.disabled = !!verifying || session.harness.frame === 0;
   if (now - lastStatus > 250) {
     lastStatus = now;

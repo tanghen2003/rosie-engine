@@ -1,0 +1,414 @@
+// StageGl: draws a Stage's frames with WebGL2 instead of the software renderer. For big
+// pictures and many images; the game, its Stage and its state are unchanged.
+//
+//   const gl = StageGl.create(canvas);          // null without WebGL2: keep ConsoleCanvas
+//   ...each frame, after present: gl.draw(session.output);
+//
+// The GPU does not promise the software renderer's exact pixels (rotation, scaling and
+// blending round differently), so golden picture tests stay on the software renderer; the
+// state, replays and hashes do not depend on the backend. Plain images, tilemaps, rects,
+// lines and clipping come out the same; blends can differ by one level per channel. The
+// palette rule is applied when the picture is shown, with the software renderer's rule.
+// Style reports (stage.violations) come from the software renderer only.
+//
+// Images and tile maps are uploaded the first time they are drawn: call refresh(image or
+// map) after changing one (setTile, Image2d.set, writing pixels).
+import { Image2d, TileMap } from './Image2d.js';
+import { Clip, Stage } from './Stage.js';
+import { GlOp, IMAGE_FLOATS, RECT_FLOATS, planFrame } from './GlPlan.js';
+
+type GL = WebGL2RenderingContext;
+
+const HEAD = '#version 300 es\nprecision highp float;precision highp int;\n';
+const QUAD_VS = `${HEAD}
+layout(location=0) in vec2 corner;
+uniform vec2 screen;
+vec4 place(vec2 p){return vec4(p.x/screen.x*2.0-1.0,1.0-p.y/screen.y*2.0,0.0,1.0);}`;
+
+const IMAGE_VS = `${QUAD_VS}
+layout(location=1) in vec4 a0; // x y w h
+layout(location=2) in vec4 a1; // sx sy flipX flipY
+layout(location=3) in vec4 a2; // cos sin scale alpha
+layout(location=4) in vec4 a3; // tint
+uniform vec2 texSize;
+out vec2 uv;out float alpha;out vec3 tint;
+void main(){
+  vec2 size=a0.zw,local=(corner-0.5)*size;
+  vec2 d=vec2(local.x*a2.x-local.y*a2.y,local.x*a2.y+local.y*a2.x)*a2.z;
+  gl_Position=place(a0.xy+size*0.5+d);
+  vec2 t=corner;if(a1.z>0.5)t.x=1.0-t.x;if(a1.w>0.5)t.y=1.0-t.y;
+  uv=(a1.xy+t*size)/texSize;alpha=a2.w;tint=a3.xyz;
+}`;
+const IMAGE_FS = `${HEAD}
+in vec2 uv;in float alpha;in vec3 tint;uniform sampler2D img;out vec4 o;
+// The software renderer's integer steps: tint scales a channel by (tint + 1) / 256 rounding
+// down, and the blend weight is ((a + (a >> 7)) * alpha16) >> 4 out of 256.
+void main(){
+  vec4 t=texture(img,uv);if(t.a==0.0)discard;
+  vec3 c=floor(floor(t.rgb*255.0+0.5)*tint/256.0)/255.0;
+  int a=int(t.a*255.0+0.5);
+  o=vec4(c,float(((a+(a>>7))*int(alpha))>>4)/256.0);
+}`;
+
+const RECT_VS = `${QUAD_VS}
+layout(location=1) in vec4 a0; // x y w h
+layout(location=2) in vec4 a1; // r g b alpha
+out vec4 color;
+void main(){gl_Position=place(a0.xy+corner*a0.zw);color=a1;}`;
+const RECT_FS = `${HEAD}in vec4 color;out vec4 o;void main(){o=color;}`;
+
+const FULL_VS = `${HEAD}
+layout(location=0) in vec2 corner;out vec2 v;
+void main(){v=corner;gl_Position=vec4(corner*2.0-1.0,0.0,1.0);}`;
+const TILEMAP_FS = `${HEAD}
+uniform highp usampler2D map;uniform sampler2D tiles;
+uniform ivec2 scroll,mapSize;uniform int size,columns,count;uniform ivec2 wrap;uniform float screenH;
+out vec4 o;
+int fmod(int a,int b){return a-b*int(floor(float(a)/float(b)));}
+void main(){
+  ivec2 p=ivec2(int(gl_FragCoord.x),int(screenH-gl_FragCoord.y));
+  ivec2 w=p+scroll,pw=mapSize*size;
+  if(wrap.x==1)w.x=fmod(w.x,pw.x);else if(w.x<0||w.x>=pw.x)discard;
+  if(wrap.y==1)w.y=fmod(w.y,pw.y);else if(w.y<0||w.y>=pw.y)discard;
+  uint id=texelFetch(map,w/size,0).r;
+  if(id==0u||int(id)>count)discard;
+  int t=int(id)-1;
+  vec4 c=texelFetch(tiles,ivec2((t-t/columns*columns)*size+w.x-w.x/size*size,(t/columns)*size+w.y-w.y/size*size),0);
+  if(c.a==0.0)discard;o=c;
+}`;
+const PRESENT_FS = `${HEAD}
+in vec2 v;uniform sampler2D pic;uniform sampler2D pal;uniform int mode,count;out vec4 o;
+void main(){
+  vec4 c=texture(pic,v);
+  if(mode==1){
+    // The nearest palette colour by squared RGB distance, ties to the earlier colour: the
+    // software renderer's rule, in integers.
+    ivec3 p=ivec3(floor(c.rgb*255.0+0.5));
+    int best=0x7fffffff;vec4 pick=c;
+    for(int i=0;i<count;i++){
+      vec4 q=texelFetch(pal,ivec2(i,0),0);
+      ivec3 d=ivec3(floor(q.rgb*255.0+0.5))-p;
+      int e=d.r*d.r+d.g*d.g+d.b*d.b;
+      if(e<best){best=e;pick=q;}
+    }
+    c=pick;
+  }else if(mode==2){
+    vec3 q=floor((floor(c.rgb*255.0+0.5)*31.0+127.0)/255.0);
+    c.rgb=(q*8.0+floor(q/4.0))/255.0;
+  }
+  o=vec4(c.rgb,1.0);
+}`;
+
+type Program = { program: WebGLProgram; uniforms: Map<string, WebGLUniformLocation | null> };
+
+function compile(gl: GL, vs: string, fs: string): Program {
+  const program = gl.createProgram()!;
+  for (const [type, src] of [
+    [gl.VERTEX_SHADER, vs],
+    [gl.FRAGMENT_SHADER, fs],
+  ] as const) {
+    const sh = gl.createShader(type)!;
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS))
+      throw new Error(`StageGl shader: ${gl.getShaderInfoLog(sh) ?? 'does not compile'}`);
+    gl.attachShader(program, sh);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+    throw new Error(`StageGl program: ${gl.getProgramInfoLog(program) ?? 'does not link'}`);
+  return { program, uniforms: new Map() };
+}
+function uniform(gl: GL, p: Program, name: string): WebGLUniformLocation | null {
+  if (!p.uniforms.has(name)) p.uniforms.set(name, gl.getUniformLocation(p.program, name));
+  return p.uniforms.get(name)!;
+}
+
+class StageGl {
+  private readonly image: Program;
+  private readonly rect: Program;
+  private readonly tilemap: Program;
+  private readonly present: Program;
+  private readonly quad: WebGLBuffer;
+  private readonly instances: WebGLBuffer;
+  private readonly imageVao: WebGLVertexArrayObject;
+  private readonly rectVao: WebGLVertexArrayObject;
+  private readonly fullVao: WebGLVertexArrayObject;
+  private textures = new WeakMap<Image2d, WebGLTexture>();
+  private maps = new WeakMap<TileMap, WebGLTexture>();
+  private target: { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null;
+  private palette: { key: readonly number[]; tex: WebGLTexture } | null = null;
+  private last: { w: number; h: number; palette: readonly number[] | 'bgr555' | null } | null =
+    null;
+
+  // A renderer on a WebGL2 canvas, or null when the browser has no WebGL2.
+  static create(canvas: HTMLCanvasElement | OffscreenCanvas): StageGl | null {
+    const gl = canvas.getContext('webgl2', {
+      antialias: false,
+      alpha: false,
+      depth: false,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: true,
+    }) as GL | null;
+    return gl ? new StageGl(gl) : null;
+  }
+
+  constructor(readonly gl: GL) {
+    this.image = compile(gl, IMAGE_VS, IMAGE_FS);
+    this.rect = compile(gl, RECT_VS, RECT_FS);
+    this.tilemap = compile(gl, FULL_VS, TILEMAP_FS);
+    this.present = compile(gl, FULL_VS, PRESENT_FS);
+    this.quad = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    this.instances = gl.createBuffer()!;
+    const vao = (attribs: number) => {
+      const v = gl.createVertexArray()!;
+      gl.bindVertexArray(v);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+      for (let i = 0; i < attribs; i++) {
+        gl.enableVertexAttribArray(i + 1);
+        gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, attribs * 16, i * 16);
+        gl.vertexAttribDivisor(i + 1, 1);
+      }
+      gl.bindVertexArray(null);
+      return v;
+    };
+    this.imageVao = vao(IMAGE_FLOATS / 4);
+    this.rectVao = vao(RECT_FLOATS / 4);
+    this.fullVao = vao(0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  }
+
+  // Uploads an image or tile map again on its next draw (after it changed).
+  refresh(item: Image2d | TileMap): void {
+    if (item instanceof Image2d) {
+      const t = this.textures.get(item);
+      if (t) this.gl.deleteTexture(t);
+      this.textures.delete(item);
+    } else {
+      const t = this.maps.get(item);
+      if (t) this.gl.deleteTexture(t);
+      this.maps.delete(item);
+    }
+  }
+
+  // Draws the Stage's current frame (this closes the frame, like render()) and shows it on
+  // the canvas, scaled to the canvas's size.
+  draw(stage: Stage): void {
+    const f = stage.frame();
+    const gl = this.gl;
+    const t = this.renderTarget(f.width, f.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    gl.viewport(0, 0, f.width, f.height);
+    gl.disable(gl.SCISSOR_TEST);
+    const bg = f.background;
+    gl.clearColor((bg & 255) / 255, ((bg >>> 8) & 255) / 255, ((bg >>> 16) & 255) / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.enable(gl.SCISSOR_TEST);
+    for (const op of planFrame(f)) this.run(op, f.width, f.height);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.BLEND);
+    this.last = { w: f.width, h: f.height, palette: f.palette };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    this.show(f.palette);
+  }
+
+  // The last drawn picture as RGBA bytes, top row first, at the Stage's size (palette
+  // applied): for comparing with the software renderer.
+  readPixels(): Uint8Array {
+    const gl = this.gl,
+      last = this.last;
+    if (!last) throw new Error('StageGl.readPixels: nothing drawn yet');
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, last.w, last.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fb = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.viewport(0, 0, last.w, last.h);
+    this.show(last.palette);
+    const raw = new Uint8Array(last.w * last.h * 4);
+    gl.readPixels(0, 0, last.w, last.h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    gl.deleteTexture(tex);
+    // GL rows run bottom to top.
+    const out = new Uint8Array(raw.length),
+      row = last.w * 4;
+    for (let y = 0; y < last.h; y++)
+      out.set(raw.subarray((last.h - 1 - y) * row, (last.h - y) * row), y * row);
+    return out;
+  }
+
+  private show(palette: readonly number[] | 'bgr555' | null): void {
+    const gl = this.gl,
+      p = this.present;
+    gl.useProgram(p.program);
+    gl.bindVertexArray(this.fullVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.target!.tex);
+    gl.uniform1i(uniform(gl, p, 'pic'), 0);
+    let mode = 0;
+    if (palette === 'bgr555') mode = 2;
+    else if (palette) {
+      mode = 1;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.paletteTexture(palette));
+      gl.uniform1i(uniform(gl, p, 'pal'), 1);
+      gl.uniform1i(uniform(gl, p, 'count'), palette.length);
+    }
+    gl.uniform1i(uniform(gl, p, 'mode'), mode);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private run(op: GlOp, W: number, H: number): void {
+    const gl = this.gl;
+    const scissor = (c: Clip) => gl.scissor(c.x0, H - c.y1, c.x1 - c.x0, c.y1 - c.y0);
+    if (op.op === 'tilemap') {
+      const c = op.command,
+        ts = c.tileset,
+        p = this.tilemap;
+      scissor(c.clip);
+      gl.useProgram(p.program);
+      gl.bindVertexArray(this.fullVao);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.mapTexture(c.map));
+      gl.uniform1i(uniform(gl, p, 'map'), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.imageTexture(ts.image));
+      gl.uniform1i(uniform(gl, p, 'tiles'), 1);
+      gl.uniform2i(uniform(gl, p, 'scroll'), c.scrollX, c.scrollY);
+      gl.uniform2i(uniform(gl, p, 'mapSize'), c.map.width, c.map.height);
+      gl.uniform1i(uniform(gl, p, 'size'), ts.size);
+      gl.uniform1i(uniform(gl, p, 'columns'), ts.columns);
+      gl.uniform1i(uniform(gl, p, 'count'), ts.count);
+      gl.uniform2i(uniform(gl, p, 'wrap'), c.wrapX ? 1 : 0, c.wrapY ? 1 : 0);
+      gl.uniform1f(uniform(gl, p, 'screenH'), H);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return;
+    }
+    const p = op.op === 'images' ? this.image : this.rect;
+    scissor(op.clip);
+    gl.useProgram(p.program);
+    gl.bindVertexArray(op.op === 'images' ? this.imageVao : this.rectVao);
+    gl.uniform2f(uniform(gl, p, 'screen'), W, H);
+    if (op.op === 'images') {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.imageTexture(op.image));
+      gl.uniform1i(uniform(gl, p, 'img'), 0);
+      gl.uniform2f(uniform(gl, p, 'texSize'), op.image.width, op.image.height);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    gl.bufferData(gl.ARRAY_BUFFER, op.data, gl.STREAM_DRAW);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, op.count);
+  }
+
+  private texture(): WebGLTexture {
+    const gl = this.gl,
+      tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  private imageTexture(img: Image2d): WebGLTexture {
+    let tex = this.textures.get(img);
+    if (tex) return tex;
+    const gl = this.gl;
+    tex = this.texture();
+    const bytes = new Uint8Array(img.pixels.buffer, img.pixels.byteOffset, img.pixels.length * 4);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA8,
+      img.width,
+      img.height,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      bytes,
+    );
+    this.textures.set(img, tex);
+    return tex;
+  }
+
+  private mapTexture(map: TileMap): WebGLTexture {
+    let tex = this.maps.get(map);
+    if (tex) return tex;
+    const gl = this.gl;
+    const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (map.width > max || map.height > max)
+      throw new RangeError(
+        `StageGl: a ${map.width}x${map.height} map is larger than this GPU's ${max} texture limit`,
+      );
+    tex = this.texture();
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.R16UI,
+      map.width,
+      map.height,
+      0,
+      gl.RED_INTEGER,
+      gl.UNSIGNED_SHORT,
+      map.tiles,
+    );
+    this.maps.set(map, tex);
+    return tex;
+  }
+
+  // The palette's colours as a row of texels.
+  private paletteTexture(colors: readonly number[]): WebGLTexture {
+    if (this.palette?.key === colors) return this.palette.tex;
+    const gl = this.gl;
+    if (this.palette) gl.deleteTexture(this.palette.tex);
+    const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (colors.length > max)
+      throw new RangeError(
+        `StageGl: a ${colors.length}-colour palette is more than this GPU's ${max}`,
+      );
+    const tex = this.texture();
+    const row = new Uint32Array(colors.map((c) => (c | 0xff000000) >>> 0));
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA8,
+      colors.length,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array(row.buffer),
+    );
+    this.palette = { key: colors, tex };
+    return tex;
+  }
+
+  private renderTarget(w: number, h: number) {
+    const gl = this.gl;
+    if (this.target && this.target.w === w && this.target.h === h) return this.target;
+    if (this.target) {
+      gl.deleteFramebuffer(this.target.fb);
+      gl.deleteTexture(this.target.tex);
+    }
+    const tex = this.texture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fb = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    this.target = { fb, tex, w, h };
+    return this.target;
+  }
+}
+
+export { StageGl };

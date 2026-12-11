@@ -124,6 +124,15 @@ type LineCommand = Common & {
   alpha: number;
 };
 type Command = ImageCommand | TilemapCommand | RectCommand | LineCommand;
+// A frame for another backend: see Stage.frame().
+type StageFrame = {
+  width: number;
+  height: number;
+  background: number;
+  commands: readonly Command[];
+  // Palette colours to map the finished picture to (enforced palette rule), or null.
+  palette: readonly number[] | 'bgr555' | null;
+};
 
 // d over s with weight a (0..256 = source only). The weights add up to 256, so each product
 // stays below 2^32.
@@ -146,6 +155,37 @@ function wrapAxes(w: boolean | 'x' | 'y' | undefined): { wrapX: boolean; wrapY: 
   if (w === false) return { wrapX: false, wrapY: false };
   if (w === 'x' || w === 'y') return { wrapX: w === 'x', wrapY: w === 'y' };
   throw new RangeError(`tilemap wrap must be true, false, 'x' or 'y', not ${String(w)}`);
+}
+
+// Bresenham from (x0, y0) to (x1, y1), both ends included: every backend draws the same
+// pixels for a line.
+function linePoints(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  each: (x: number, y: number) => void,
+): void {
+  let x = x0,
+    y = y0;
+  const dx = Math.abs(x1 - x),
+    dy = -Math.abs(y1 - y),
+    sx = x < x1 ? 1 : -1,
+    sy = y < y1 ? 1 : -1;
+  let err = dx + dy;
+  for (;;) {
+    each(x, y);
+    if (x === x1 && y === y1) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) {
+      err += dy;
+      x += sx;
+    }
+    if (e2 <= dx) {
+      err += dx;
+      y += sy;
+    }
+  }
 }
 
 // Picture box [x0, x1, y0, y1) holding a turned or scaled image: half extents rounded up,
@@ -180,6 +220,7 @@ class Stage implements RasterOutput {
   private viewX = 0;
   private viewY = 0;
   private open = false;
+  private prepared = false;
   private dirty = true;
 
   constructor(
@@ -217,6 +258,7 @@ class Stage implements RasterOutput {
     this.clipRect = { x0: 0, y0: 0, x1: this.width, y1: this.height };
     this.viewX = this.viewY = 0;
     this.open = true;
+    this.prepared = false;
     this.dirty = true;
   }
 
@@ -370,15 +412,7 @@ class Stage implements RasterOutput {
   render(): Uint8ClampedArray {
     if (!this.dirty) return this.bytes;
     this.dirty = false;
-    this.open = false;
-    this.list.sort((a, b) => a.layer - b.layer || a.seq - b.seq);
-    const res = this.style.resolution;
-    if (res && (res.width !== this.width || res.height !== this.height))
-      this.report(
-        'resolution',
-        `the picture is ${this.width}x${this.height}, the style's ${res.width}x${res.height}`,
-      );
-    if (this.style.spritesPerLine) this.spriteLines();
+    this.prepare();
     this.pixels.fill(this.background);
     for (const c of this.list) {
       if (c.clip.x0 >= c.clip.x1 || c.clip.y0 >= c.clip.y1) continue;
@@ -391,6 +425,36 @@ class Stage implements RasterOutput {
     }
     if (this.paletteMap) this.applyPalette(this.paletteMap, this.style.palette!.mode);
     return this.bytes;
+  }
+
+  // The frame as a draw list, for another backend (StageGl): commands in drawing order, with
+  // the style rules applied except `palette`, which the backend applies to the finished
+  // picture. Closes the frame like render(). The list belongs to the Stage: read it before
+  // the next begin().
+  frame(): StageFrame {
+    this.prepare();
+    return {
+      width: this.width,
+      height: this.height,
+      background: this.background,
+      commands: this.list,
+      palette: this.style.palette?.mode === 'enforce' ? this.style.palette.colors : null,
+    };
+  }
+
+  // Once per frame: sorts the commands and applies the rules that need the whole list.
+  private prepare(): void {
+    if (this.prepared) return;
+    this.prepared = true;
+    this.open = false;
+    this.list.sort((a, b) => a.layer - b.layer || a.seq - b.seq);
+    const res = this.style.resolution;
+    if (res && (res.width !== this.width || res.height !== this.height))
+      this.report(
+        'resolution',
+        `the picture is ${this.width}x${this.height}, the style's ${res.width}x${res.height}`,
+      );
+    if (this.style.spritesPerLine) this.spriteLines();
   }
 
   private report(rule: StyleRuleName, message: string, x?: number, y?: number, n = 1): void {
@@ -675,34 +739,26 @@ class Stage implements RasterOutput {
       W = this.width;
     const solid = (c.color | 0xff000000) >>> 0,
       a = c.alpha * 16;
-    let x = c.x0,
-      y = c.y0;
-    const dx = Math.abs(c.x1 - x),
-      dy = -Math.abs(c.y1 - y),
-      sx = x < c.x1 ? 1 : -1,
-      sy = y < c.y1 ? 1 : -1;
-    let err = dx + dy;
-    for (;;) {
+    linePoints(c.x0, c.y0, c.x1, c.y1, (x, y) => {
       if (x >= clip.x0 && x < clip.x1 && y >= clip.y0 && y < clip.y1) {
         const di = y * W + x;
         dst[di] = a === 256 ? solid : blend(dst[di]!, solid, a);
       }
-      if (x === c.x1 && y === c.y1) break;
-      const e2 = 2 * err;
-      if (e2 >= dy) {
-        err += dy;
-        x += sx;
-      }
-      if (e2 <= dx) {
-        err += dx;
-        y += sy;
-      }
-    }
+    });
   }
 }
 
 export {
   Stage,
+  StageFrame,
+  Command as DrawCommand,
+  ImageCommand,
+  TilemapCommand,
+  RectCommand,
+  LineCommand,
+  Clip,
+  linePoints,
+  turnedBox,
   ImageOptions,
   TextOptions,
   ShapeOptions,
