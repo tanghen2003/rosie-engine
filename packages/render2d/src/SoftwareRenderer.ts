@@ -319,21 +319,14 @@ class SoftwareRenderer {
     }
   }
 
+  // A tilemap without a matrix, row by row: where each row falls in the map, then its spans.
   private drawTilemap(c: TilemapCommand): void {
-    const { image, size, columns, count, opaque } = c.tileset;
-    const indexed = c.colors !== null;
-    const src = indexed ? null : (image as Image2d).pixels,
-      idx = indexed ? (image as IndexedImage).indices : null,
-      sw = image.width,
-      dst = this.target,
-      mk = this.mark,
-      mv = this.markValue,
-      W = this.width,
-      clip = c.clip;
-    const { width: mw, height: mh, tiles, attrs } = c.map;
+    const { image, size } = c.tileset;
+    const clip = c.clip;
+    const { width: mw, height: mh } = c.map;
     const pw = mw * size,
       ph = mh * size;
-    const { wrapX, wrapY, cells } = c;
+    const { wrapX, wrapY } = c;
     // Colours per cell palette number, made when first needed (again when the row's colours
     // change, with paletteLines).
     let luts: (Uint32Array | undefined)[] = [],
@@ -360,8 +353,6 @@ class SoftwareRenderer {
       let wy = y + c.scrollY + (lineY ? lineY[y]! : 0);
       if (wrapY) wy = ((wy % ph) + ph) % ph;
       else if (wy < 0 || wy >= ph) continue;
-      const row = Math.floor(wy / size) * mw,
-        ty = wy % size;
       let x = clip.x0,
         wx = clip.x0 + c.scrollX + (lineX ? lineX[y]! : 0);
       if (wrapX) wx = ((wx % pw) + pw) % pw;
@@ -369,55 +360,102 @@ class SoftwareRenderer {
         x -= wx; // the map starts to the right of the clip's left edge
         wx = 0;
       }
-      while (x < clip.x1 && wx < pw) {
-        const tx = wx % size,
-          run = Math.min(size - tx, clip.x1 - x);
-        const cell = row + Math.floor(wx / size),
-          id = tiles[cell]!,
-          a = attrs[cell]!;
-        if (
-          id &&
-          id <= count &&
-          !(cells === 1 && a & TILE_FRONT) &&
-          !(cells === 2 && !(a & TILE_FRONT))
-        ) {
-          const t = id - 1,
-            ox = (t % columns) * size,
-            sy = Math.floor(t / columns) * size + (a & TILE_FLIP_Y ? size - 1 - ty : ty);
-          let di = y * W + x;
-          if (!indexed && !(a & TILE_FLIP_X)) {
-            let si = sy * sw + ox + tx;
-            if (opaque) {
-              if (mk) mk.fill(mv, di, di + run);
-              for (let k = 0; k < run; k++) dst[di++] = src![si++]!;
-            } else
-              for (let k = 0; k < run; k++, si++, di++) {
-                const p = src![si]!,
-                  pa = p >>> 24;
-                if (pa) {
-                  dst[di] = pa === 255 ? p : blend(dst[di]!, p, pa + (pa >> 7));
-                  if (mk) mk[di] = mv;
-                }
-              }
-          } else {
-            // Flipped across, or indexed: one texel at a time.
-            const flip = (a & TILE_FLIP_X) !== 0,
-              lut = indexed ? lutOf(a & TILE_PALETTE) : null;
-            let si = sy * sw + ox + (flip ? size - 1 - tx : tx);
-            const step = flip ? -1 : 1;
-            for (let k = 0; k < run; k++, si += step, di++) {
-              const p = lut === null ? src![si]! : lut[idx![si]!]!,
-                pa = p >>> 24;
-              if (pa) {
-                dst[di] = pa === 255 ? p : blend(dst[di]!, p, pa + (pa >> 7));
-                if (mk) mk[di] = mv;
-              }
-            }
+      this.tileRow(c, lutOf, y, Math.floor(wy / size) * mw, wy % size, x, wx);
+    }
+  }
+
+  // Row y of a tilemap, one span per tile from picture x and map x `fromWx` up to the clip's
+  // right edge or the map's. row: the first cell of the map row; ty: the texel row in its
+  // tiles. lutOf gives the colours of a cell palette number (indexed tilesets).
+  private tileRow(
+    c: TilemapCommand,
+    lutOf: (p: number) => Uint32Array,
+    y: number,
+    row: number,
+    ty: number,
+    fromX: number,
+    fromWx: number,
+  ): void {
+    const { size, columns, count } = c.tileset;
+    const indexed = c.colors !== null,
+      W = this.width,
+      x1 = c.clip.x1;
+    const { tiles, attrs } = c.map;
+    const pw = c.map.width * size;
+    const { wrapX, cells } = c;
+    let x = fromX,
+      wx = fromWx;
+    while (x < x1 && wx < pw) {
+      const tx = wx % size,
+        run = Math.min(size - tx, x1 - x);
+      const cell = row + Math.floor(wx / size),
+        id = tiles[cell]!,
+        a = attrs[cell]!;
+      if (
+        id &&
+        id <= count &&
+        !(cells === 1 && a & TILE_FRONT) &&
+        !(cells === 2 && !(a & TILE_FRONT))
+      ) {
+        const t = id - 1,
+          sx = (t % columns) * size + (a & TILE_FLIP_X ? size - 1 - tx : tx),
+          sy = Math.floor(t / columns) * size + (a & TILE_FLIP_Y ? size - 1 - ty : ty);
+        const lut = indexed ? lutOf(a & TILE_PALETTE) : null;
+        this.tileSpan(c, lut, a, sx, sy, y * W + x, run);
+      }
+      x += run;
+      wx += run;
+      if (wx >= pw && wrapX) wx -= pw;
+    }
+  }
+
+  // One tile's texels along a span: run pixels from picture index `at`, starting at texel
+  // (sx, sy) of the tileset image and going left when the cell is flipped across. a: the
+  // cell's attributes; lut: the cell's colours for an indexed tileset, else null.
+  private tileSpan(
+    c: TilemapCommand,
+    lut: Uint32Array | null,
+    a: number,
+    sx: number,
+    sy: number,
+    at: number,
+    run: number,
+  ): void {
+    const { image, opaque } = c.tileset;
+    const indexed = c.colors !== null;
+    const src = indexed ? null : (image as Image2d).pixels,
+      idx = indexed ? (image as IndexedImage).indices : null,
+      sw = image.width,
+      dst = this.target,
+      mk = this.mark,
+      mv = this.markValue;
+    let di = at;
+    if (!indexed && !(a & TILE_FLIP_X)) {
+      let si = sy * sw + sx;
+      if (opaque) {
+        if (mk) mk.fill(mv, di, di + run);
+        for (let k = 0; k < run; k++) dst[di++] = src![si++]!;
+      } else
+        for (let k = 0; k < run; k++, si++, di++) {
+          const p = src![si]!,
+            pa = p >>> 24;
+          if (pa) {
+            dst[di] = pa === 255 ? p : blend(dst[di]!, p, pa + (pa >> 7));
+            if (mk) mk[di] = mv;
           }
         }
-        x += run;
-        wx += run;
-        if (wx >= pw && wrapX) wx -= pw;
+    } else {
+      // Flipped across, or indexed: one texel at a time.
+      const flip = (a & TILE_FLIP_X) !== 0;
+      let si = sy * sw + sx;
+      const step = flip ? -1 : 1;
+      for (let k = 0; k < run; k++, si += step, di++) {
+        const p = lut === null ? src![si]! : lut[idx![si]!]!,
+          pa = p >>> 24;
+        if (pa) {
+          dst[di] = pa === 255 ? p : blend(dst[di]!, p, pa + (pa >> 7));
+          if (mk) mk[di] = mv;
+        }
       }
     }
   }

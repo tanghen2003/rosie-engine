@@ -242,168 +242,198 @@ class PaletteMap {
   }
 }
 
-// Validates a style and returns it, so bad rules fail when the Stage is made.
-function checkStyleRules(style: Style): Style {
-  const mode = (m: unknown, name: string) => {
-    if (m !== 'check' && m !== 'enforce')
-      throw new RangeError(`style ${name} must be 'check' or 'enforce', not ${String(m)}`);
-  };
-  const ints = (a: readonly number[], name: string, lo: number, hi: number) => {
-    if (!Array.isArray(a) || a.length === 0) throw new RangeError(`style ${name} needs a list`);
-    for (const v of a)
-      if (!Number.isInteger(v) || v < lo || v > hi)
-        throw new RangeError(`style ${name} values must be integers ${lo}..${hi}, not ${v}`);
-  };
+// The rule names a style may have.
+const STYLE_RULE_NAMES: readonly string[] = [
+  'resolution',
+  'palette',
+  'rotation',
+  'scale',
+  'alpha',
+  'spritesPerLine',
+  'tileSize',
+  'colorsPerTile',
+  'subPalettes',
+  'spritesPerFrame',
+  'spriteSizes',
+  'tileCount',
+  'paletteBlock',
+  'backgroundLayers',
+  'effects',
+  'draws',
+  'indexedArt',
+  'tint',
+  'spriteArea',
+  'onePalette',
+  'paletteRanges',
+  'scrollPlane',
+  'clip',
+];
+
+// Throws unless a rule's mode is 'check' or 'enforce'.
+function checkMode(m: unknown, name: string): void {
+  if (m !== 'check' && m !== 'enforce')
+    throw new RangeError(`style ${name} must be 'check' or 'enforce', not ${String(m)}`);
+}
+
+// Throws unless a check-only rule's mode is 'check'.
+function checkOnlyMode(m: unknown, name: string): void {
+  if (m !== 'check') throw new RangeError(`style ${name} can only be 'check', not ${String(m)}`);
+}
+
+// Throws unless a is a non-empty list of integers from lo to hi.
+function checkInts(a: readonly number[], name: string, lo: number, hi: number): void {
+  if (!Array.isArray(a) || a.length === 0) throw new RangeError(`style ${name} needs a list`);
+  for (const v of a)
+    if (!Number.isInteger(v) || v < lo || v > hi)
+      throw new RangeError(`style ${name} values must be integers ${lo}..${hi}, not ${v}`);
+}
+
+// Throws unless sizes is a non-empty list of [width, height] pairs, each 1..4096.
+function checkSizePairs(
+  sizes: readonly (readonly [number, number])[],
+  name: string,
+  intsName: string,
+): void {
+  if (!Array.isArray(sizes) || sizes.length === 0)
+    throw new RangeError(`style ${name} needs a list`);
+  for (const sz of sizes) {
+    if (!Array.isArray(sz) || sz.length !== 2)
+      throw new RangeError(`style ${name} entries are [width, height]`);
+    checkInts(sz, intsName, 1, 4096);
+  }
+}
+
+// Throws on a rule name the style does not know.
+function checkRuleNames(style: Style): void {
   for (const k of Object.keys(style))
-    if (
-      ![
-        'resolution',
-        'palette',
-        'rotation',
-        'scale',
-        'alpha',
-        'spritesPerLine',
-        'tileSize',
-        'colorsPerTile',
-        'subPalettes',
-        'spritesPerFrame',
-        'spriteSizes',
-        'tileCount',
-        'paletteBlock',
-        'backgroundLayers',
-        'effects',
-        'draws',
-        'indexedArt',
-        'tint',
-        'spriteArea',
-        'onePalette',
-        'paletteRanges',
-        'scrollPlane',
-        'clip',
-      ].includes(k)
-    )
-      throw new RangeError(`unknown style rule "${k}"`);
+    if (!STYLE_RULE_NAMES.includes(k)) throw new RangeError(`unknown style rule "${k}"`);
+}
+
+// Validates the picture rules: resolution, palette, rotation, scale and alpha.
+function checkPictureRules(style: Style): void {
   if (style.resolution) {
     const r = style.resolution;
-    mode(r.mode, 'resolution');
+    checkMode(r.mode, 'resolution');
     if (r.width === undefined && r.height === undefined && r.sizes === undefined)
       throw new RangeError('style resolution needs a width, a height or sizes');
-    if (r.width !== undefined) ints([r.width], 'resolution width', 1, 4096);
-    if (r.height !== undefined) ints([r.height], 'resolution height', 1, 4096);
-    if (r.sizes !== undefined) {
-      if (!Array.isArray(r.sizes) || r.sizes.length === 0)
-        throw new RangeError('style resolution sizes needs a list');
-      for (const sz of r.sizes) {
-        if (!Array.isArray(sz) || sz.length !== 2)
-          throw new RangeError('style resolution sizes entries are [width, height]');
-        ints(sz, 'resolution sizes', 1, 4096);
-      }
-    }
+    if (r.width !== undefined) checkInts([r.width], 'resolution width', 1, 4096);
+    if (r.height !== undefined) checkInts([r.height], 'resolution height', 1, 4096);
+    if (r.sizes !== undefined) checkSizePairs(r.sizes, 'resolution sizes', 'resolution sizes');
   }
-  if (style.palette) mode(style.palette.mode, 'palette');
-  if (style.rotation) mode(style.rotation, 'rotation');
-  if (style.scale) mode(style.scale, 'scale');
+  if (style.palette) checkMode(style.palette.mode, 'palette');
+  if (style.rotation) checkMode(style.rotation, 'rotation');
+  if (style.scale) checkMode(style.scale, 'scale');
   if (style.alpha) {
-    mode(style.alpha.mode, 'alpha');
-    ints(style.alpha.levels, 'alpha levels', 0, 16);
+    checkMode(style.alpha.mode, 'alpha');
+    checkInts(style.alpha.levels, 'alpha levels', 0, 16);
   }
+}
+
+// Validates the sprite and tile limits, from spritesPerLine to backgroundLayers.
+function checkLimitRules(style: Style): void {
   if (style.spritesPerLine) {
-    mode(style.spritesPerLine.mode, 'spritesPerLine');
-    ints([style.spritesPerLine.limit], 'spritesPerLine limit', 1, 4096);
+    checkMode(style.spritesPerLine.mode, 'spritesPerLine');
+    checkInts([style.spritesPerLine.limit], 'spritesPerLine limit', 1, 4096);
   }
   if (style.tileSize) {
-    mode(style.tileSize.mode, 'tileSize');
-    ints(style.tileSize.sizes, 'tileSize sizes', 1, 4096);
+    checkMode(style.tileSize.mode, 'tileSize');
+    checkInts(style.tileSize.sizes, 'tileSize sizes', 1, 4096);
   }
   if (style.colorsPerTile) {
-    mode(style.colorsPerTile.mode, 'colorsPerTile');
-    ints([style.colorsPerTile.limit], 'colorsPerTile limit', 1, 256);
+    checkMode(style.colorsPerTile.mode, 'colorsPerTile');
+    checkInts([style.colorsPerTile.limit], 'colorsPerTile limit', 1, 256);
   }
   if (style.subPalettes) {
-    mode(style.subPalettes.mode, 'subPalettes');
-    ints([style.subPalettes.size], 'subPalettes size', 1, 256);
-    ints([style.subPalettes.count], 'subPalettes count', 1, 256);
+    checkMode(style.subPalettes.mode, 'subPalettes');
+    checkInts([style.subPalettes.size], 'subPalettes size', 1, 256);
+    checkInts([style.subPalettes.count], 'subPalettes count', 1, 256);
     if (style.subPalettes.size * style.subPalettes.count > 256)
       throw new RangeError('style subPalettes: count x size is more than 256 colours');
   }
   if (style.spritesPerFrame) {
-    mode(style.spritesPerFrame.mode, 'spritesPerFrame');
-    ints([style.spritesPerFrame.limit], 'spritesPerFrame limit', 1, 65536);
+    checkMode(style.spritesPerFrame.mode, 'spritesPerFrame');
+    checkInts([style.spritesPerFrame.limit], 'spritesPerFrame limit', 1, 65536);
   }
   if (style.spriteSizes) {
-    mode(style.spriteSizes.mode, 'spriteSizes');
-    const sizes = style.spriteSizes.sizes;
-    if (!Array.isArray(sizes) || sizes.length === 0)
-      throw new RangeError('style spriteSizes needs a list');
-    for (const sz of sizes) {
-      if (!Array.isArray(sz) || sz.length !== 2)
-        throw new RangeError('style spriteSizes entries are [width, height]');
-      ints(sz, 'spriteSizes sizes', 1, 4096);
-    }
+    checkMode(style.spriteSizes.mode, 'spriteSizes');
+    checkSizePairs(style.spriteSizes.sizes, 'spriteSizes', 'spriteSizes sizes');
   }
   if (style.tileCount) {
-    if (style.tileCount.mode !== 'check')
-      throw new RangeError(
-        `style tileCount can only be 'check', not ${String(style.tileCount.mode)}`,
-      );
-    ints([style.tileCount.limit], 'tileCount limit', 1, 65536);
+    checkOnlyMode(style.tileCount.mode, 'tileCount');
+    checkInts([style.tileCount.limit], 'tileCount limit', 1, 65536);
   }
   if (style.paletteBlock) {
-    mode(style.paletteBlock.mode, 'paletteBlock');
-    ints([style.paletteBlock.size], 'paletteBlock size', 1, 4096);
+    checkMode(style.paletteBlock.mode, 'paletteBlock');
+    checkInts([style.paletteBlock.size], 'paletteBlock size', 1, 4096);
   }
   if (style.backgroundLayers) {
-    mode(style.backgroundLayers.mode, 'backgroundLayers');
-    ints([style.backgroundLayers.limit], 'backgroundLayers limit', 1, 4096);
+    checkMode(style.backgroundLayers.mode, 'backgroundLayers');
+    checkInts([style.backgroundLayers.limit], 'backgroundLayers limit', 1, 4096);
   }
+}
+
+// Validates the drawing rules: effects, draws, indexedArt, tint and spriteArea.
+function checkDrawingRules(style: Style): void {
   if (style.effects) {
-    mode(style.effects.mode, 'effects');
+    checkMode(style.effects.mode, 'effects');
     if (!Array.isArray(style.effects.allowed))
       throw new RangeError('style effects needs a list (it may be empty)');
     for (const e of style.effects.allowed)
       if (!STYLE_EFFECTS.includes(e))
         throw new RangeError(`unknown style effect "${String(e)}" (${STYLE_EFFECTS.join(', ')})`);
   }
-  const checkOnlyRule = (m: unknown, name: string) => {
-    if (m !== 'check') throw new RangeError(`style ${name} can only be 'check', not ${String(m)}`);
-  };
   if (style.draws) {
-    mode(style.draws.mode, 'draws');
+    checkMode(style.draws.mode, 'draws');
     if (!Array.isArray(style.draws.allowed))
       throw new RangeError('style draws needs a list (it may be empty)');
     for (const d of style.draws.allowed)
       if (!STYLE_DRAWS.includes(d))
         throw new RangeError(`unknown style draw "${String(d)}" (${STYLE_DRAWS.join(', ')})`);
   }
-  if (style.indexedArt) mode(style.indexedArt, 'indexedArt');
-  if (style.tint) mode(style.tint, 'tint');
+  if (style.indexedArt) checkMode(style.indexedArt, 'indexedArt');
+  if (style.tint) checkMode(style.tint, 'tint');
   if (style.spriteArea) {
-    mode(style.spriteArea.mode, 'spriteArea');
-    ints([style.spriteArea.left, style.spriteArea.top], 'spriteArea left and top', -4096, 4096);
+    const a = style.spriteArea;
+    checkMode(a.mode, 'spriteArea');
+    checkInts([a.left, a.top], 'spriteArea left and top', -4096, 4096);
   }
-  if (style.onePalette) checkOnlyRule(style.onePalette, 'onePalette');
+}
+
+// Validates the check-only console rules: onePalette, paletteRanges, scrollPlane and clip.
+function checkConsoleRules(style: Style): void {
+  if (style.onePalette) checkOnlyMode(style.onePalette, 'onePalette');
   if (style.paletteRanges) {
     const r = style.paletteRanges;
-    checkOnlyRule(r.mode, 'paletteRanges');
+    checkOnlyMode(r.mode, 'paletteRanges');
     for (const k of ['tilemap', 'sprite'] as const) {
       const v = r[k];
       if (v === undefined) continue;
       if (!Array.isArray(v) || v.length !== 2)
         throw new RangeError(`style paletteRanges ${k} is [first, last]`);
-      ints(v, `paletteRanges ${k}`, 0, 255);
+      checkInts(v, `paletteRanges ${k}`, 0, 255);
       if (v[0] > v[1]) throw new RangeError(`style paletteRanges ${k}: first is past last`);
     }
   }
   if (style.scrollPlane) {
     const r = style.scrollPlane;
-    checkOnlyRule(r.mode, 'scrollPlane');
-    ints([r.width, r.height], 'scrollPlane size', 1, 65536);
-    if (r.block !== undefined) ints([r.block], 'scrollPlane block', 1, 4096);
+    checkOnlyMode(r.mode, 'scrollPlane');
+    checkInts([r.width, r.height], 'scrollPlane size', 1, 65536);
+    if (r.block !== undefined) checkInts([r.block], 'scrollPlane block', 1, 4096);
   }
   if (style.clip) {
-    checkOnlyRule(style.clip.mode, 'clip');
-    ints(style.clip.lefts, 'clip lefts', 0, 4096);
+    checkOnlyMode(style.clip.mode, 'clip');
+    checkInts(style.clip.lefts, 'clip lefts', 0, 4096);
   }
+}
+
+// Validates a style and returns it, so bad rules fail when the Stage is made.
+// Each group throws on its first bad rule, in the order the rules are listed.
+function checkStyleRules(style: Style): Style {
+  checkRuleNames(style);
+  checkPictureRules(style);
+  checkLimitRules(style);
+  checkDrawingRules(style);
+  checkConsoleRules(style);
   return style;
 }
 

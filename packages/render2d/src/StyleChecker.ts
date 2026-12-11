@@ -270,123 +270,91 @@ class StyleChecker {
   // paletteBlock (indexed tilesets), and tileCount (adds the tiles shown to `shown`).
   // Returns the paletteBlock fixes: pairs of cell index and the block's palette number.
   private checkCells(c: TilemapCommand, shown: Map<Tileset, Set<number>>): number[] {
-    const { size, columns, count } = c.tileset,
-      img = c.tileset.image as IndexedImage,
-      clip = c.clip;
-    const fixes: number[] = [];
-    if (clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return fixes;
-    const { width: mw, height: mh, tiles, attrs } = c.map;
+    const s = this.cellScan(c, shown);
+    if (!s) return [];
+    const visit = (i: number): void => visitCell(s, i);
+    if (c.affine) for (let i = 0; i < s.mw * s.mh; i++) visit(i);
+    else visibleCells(c, visit);
+    this.reportCells(s);
+    return s.fixes;
+  }
+
+  // Sets up a checkCells pass: the cell rules that apply to this tilemap and zero counts.
+  // Null when no cell shows, or when an affine map is too big to check.
+  private cellScan(c: TilemapCommand, shown: Map<Tileset, Set<number>>): CellScan | null {
+    const clip = c.clip;
+    if (clip.x0 >= clip.x1 || clip.y0 >= clip.y1) return null;
+    const { width: mw, height: mh } = c.map;
     // An affine map can show any cell: all of them count, up to a size worth checking.
-    if (c.affine && mw * mh > 65536) return fixes;
-    const indexed = !!c.colors;
-    const sp = indexed ? this.style.subPalettes : undefined,
-      cpt = indexed ? this.style.colorsPerTile : undefined,
-      pb = indexed ? this.style.paletteBlock : undefined,
-      pr = indexed ? this.style.paletteRanges?.tilemap : undefined;
-    const fx = this.style.effects;
-    const flipRule = fx && !fx.allowed.includes('tileFlip') ? fx : null;
-    const countEmpty = !!this.style.tileCount?.countEmpty;
-    let flips = 0,
-      outside = 0;
+    if (c.affine && mw * mh > 65536) return null;
+    const st = this.style,
+      indexed = !!c.colors;
+    const pb = indexed ? st.paletteBlock : undefined;
+    const fx = st.effects;
     let ids: Set<number> | undefined;
-    if (this.style.tileCount) {
+    if (st.tileCount) {
       ids = shown.get(c.tileset);
       if (!ids) shown.set(c.tileset, (ids = new Set()));
     }
-    // paletteBlock: a block is k x k cells; its palette is its first non-empty cell's.
-    const k = pb ? Math.max(1, Math.floor(pb.size / size)) : 1;
-    const blockPalette = (mx: number, my: number): number => {
-      const bx = mx - (mx % k),
-        by = my - (my % k);
-      for (let y = by; y < Math.min(by + k, mh); y++)
-        for (let x = bx; x < Math.min(bx + k, mw); x++)
-          if (tiles[y * mw + x]) return attrs[y * mw + x]! & TILE_PALETTE;
-      return 0;
+    return {
+      c,
+      mw,
+      mh,
+      sp: indexed ? st.subPalettes : undefined,
+      cpt: indexed ? st.colorsPerTile : undefined,
+      pb,
+      pr: indexed ? st.paletteRanges?.tilemap : undefined,
+      flipRule: fx && !fx.allowed.includes('tileFlip') ? fx : null,
+      countEmpty: !!st.tileCount?.countEmpty,
+      ids,
+      k: pb ? Math.max(1, Math.floor(pb.size / c.tileset.size)) : 1,
+      base: Math.floor(c.offset / c.paletteSize),
+      seen: new Uint8Array(mw * mh),
+      fixes: [],
+      flips: 0,
+      outside: 0,
+      badBlock: 0,
+      badRun: 0,
+      badTile: 0,
+      largest: 0,
     };
-    let badBlock = 0;
-    const base = Math.floor(c.offset / c.paletteSize);
-    let badRun = 0,
-      badTile = 0,
-      largest = 0;
-    const seen = new Uint8Array(mw * mh);
-    const visit = (i: number): void => {
-      if (i < 0 || seen[i]) return;
-      seen[i] = 1;
-      const mx = i % mw,
-        my = (i / mw) | 0,
-        id = tiles[i]!,
-        a = attrs[i]!;
-      if (!id || id > count) {
-        if (countEmpty) ids?.add(0);
-        return;
-      }
-      ids?.add(id);
-      let na = a;
-      if (pb) {
-        const want = blockPalette(mx, my);
-        if ((a & TILE_PALETTE) !== want) {
-          badBlock++;
-          if (pb.mode === 'enforce') na = (na & ~TILE_PALETTE) | want;
-        }
-      }
-      if (flipRule && a & (TILE_FLIP_X | TILE_FLIP_Y)) {
-        flips++;
-        if (flipRule.mode === 'enforce') na &= ~(TILE_FLIP_X | TILE_FLIP_Y);
-      }
-      if (na !== a) fixes.push(i, na);
-      if (pr) {
-        const p = na & TILE_PALETTE;
-        const run = c.paletteCount
-          ? ((base + p) % c.paletteCount) * c.paletteSize
-          : c.offset + p * c.paletteSize;
-        if (run < pr[0] || run + c.paletteSize - 1 > pr[1]) outside++;
-      }
-      if (sp && base + (a & TILE_PALETTE) >= sp.count) badRun++;
-      if (cpt) {
-        const t = id - 1;
-        const m = img.maxIndex((t % columns) * size, Math.floor(t / columns) * size, size, size);
-        if (m >= cpt.limit) {
-          badTile++;
-          largest = Math.max(largest, m);
-        }
-      }
-    };
-    if (c.affine) for (let i = 0; i < mw * mh; i++) visit(i);
-    else visibleCells(c, visit);
-    if (badRun)
+  }
+
+  // Reports what a checkCells pass counted, one violation per broken rule.
+  private reportCells(s: CellScan): void {
+    if (s.badRun)
       this.report(
         'subPalettes',
-        `tile palette numbers past the style's ${sp!.count} runs`,
+        `tile palette numbers past the style's ${s.sp!.count} runs`,
         undefined,
         undefined,
-        badRun,
+        s.badRun,
       );
-    if (badTile) this.indexLimit(largest, undefined, undefined, badTile);
-    if (flips)
+    if (s.badTile) this.indexLimit(s.largest, undefined, undefined, s.badTile);
+    if (s.flips)
       this.report(
         'effects',
-        `tileFlip is not allowed (allowed: ${flipRule!.allowed.join(', ') || 'none'})`,
+        `tileFlip is not allowed (allowed: ${s.flipRule!.allowed.join(', ') || 'none'})`,
         undefined,
         undefined,
-        flips,
+        s.flips,
       );
-    if (outside)
+    if (s.outside)
       this.report(
         'paletteRanges',
-        `tilemap colours outside ${pr![0]}..${pr![1]}`,
+        `tilemap colours outside ${s.pr![0]}..${s.pr![1]}`,
         undefined,
         undefined,
-        outside,
+        s.outside,
       );
-    if (badBlock)
+    if (s.badBlock)
       this.report(
         'paletteBlock',
-        `cells whose palette differs from their ${pb!.size}x${pb!.size} block's`,
+        `cells whose palette differs from their ${s.pb!.size}x${s.pb!.size} block's`,
         undefined,
         undefined,
-        badBlock,
+        s.badBlock,
       );
-    return fixes;
   }
 
   report(rule: StyleRuleName, message: string, x?: number, y?: number, n = 1): void {
@@ -520,6 +488,94 @@ class StyleChecker {
       `${effect} is not allowed (allowed: ${rule.allowed.join(', ') || 'none'})`,
     );
     return rule.mode !== 'enforce';
+  }
+}
+
+// One checkCells pass over a tilemap: the cell rules that apply, the cells already
+// visited, the paletteBlock fixes and the counts for each rule.
+interface CellScan {
+  readonly c: TilemapCommand;
+  readonly mw: number;
+  readonly mh: number;
+  readonly sp: Style['subPalettes'];
+  readonly cpt: Style['colorsPerTile'];
+  readonly pb: Style['paletteBlock'];
+  readonly pr: readonly [number, number] | undefined;
+  readonly flipRule: NonNullable<Style['effects']> | null;
+  readonly countEmpty: boolean;
+  // tileCount: the tiles of this tileset shown so far.
+  readonly ids: Set<number> | undefined;
+  // paletteBlock: a block is k x k cells.
+  readonly k: number;
+  // The palette run the tilemap's colour offset starts at.
+  readonly base: number;
+  readonly seen: Uint8Array;
+  readonly fixes: number[];
+  flips: number;
+  outside: number;
+  badBlock: number;
+  badRun: number;
+  badTile: number;
+  largest: number;
+}
+
+// paletteBlock: the palette of the block holding cell (mx, my), its first non-empty cell's.
+function blockPalette(s: CellScan, mx: number, my: number): number {
+  const { k, mw, mh } = s,
+    { tiles, attrs } = s.c.map;
+  const bx = mx - (mx % k),
+    by = my - (my % k);
+  for (let y = by; y < Math.min(by + k, mh); y++)
+    for (let x = bx; x < Math.min(bx + k, mw); x++)
+      if (tiles[y * mw + x]) return attrs[y * mw + x]! & TILE_PALETTE;
+  return 0;
+}
+
+// Applies the cell rules to cell i (once per cell; negative i is off the map) and counts
+// what breaks them. A cell whose attributes the enforce rules change goes in s.fixes.
+function visitCell(s: CellScan, i: number): void {
+  if (i < 0 || s.seen[i]) return;
+  s.seen[i] = 1;
+  const c = s.c,
+    { size, columns, count } = c.tileset;
+  const mx = i % s.mw,
+    my = (i / s.mw) | 0,
+    id = c.map.tiles[i]!,
+    a = c.map.attrs[i]!;
+  if (!id || id > count) {
+    if (s.countEmpty) s.ids?.add(0);
+    return;
+  }
+  s.ids?.add(id);
+  let na = a;
+  if (s.pb) {
+    const want = blockPalette(s, mx, my);
+    if ((a & TILE_PALETTE) !== want) {
+      s.badBlock++;
+      if (s.pb.mode === 'enforce') na = (na & ~TILE_PALETTE) | want;
+    }
+  }
+  if (s.flipRule && a & (TILE_FLIP_X | TILE_FLIP_Y)) {
+    s.flips++;
+    if (s.flipRule.mode === 'enforce') na &= ~(TILE_FLIP_X | TILE_FLIP_Y);
+  }
+  if (na !== a) s.fixes.push(i, na);
+  if (s.pr) {
+    const p = na & TILE_PALETTE;
+    const run = c.paletteCount
+      ? ((s.base + p) % c.paletteCount) * c.paletteSize
+      : c.offset + p * c.paletteSize;
+    if (run < s.pr[0] || run + c.paletteSize - 1 > s.pr[1]) s.outside++;
+  }
+  if (s.sp && s.base + (a & TILE_PALETTE) >= s.sp.count) s.badRun++;
+  if (s.cpt) {
+    const t = id - 1,
+      img = c.tileset.image as IndexedImage;
+    const m = img.maxIndex((t % columns) * size, Math.floor(t / columns) * size, size, size);
+    if (m >= s.cpt.limit) {
+      s.badTile++;
+      s.largest = Math.max(s.largest, m);
+    }
   }
 }
 
