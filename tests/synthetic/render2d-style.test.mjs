@@ -10,14 +10,12 @@ import {
   rgba,
   tileset,
   tileMap,
-  NES_COLORS,
   STYLE_FREE,
-  STYLE_NES,
-  STYLE_NES_LOOSE,
-  STYLE_SNES,
   checkOnly,
   styleReport,
 } from '@rosie-engine/render2d';
+import { NES_COLORS, STYLE_NES, STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
+import { STYLE_SNES } from '@rosie-engine/snes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);

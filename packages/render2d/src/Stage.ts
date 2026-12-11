@@ -80,7 +80,7 @@
 //   rect, line  alpha 0..16; the color's own alpha is ignored.
 //   text    as image (no angle or scale).
 // Style rules (Style.ts) make the Stage follow a console's look: `new Stage(256, 240,
-// STYLE_NES)`; after render, `violations` lists what broke a rule this frame.
+// STYLE_NES)` (presets from @rosie-engine/nes/render2d or snes/render2d); after render, `violations` lists what broke a rule this frame.
 // `clip(x, y, w, h)` limits the commands added after it (screen coordinates); `clip()` resets
 // it. `view(x, y)` makes the commands added after it take world coordinates: (x, y) is the
 // world point at the picture's top-left (a camera position, see Camera2d); `view()` goes

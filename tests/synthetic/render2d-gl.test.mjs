@@ -3,17 +3,9 @@
 // and StageGl's calls against a recording fake WebGL2 context. The pictures themselves are
 // compared with the software renderer in a browser: demos/render2d-webgl.
 import assert from 'node:assert/strict';
-import {
-  Stage,
-  StageGl,
-  Image2d,
-  rgba,
-  tileset,
-  tileMap,
-  planFrame,
-  STYLE_NES,
-  STYLE_SNES,
-} from '@rosie-engine/render2d';
+import { Stage, StageGl, Image2d, rgba, tileset, tileMap, planFrame } from '@rosie-engine/render2d';
+import { STYLE_NES } from '@rosie-engine/nes/render2d';
+import { STYLE_SNES } from '@rosie-engine/snes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);

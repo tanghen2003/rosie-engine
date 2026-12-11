@@ -4,14 +4,17 @@
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { PpuRenderer } from '@rosie-engine/nes';
-import { stageToNes, NES_SYSTEM_PALETTE } from '@rosie-engine/nes/render2d';
+import {
+  stageToNes,
+  NES_SYSTEM_PALETTE,
+  NES_COLORS,
+  STYLE_NES_STRICT,
+} from '@rosie-engine/nes/render2d';
 import {
   Stage,
   Image2d,
   IndexedImage,
   Palette,
-  NES_COLORS,
-  STYLE_NES_STRICT,
   tileset,
   tileMap,
   tileAttr,

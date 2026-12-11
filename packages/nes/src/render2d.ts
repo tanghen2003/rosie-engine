@@ -49,4 +49,5 @@ function useNesRender2d(nes: NesConsole, on = true): void {
 
 export { nesStageDraw, drawNesTo, useNesRender2d };
 export { NesStageDraw, NesStageOptions } from './NesStage.js';
+export { NES_COLORS, STYLE_NES, STYLE_NES_LOOSE, STYLE_NES_STRICT } from './NesStyle.js';
 export { stageToNes, StageToNesResult, NES_SYSTEM_PALETTE } from './StageToNes.js';

@@ -1,14 +1,8 @@
 // Browser entry: wires Glowmoth Hollow's controls and page to @rosie-engine/web and core's
 // ReplaySession. Everything generic comes from the engine.
 import { FrameInput, InputMapper, ReplaySession, VerifyJob } from '@rosie-engine/core';
-import {
-  STYLE_NES,
-  STYLE_NES_LOOSE,
-  Stage,
-  StageGl,
-  checkOnly,
-  styleReport,
-} from '@rosie-engine/render2d';
+import { Stage, StageGl, checkOnly, styleReport } from '@rosie-engine/render2d';
+import { STYLE_NES, STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
 import {
   ConsoleCanvas,
   DebugOverlay,

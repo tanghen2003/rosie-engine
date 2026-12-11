@@ -14,14 +14,11 @@ import {
   tileAttr,
   paletteLines,
   checkOnly,
-  STYLE_NES,
-  STYLE_SNES,
-  STYLE_NES_STRICT,
-  STYLE_SNES_STRICT,
   STYLE_EFFECTS,
-  NES_COLORS,
   BitmapFont,
 } from '@rosie-engine/render2d';
+import { STYLE_NES, STYLE_NES_STRICT, NES_COLORS } from '@rosie-engine/nes/render2d';
+import { STYLE_SNES, STYLE_SNES_STRICT } from '@rosie-engine/snes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);

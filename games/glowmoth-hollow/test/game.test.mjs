@@ -3,7 +3,8 @@
 // seeds, checkpoints) behave.
 import assert from 'node:assert/strict';
 import { GameHarness, ReplaySession, fnv32 } from '@rosie-engine/core';
-import { Stage, STYLE_NES, STYLE_NES_LOOSE, checkOnly } from '@rosie-engine/render2d';
+import { Stage, checkOnly } from '@rosie-engine/render2d';
+import { STYLE_NES, STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
 import { GlowmothHollow, LEVEL, PAD, createState } from '../dist/index.js';
 import { createBot } from './bot.mjs';
 

@@ -5,8 +5,13 @@
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
-import { drawNesTo, nesStageDraw, useNesRender2d } from '@rosie-engine/nes/render2d';
-import { Stage, StageGl, rgba, checkOnly, STYLE_NES_STRICT } from '@rosie-engine/render2d';
+import {
+  drawNesTo,
+  nesStageDraw,
+  useNesRender2d,
+  STYLE_NES_STRICT,
+} from '@rosie-engine/nes/render2d';
+import { Stage, StageGl, rgba, checkOnly } from '@rosie-engine/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);

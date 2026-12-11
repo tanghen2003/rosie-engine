@@ -3,7 +3,6 @@ import {
   BitmapFont,
   Image2d,
   ImageFrame,
-  NES_COLORS,
   Stage,
   TileMap,
   Tileset,
@@ -11,6 +10,7 @@ import {
   tileMap,
   tileset,
 } from '@rosie-engine/render2d';
+import { NES_COLORS } from '@rosie-engine/nes/render2d';
 import { BACK_TILES, BEETLE, DOOR, KEY, LANTERN, MOTH, SEED, TILES } from '../content/art.js';
 import { FONT_ROWS } from '../content/font.js';
 import { LEVEL } from '../content/level.js';

@@ -4,7 +4,8 @@
 // do not depend on the shape of the game state.
 import fs from 'node:fs';
 import { GameHarness, encodeTape, fnv32, recordBehavior } from '@rosie-engine/core';
-import { Stage, STYLE_NES_LOOSE } from '@rosie-engine/render2d';
+import { Stage } from '@rosie-engine/render2d';
+import { STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
 import { GlowmothHollow } from '../../dist/index.js';
 import { createBot } from '../bot.mjs';
 

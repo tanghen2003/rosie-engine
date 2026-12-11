@@ -17,9 +17,6 @@ import {
   setTile,
   planFrame,
   checkOnly,
-  STYLE_NES,
-  STYLE_SNES,
-  NES_COLORS,
   AssetPack,
   encodeAssetPack,
   buildAssetPack,
@@ -28,6 +25,8 @@ import {
   TILE_FRONT,
   TILE_PALETTE,
 } from '@rosie-engine/render2d';
+import { STYLE_NES, NES_COLORS } from '@rosie-engine/nes/render2d';
+import { STYLE_SNES } from '@rosie-engine/snes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);

@@ -147,6 +147,11 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   rules (`colorsPerTile`, `subPalettes`, `paletteBlock`, `paletteRanges`, `tileCount`, the
   `tileFlip` effect) now see only the cells each row shows. With per-line scroll they used
   to count every cell any row's scroll could reach, even rows past the map.
+- render2d knows no console: `STYLE_NES`, `STYLE_NES_LOOSE`, `STYLE_NES_STRICT` and
+  `NES_COLORS` move to `@rosie-engine/nes/render2d`, `STYLE_SNES` and `STYLE_SNES_STRICT`
+  to `@rosie-engine/snes/render2d`, built from the PPU size constants. render2d keeps
+  `STYLE_FREE` and the rules. render2d cannot re-export them (it would then depend on its
+  consoles), so imports change; glowmoth-hollow now depends on `@rosie-engine/nes`.
 - `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
   `spikes/render2d-phase0` (results in its `RESULTS.md`).
 

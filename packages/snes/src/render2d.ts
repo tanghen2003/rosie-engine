@@ -45,4 +45,5 @@ function useSnesRender2d(snes: SnesConsole, on = true): void {
 }
 
 export { snesStageDraw, drawSnesTo, useSnesRender2d };
+export { STYLE_SNES, STYLE_SNES_STRICT } from './SnesStyle.js';
 export { SnesStageDraw, SnesStageOptions } from './SnesStage.js';

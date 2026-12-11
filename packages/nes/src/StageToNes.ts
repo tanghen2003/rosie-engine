@@ -24,7 +24,6 @@
 // palette colours (NES_COLORS). Images drawn with alpha 0 still take an OAM entry, as they
 // count for the Stage's sprite limits.
 import {
-  NES_COLORS,
   IndexedImage,
   PaletteMap,
   visibleCells,
@@ -34,6 +33,7 @@ import {
   type Clip,
 } from '@rosie-engine/render2d';
 import { VirtualPpu } from './VirtualPpu.js';
+import { NES_COLORS } from './NesStyle.js';
 
 type Rgb = readonly number[];
 type StageToNesResult =

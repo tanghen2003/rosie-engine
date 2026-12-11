@@ -124,7 +124,7 @@ PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不�
 | `tileSize`           | 8×8          | 8×8 或 16×16                  | tilemap 只接受這個尺寸                                    |
 | `pixelSnap`          | 開           | 開                            | 座標和捲動都對齊整數 pixel                                |
 
-常用組合做成 preset：`STYLE_FREE`（全部關閉）、`STYLE_NES`、`STYLE_SNES`、`STYLE_NES_LOOSE`（NES 的色盤、240 行高、寬度不限，不限制 sprite 數量）。`resolution` 可以寫 `width` / `height`（少寫一邊就是那邊不限）和 `sizes`（多個 `[寬, 高]`），符合任一個就算通過。
+常用組合做成 preset：`STYLE_FREE`（全部關閉）、`STYLE_NES`、`STYLE_SNES`、`STYLE_NES_LOOSE`（NES 的色盤、240 行高、寬度不限，不限制 sprite 數量）。`resolution` 可以寫 `width` / `height`（少寫一邊就是那邊不限）和 `sizes`（多個 `[寬, 高]`），符合任一個就算通過。render2d 本身不認識任何主機：`STYLE_FREE` 留在 render2d，NES 的 preset 和 `NES_COLORS` 放在 `@rosie-engine/nes/render2d`，SNES 的放在 `@rosie-engine/snes/render2d`（用 `PPU_WIDTH`、`SCROLL_PLANE_WIDTH`、`SNES_HEIGHT` 這些常數組成）。
 
 **畫面以外的硬體限制（已完成，測試在 `tests/synthetic/render2d-style-limits.test.mjs`）：** 開發者可以從自由的一端開始，逐條加上限制，階梯是 `STYLE_FREE → STYLE_NES_LOOSE → STYLE_NES → STYLE_NES_STRICT`（SNES 同理）。
 

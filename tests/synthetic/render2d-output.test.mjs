@@ -5,16 +5,8 @@ import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
 import { SnesConsole } from '@rosie-engine/snes';
-import {
-  Stage,
-  StageGl,
-  Image2d,
-  rgba,
-  planFrame,
-  STYLE_NES,
-  checkOnly,
-  NES_COLORS,
-} from '@rosie-engine/render2d';
+import { Stage, StageGl, Image2d, rgba, planFrame, checkOnly } from '@rosie-engine/render2d';
+import { STYLE_NES, NES_COLORS } from '@rosie-engine/nes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);

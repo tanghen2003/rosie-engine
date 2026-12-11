@@ -16,9 +16,9 @@ import {
   tileAttr,
   planFrame,
   checkOnly,
-  STYLE_NES,
   TILE_FRONT,
 } from '@rosie-engine/render2d';
+import { STYLE_NES } from '@rosie-engine/nes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
