@@ -1,0 +1,274 @@
+const PPU_WIDTH = 256;
+const PPU_HEIGHT = 240;
+const PPU_MIN_WIDTH = 256;
+const PPU_MAX_WIDTH = 640;
+const PPU_MIN_HEIGHT = 240;
+const PPU_MAX_HEIGHT = 360;
+// Scroll coordinates address a 512x480 plane made of the four logical nametables
+// (1024x480 and eight tables for a picture wider than WIDE_PLANE_FROM - 1).
+const SCROLL_PLANE_WIDTH = 512;
+const SCROLL_PLANE_HEIGHT = 480;
+const WIDE_PLANE_FROM = 433;
+// Logical nametable (0..3) → physical 1 KiB page (0..3).
+const MIRROR_MAP = {
+    horizontal: [0, 0, 1, 1],
+    vertical: [0, 1, 0, 1],
+    single0: [0, 0, 0, 0],
+    single1: [1, 1, 1, 1],
+    four: [0, 1, 2, 3],
+};
+function wrap(v, size) {
+    return ((Math.trunc(v) % size) + size) % size;
+}
+function paletteCell(address) {
+    const i = address & 31;
+    return (i & 0x13) === 0x10 ? i & 0x0f : i;
+}
+class VirtualPpu {
+    constructor(mirroring = 'vertical', options = {}) {
+        this.chr = new Uint8Array(8192);
+        this.palette = new Uint8Array(32);
+        this.oam = new Uint8Array(256).fill(0xff);
+        // Bits 8-9 of each sprite's X (0..3), on a wide picture; always 0 at width 256.
+        this.oamXHigh = new Uint8Array(64);
+        // Bit 8 of each sprite's Y (0 or 1), on a tall picture; always 0 at height 240.
+        this.oamYHigh = new Uint8Array(64);
+        this.planeHeight = SCROLL_PLANE_HEIGHT;
+        this.control = { backgroundTable: 0, spriteTable: 0, spriteHeight: 8 };
+        this.mask = {
+            showBackground: true,
+            showSprites: true,
+            backgroundLeft: true,
+            spritesLeft: true,
+        };
+        this.scrollX = 0;
+        this.scrollY = 0;
+        this.splits = [];
+        // Bumped on every change to that region; renderers can use them to skip work.
+        this.revisions = { chr: 0, vram: 0, palette: 0, oam: 0 };
+        const width = options.width ?? PPU_WIDTH, height = options.height ?? PPU_HEIGHT;
+        if (!Number.isInteger(width) || width < PPU_MIN_WIDTH || width > PPU_MAX_WIDTH)
+            throw new RangeError(`PPU width ${width}: must be an integer in ${PPU_MIN_WIDTH}..${PPU_MAX_WIDTH}`);
+        if (!Number.isInteger(height) || height < PPU_MIN_HEIGHT || height > PPU_MAX_HEIGHT)
+            throw new RangeError(`PPU height ${height}: must be an integer in ${PPU_MIN_HEIGHT}..${PPU_MAX_HEIGHT}`);
+        this.width = width;
+        this.height = height;
+        this.planeWidth = width >= WIDE_PLANE_FROM ? 2 * SCROLL_PLANE_WIDTH : SCROLL_PLANE_WIDTH;
+        this.vram = new Uint8Array(this.planeWidth === SCROLL_PLANE_WIDTH ? 4096 : 8192);
+        this.mirroring = mirroring;
+        if (this.tall)
+            this.oamYHigh.fill(1);
+    }
+    // Wider than 256 / taller than 240: sprite X / Y have extra bits.
+    get wide() {
+        return this.width !== PPU_WIDTH;
+    }
+    get tall() {
+        return this.height !== PPU_HEIGHT;
+    }
+    // Number of logical nametables: 4, or 8 with a 1024-wide plane.
+    get tables() {
+        return this.vram.length >> 10;
+    }
+    // Screen X of sprite `index` (0..63): 0..255, or 0..1023 on a wide picture.
+    spriteX(index) {
+        return this.oam[index * 4 + 3] | (this.oamXHigh[index] << 8);
+    }
+    // OAM Y of sprite `index` (its top line is Y + 1): 0..255, or 0..511 on a tall picture.
+    spriteY(index) {
+        return this.oam[index * 4] | (this.oamYHigh[index] << 8);
+    }
+    // Logical nametable at plane tile column `column` and row `row` (already wrapped):
+    // 0 1 / 2 3 on the left 512x480, 4 5 / 6 7 on the right half of a 1024-wide plane.
+    tableAt(column, row) {
+        return (column >> 6) * 4 + (row >= 30 ? 2 : 0) + ((column >> 5) & 1);
+    }
+    // Physical byte offset in `vram` of logical nametable `table` (0..tables-1).
+    tableOffset(table) {
+        if (this.tables === 8)
+            return (table & 7) * 1024;
+        return MIRROR_MAP[this.mirroring][table & 3] * 1024;
+    }
+    // Physical byte offset in `vram` for a logical nametable address (0x2000-0x3EFF).
+    nametableOffset(address) {
+        const a = (address - 0x2000) & 0x0fff;
+        return this.tableOffset(a >> 10) + (a & 1023);
+    }
+    // A byte of logical nametable `table` at `offset` (0..1023), for any table.
+    readTable(table, offset) {
+        return this.vram[this.tableOffset(table) + (offset & 1023)];
+    }
+    // Writes bytes into logical nametable `table` from `offset`, advancing by `increment`
+    // (1 or 32) and wrapping inside the table. Reaches tables 4-7 too, unlike `write`.
+    writeTable(table, offset, bytes, increment = 1) {
+        if (!Number.isInteger(table) || table < 0 || table >= this.tables)
+            throw new RangeError(`nametable ${table}`);
+        const data = typeof bytes === 'number' ? [bytes] : bytes;
+        const base = this.tableOffset(table);
+        let o = offset & 1023;
+        for (let i = 0; i < data.length; i++) {
+            this.vram[base + o] = data[i] & 0xff;
+            o = (o + increment) & 1023;
+        }
+        this.revisions.vram++;
+    }
+    read(address) {
+        const a = address & 0x3fff;
+        if (a < 0x2000)
+            return this.chr[a];
+        if (a < 0x3f00)
+            return this.vram[this.nametableOffset(a)];
+        return this.palette[paletteCell(a)];
+    }
+    // Writes bytes starting at `address`, advancing by `increment` (1 or 32) per byte.
+    write(address, bytes, increment = 1) {
+        const data = typeof bytes === 'number' ? [bytes] : bytes;
+        let a = address & 0x3fff;
+        let chr = false, vram = false, pal = false;
+        for (let i = 0; i < data.length; i++) {
+            const v = data[i] & 0xff;
+            if (a < 0x2000) {
+                this.chr[a] = v;
+                chr = true;
+            }
+            else if (a < 0x3f00) {
+                this.vram[this.nametableOffset(a)] = v;
+                vram = true;
+            }
+            else {
+                this.palette[paletteCell(a)] = v & 0x3f;
+                pal = true;
+            }
+            a = (a + increment) & 0x3fff;
+        }
+        if (chr)
+            this.revisions.chr++;
+        if (vram)
+            this.revisions.vram++;
+        if (pal)
+            this.revisions.palette++;
+    }
+    // Applies a list of writes in order (for example the result of a VRAM queue).
+    applyWrites(writes) {
+        for (const w of writes)
+            this.write(w.address, w.bytes);
+    }
+    // Full 256-byte OAM image, as an OAM DMA would copy it.
+    setOamBytes(bytes) {
+        if (bytes.length !== 256)
+            throw new RangeError('OAM image must be 256 bytes');
+        for (let i = 0; i < 256; i++)
+            this.oam[i] = bytes[i] & 0xff;
+        this.oamXHigh.fill(0);
+        // The image holds one Y byte: on a tall picture, sprites hidden at 240 lines (Y 239 and
+        // up) are moved below the taller picture so they stay hidden.
+        for (let i = 0; i < 64; i++)
+            this.oamYHigh[i] = this.tall && this.oam[i * 4] >= 239 ? 1 : 0;
+        this.revisions.oam++;
+    }
+    // OAM from entries (first 64 used); unused entries are moved off screen (Y = 0xFF, or
+    // 511 on a tall picture). On a wide picture X keeps ten bits (0..1023, so a negative X
+    // is off screen at the right of that range); on a tall one Y keeps nine (0..511). At
+    // 256x240 both keep eight, as on hardware.
+    setOamEntries(entries) {
+        this.oam.fill(0xff);
+        this.oamXHigh.fill(0);
+        this.oamYHigh.fill(this.tall ? 1 : 0);
+        const wide = this.wide, tall = this.tall;
+        const n = Math.min(64, entries.length);
+        for (let i = 0; i < n; i++) {
+            const e = entries[i];
+            this.oam[i * 4] = e.y & 0xff;
+            this.oam[i * 4 + 1] = e.tile & 0xff;
+            this.oam[i * 4 + 2] = e.attr & 0xe3;
+            this.oam[i * 4 + 3] = e.x & 0xff;
+            this.oamXHigh[i] = wide ? (e.x >> 8) & 3 : 0;
+            this.oamYHigh[i] = tall ? (e.y >> 8) & 1 : 0;
+        }
+        this.revisions.oam++;
+    }
+    setScroll(x, y) {
+        this.scrollX = wrap(x, this.planeWidth);
+        this.scrollY = wrap(y, SCROLL_PLANE_HEIGHT);
+    }
+    get scrollSplits() {
+        return this.splits;
+    }
+    // Replaces the splits. Lines must be increasing integers in 1..height-1; coordinates
+    // wrap to the scroll plane like setScroll. Pass [] to clear. Splits persist until replaced.
+    setScrollSplits(splits) {
+        let last = 0;
+        const next = splits.map((s) => {
+            if (!Number.isInteger(s.line) || s.line <= last || s.line >= this.height)
+                throw new RangeError(`scroll split lines must increase within 1..${this.height - 1}`);
+            last = s.line;
+            return { line: s.line, x: wrap(s.x, this.planeWidth), y: wrap(s.y, SCROLL_PLANE_HEIGHT) };
+        });
+        this.splits = next;
+    }
+    // Background scroll in effect on a scanline.
+    scrollAt(line) {
+        let x = this.scrollX, y = this.scrollY;
+        for (const s of this.splits) {
+            if (s.line > line)
+                break;
+            x = s.x;
+            y = s.y;
+        }
+        return { x, y };
+    }
+    snapshot() {
+        const s = {
+            chr: Array.from(this.chr),
+            vram: Array.from(this.vram),
+            palette: Array.from(this.palette),
+            oam: Array.from(this.oam),
+            mirroring: this.mirroring,
+            control: { ...this.control },
+            mask: { ...this.mask },
+            scrollX: this.scrollX,
+            scrollY: this.scrollY,
+            scrollSplits: this.splits.map((s) => ({ ...s })),
+        };
+        // Left out at 256x240 so default snapshots (and their hashes) stay as they were.
+        if (this.wide) {
+            s.width = this.width;
+            s.oamXHigh = Array.from(this.oamXHigh);
+        }
+        if (this.tall) {
+            s.height = this.height;
+            s.oamYHigh = Array.from(this.oamYHigh);
+        }
+        return s;
+    }
+    restore(s) {
+        const width = s.width ?? PPU_WIDTH, height = s.height ?? PPU_HEIGHT;
+        if (width !== this.width || height !== this.height)
+            throw new RangeError(`PPU snapshot is ${width}x${height}, this PPU ${this.width}x${this.height}`);
+        if (s.chr.length !== 8192 || s.vram.length !== this.vram.length || s.palette.length !== 32)
+            throw new RangeError('invalid PPU snapshot');
+        if (s.oam.length !== 256)
+            throw new RangeError('invalid PPU snapshot');
+        if ((this.wide && s.oamXHigh?.length !== 64) || (this.tall && s.oamYHigh?.length !== 64))
+            throw new RangeError('invalid PPU snapshot');
+        this.chr.set(s.chr);
+        this.vram.set(s.vram);
+        this.palette.set(s.palette);
+        this.oam.set(s.oam);
+        for (let i = 0; i < 64; i++) {
+            this.oamXHigh[i] = (s.oamXHigh?.[i] ?? 0) & 3;
+            this.oamYHigh[i] = (s.oamYHigh?.[i] ?? 0) & 1;
+        }
+        this.mirroring = s.mirroring;
+        Object.assign(this.control, s.control);
+        Object.assign(this.mask, s.mask);
+        this.scrollX = s.scrollX;
+        this.scrollY = s.scrollY;
+        this.setScrollSplits(s.scrollSplits ?? []);
+        this.revisions.chr++;
+        this.revisions.vram++;
+        this.revisions.palette++;
+        this.revisions.oam++;
+    }
+}
+export { PPU_WIDTH, PPU_HEIGHT, PPU_MIN_WIDTH, PPU_MAX_WIDTH, PPU_MIN_HEIGHT, PPU_MAX_HEIGHT, WIDE_PLANE_FROM, SCROLL_PLANE_WIDTH, SCROLL_PLANE_HEIGHT, VirtualPpu, };
