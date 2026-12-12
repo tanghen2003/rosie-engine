@@ -42,6 +42,8 @@ declare class NesStageDraw {
         x: number;
         y: number;
     } | null;
+    decodedPages: number;
+    spritePath: 'images' | 'lines' | 'none';
     draw(ppu: VirtualPpu, system: readonly Rgb[], stage: Stage, o?: NesStageOptions): void;
 }
 ```

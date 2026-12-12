@@ -394,6 +394,9 @@ Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體
 - sprite 的挑選規則從 `PpuRenderer` / `SnesRenderer` 抽成共用函式（`nesSpriteLine` / `snesSpriteLine`），兩條路用同一份，不會分岔。
 - 比對測試：NES 30 個隨機狀態（五種 mirroring、捲動分割、8×16、上限、左邊遮罩、寬畫面），SNES 50 個隨機狀態（mode 0/1/3/7、大 tile、各種 map 大小、HDMA 每種目標、color math、亮度、mosaic、window、寬和高的畫面），全部逐 pixel 相同，丟掉的 sprite 數也相同。
 - 遊戲：`useNesRender2d` / `useSnesRender2d` 讓 `render()` 改經過 Stage。翻譯層放在獨立入口 `@rosie-engine/nes/render2d`、`@rosie-engine/snes/render2d`，主入口不 import render2d，所以只用舊 renderer 的遊戲不會打包 render2d（之前直接放在 console 裡時，lumen-spire 從 92 KB 變 141 KB，saltwind-saga 從 163 KB 變 214 KB；分開後回到 92 / 163 KB，`clean-source` 測試會檢查）。host 不再提供 `?render2d`，因為那會把 render2d 打包回去。`golden-render2d.test.mjs` 用同一份 golden 跑全部 tape：lumen-spire 16,000 幀、saltwind-saga 6,000 幀，全部相同。速度：每幀多約 0.45–0.5 ms（Node，含模擬）。
+
+後來 NES 翻譯改成「有變才重算」（參考一款 NES 風格遊戲自己的 Canvas 畫法）：背景每個 nametable 頁解碼成一張圖快取起來，只有頁的內容、CHR 或背景 pattern table 變了才重算，每段捲動區只下幾個圖片指令；sprite 在沒有單行超量、也沒有「背景後的 sprite 擋住前面的 sprite」時，每個 sprite 一個 8×8 圖片指令。逐行捲動效果（超過 16 段）和上述 sprite 特例仍走原本的 tilemap 與逐行挑選，畫面一樣逐 pixel 相同。lumen-spire 的實際畫面上，`useNesRender2d` 每幀從 840 µs 降到 230 µs，比 `PpuRenderer` 的 290 µs 還快（Node，只算 `render()`）。StageGl 在畫面沒變時不再上傳任何貼圖，shader 也在同一個 WebGL context 內共用。
+
 - 已知差異（寫在 `SnesStage.ts`）：mosaic 方塊之內如果 HDMA 改了那一層的捲動、Mode 7 矩陣或 main / sub，結果可能不同。隨機測試避開了這種組合。
 - 聲音：`VirtualApu` / `VirtualSnesAudio` 本來就只依賴 core，不需要 console。新增 `StageOutput(stage, audio)`：render2d 遊戲 present 到它，聲音狀態進 snapshot（倒帶、replay 都對），host 照樣用 `AudioSync.apply(output.audio)` 播。同時播多個效果音仍然要等 `PLAN-limits.md` 的 N11 / S11。`glowmoth-hollow` 還沒有加聲音（需要音效素材）。
 

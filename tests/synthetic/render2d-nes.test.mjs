@@ -194,6 +194,111 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   eq(q[21 * 256 + 25], col(19), 'the behind sprite shows on the backdrop');
 }
 
+// ---- sprites as one image each (the usual case) ----
+{
+  // Few sprites, spread out: no line over the limit. Random attributes, so some states
+  // have a sprite behind the background above an overlapping one in front (picked line by
+  // line instead); the rest must draw one image per sprite.
+  const paths = { images: 0, lines: 0, none: 0 };
+  for (let n = 0; n < 160; n++) {
+    const nes = new NesConsole(system, ['horizontal', 'vertical', 'single0', 'four'][n % 4]);
+    randomize(nes, { sprites16: n % 3 === 0 });
+    const ppu = nes.ppu;
+    const oam = Array.from({ length: 256 }, () => 0xff);
+    const k = 1 + rnd(24);
+    for (let i = 0; i < k; i++) {
+      oam[i * 4] = rnd(250);
+      oam[i * 4 + 1] = rnd(256);
+      oam[i * 4 + 2] = rnd(256);
+      oam[i * 4 + 3] = rnd(256);
+    }
+    if (n % 5 === 0) for (let i = 0; i < k; i++) oam[i * 4 + 2] &= ~0x20; // all in front
+    ppu.setOamBytes(oam);
+    ppu.oamXHigh.fill(0);
+    ppu.oamYHigh.fill(0);
+    ppu.mask.showSprites = true;
+    if (n % 2) ppu.setScrollSplits([]);
+    compare(nes, `sparse sprites ${n}`, { spriteLimit: n % 7 === 0 ? false : true });
+    paths[nesStageDraw(nes).spritePath]++;
+  }
+  ok(paths.images > 100, `most sparse states draw one image per sprite (${paths.images})`);
+  ok(paths.lines > 0, 'some fall back to line by line');
+  // The one case the layers cannot express: the lower OAM index behind the background.
+  const nes = new NesConsole(system);
+  randomize(nes);
+  nes.ppu.mask.showSprites = true;
+  nes.ppu.setOamEntries([
+    { slot: 0, x: 40, y: 40, tile: 1, attr: 0x20 },
+    { slot: 1, x: 44, y: 42, tile: 2, attr: 0x00 },
+  ]);
+  compare(nes, 'behind above front');
+  eq(nesStageDraw(nes).spritePath, 'lines', 'behind above front: line by line');
+  nes.ppu.setOamEntries([
+    { slot: 0, x: 40, y: 40, tile: 1, attr: 0x00 },
+    { slot: 1, x: 44, y: 42, tile: 2, attr: 0x20 },
+  ]);
+  compare(nes, 'front above behind');
+  eq(nesStageDraw(nes).spritePath, 'images', 'front above behind: images');
+}
+
+// ---- the GPU: nothing uploaded again while nothing changes ----
+{
+  const calls = [];
+  const gl = new Proxy(
+    {
+      drawingBufferWidth: 256,
+      drawingBufferHeight: 240,
+      createShader: () => ({}),
+      createProgram: () => (calls.push(['createProgram']), {}),
+      createBuffer: () => ({}),
+      createVertexArray: () => ({}),
+      createTexture: () => ({}),
+      createFramebuffer: () => ({}),
+      getShaderParameter: () => true,
+      getProgramParameter: () => true,
+      getUniformLocation: (_, name) => ({ name }),
+      getParameter: () => 4096,
+    },
+    {
+      get(t, k) {
+        if (k in t) return t[k];
+        if (typeof k === 'string' && /^[A-Z_0-9]+$/.test(k)) return `GL_${k}`;
+        return (...args) => calls.push([k, ...args]);
+      },
+    },
+  );
+  const nes = new NesConsole(system);
+  randomize(nes);
+  nes.ppu.setOamEntries([
+    { slot: 0, x: 40, y: 40, tile: 1, attr: 0 },
+    { slot: 1, x: 90, y: 100, tile: 2, attr: 0x61 },
+  ]);
+  nes.ppu.mask.showBackground = nes.ppu.mask.showSprites = true;
+  const stage = new Stage(256, 240);
+  const r = new StageGl(gl);
+  const uploads = () => calls.filter((c) => c[0] === 'texImage2D').length;
+  const frame = () => {
+    stage.begin();
+    drawNesTo(nes, stage);
+    r.draw(stage);
+  };
+  frame();
+  eq(nesStageDraw(nes).spritePath, 'images', 'GPU test: one image per sprite');
+  const first = uploads();
+  ok(first > 0, 'the first frame uploads pages, tiles and palette');
+  nes.ppu.setOamEntries([
+    { slot: 0, x: 41, y: 43, tile: 1, attr: 0 },
+    { slot: 1, x: 92, y: 101, tile: 2, attr: 0x61 },
+  ]);
+  nes.ppu.setScroll(nes.ppu.scrollX + 3, nes.ppu.scrollY);
+  frame();
+  eq(uploads(), first, 'sprites moved and the picture scrolled: no upload');
+  // Programs are compiled once per context: another StageGl on it compiles none.
+  const programs = calls.filter((c) => c[0] === 'createProgram').length;
+  new StageGl(gl).draw(stage);
+  eq(calls.filter((c) => c[0] === 'createProgram').length, programs, 'programs shared');
+}
+
 // ---- caching and the GPU ----
 {
   const nes = new NesConsole(system);
@@ -202,20 +307,53 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   const stage = new Stage(256, 240);
   stage.begin();
   drawNesTo(nes, stage);
-  const first = stage.frame().commands.find((c) => c.kind === 'tilemap');
+  // The background is pages: one image per nametable page, decoded once.
+  const pageImages = () =>
+    new Set(
+      stage
+        .frame()
+        .commands.filter((c) => c.kind === 'image' && c.layer === 0)
+        .map((c) => c.frame.image),
+    );
+  const draw = nesStageDraw(nes);
+  const first = pageImages();
+  const decoded = draw.decodedPages;
+  ok(first.size >= 1 && first.size <= 4, 'one to four pages on screen');
   stage.begin();
   drawNesTo(nes, stage);
-  const again = stage.frame().commands.find((c) => c.kind === 'tilemap');
+  eq(draw.decodedPages, decoded, 'unchanged: nothing decoded again');
   ok(
-    first.map === again.map && first.tileset === again.tileset,
-    'unchanged: the same map and tiles',
+    [...pageImages()].every((i) => first.has(i)),
+    'unchanged: the same page images',
   );
-  nes.ppu.vram[5] ^= 1;
+  // One byte of every page changed: those pages are decoded again.
+  // (Mirrored tables share a physical page: change each page once.)
+  for (const at of new Set([0, 1, 2, 3].map((t) => nes.ppu.tableOffset(t))))
+    nes.ppu.vram[at + 5] ^= 1;
+  stage.begin();
+  drawNesTo(nes, stage);
+  ok(draw.decodedPages > decoded, 'a changed page is decoded again');
+  ok(
+    [...pageImages()].every((i) => !first.has(i)),
+    'changed: new page images',
+  );
+  const after = draw.decodedPages;
   nes.ppu.revisions.chr++;
   stage.begin();
   drawNesTo(nes, stage);
-  const changed = stage.frame().commands.find((c) => c.kind === 'tilemap');
-  ok(changed.map !== first.map && changed.tileset !== first.tileset, 'changed: new ones');
+  ok(draw.decodedPages > after, 'new CHR: pages decoded again');
+  eq(fnv32(stage.render()), fnv32(nes.render()), 'pages after changes');
+  // A per-line effect (more than 16 scroll bands): one tilemap instead.
+  nes.ppu.setScrollSplits(
+    Array.from({ length: 40 }, (_, i) => ({ line: i * 5 + 1, x: i * 3, y: i })),
+  );
+  const tm = compare(nes, 'per-line scroll');
+  ok(
+    tm.frame().commands.some((c) => c.kind === 'tilemap'),
+    'per-line scroll: a tilemap',
+  );
+  stage.begin();
+  drawNesTo(nes, stage);
   // Frames with only these commands stay on the GPU; sprite planes are uploaded each frame.
   nes.ppu.mask.showSprites = true;
   stage.begin();

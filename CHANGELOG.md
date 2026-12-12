@@ -121,6 +121,20 @@ options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`
   `width` or `height` be left out (any value on that side). `STYLE_NES_LOOSE` now asks
   only for 240 rows, so wide NES-style pictures work; `STYLE_SNES` also allows the
   256x239 overscan size. `STYLE_NES` / `STYLE_NES_STRICT` stay at 256x240.
+- The NES translation (`drawNesTo`, `useNesRender2d`) works when something changes, not
+  every frame. The background is one cached image per nametable page, decoded again only
+  when its bytes, the CHR or the background pattern table change, drawn as a few image
+  commands per scroll band; sprites are one image command each when no line is over the
+  limit and no sprite behind the background is above an overlapping one in front. Per-line
+  scroll effects (more than 16 bands) and those sprite cases keep the previous tilemap and
+  line-by-line images. Pixels and sprite-0 hits are unchanged (random-state tests,
+  lumen-spire's render2d golden). On lumen-spire's frames `render()` through render2d
+  went from 840 to 230 microseconds, below PpuRenderer's 290 (Node). With StageGl an
+  unchanged picture uploads nothing. `NesStageDraw` reports `decodedPages` and
+  `spritePath`.
+- StageGl shares its compiled programs among every StageGl on one WebGL context, so one
+  made again on the same canvas compiles nothing; its header says to keep one StageGl per
+  canvas.
 - PpuRenderer is as fast as in 0.14.0 again (within about 2%): sharing the sprite-line
   code with the render2d translation had made a frame 27% slower, as every line cleared
   and scanned all columns. A line now packs each column into one byte (`pixels`, with the
