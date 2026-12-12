@@ -10,8 +10,9 @@ import {
   runFrameLoop,
 } from '@rosie-engine/web';
 import { FireflyNight, GameEvent, SYSTEM_PALETTE, State, prepareConsole } from '../index.js';
-import { SFX } from '../content/sound.js';
+import { SFX, SONGS } from '../content/sound.js';
 import { createPanel } from './panel.js';
+import { createSoundPanel } from './sound-panel.js';
 
 const KEYS = NES_PAD.bindings({
   ArrowLeft: 'Left',
@@ -47,7 +48,7 @@ const watchBtn = $<HTMLButtonElement>('watch'),
   verifyBtn = $<HTMLButtonElement>('verify'),
   muteBtn = $<HTMLButtonElement>('mute');
 
-const sink = new ChipAudioSink({ sfx: SFX });
+const sink = new ChipAudioSink({ songs: SONGS, sfx: SFX });
 const toggleMute = () => {
   sink.setMuted(!sink.muted);
   muteBtn.textContent = sink.muted ? 'Sound off' : 'Sound on';
@@ -144,6 +145,12 @@ const panel = createPanel(
   (name) => mapper.command(name),
 );
 
+const soundPanel = createSoundPanel({
+  channels: $('hw-channels'),
+  log: $('hw-sfx-log'),
+  totals: $('hw-sfx-totals'),
+});
+
 let lastStatus = 0;
 screen.draw(session.output);
 runFrameLoop((now) => {
@@ -157,6 +164,7 @@ runFrameLoop((now) => {
     console.warn('audio', e); // sound must never stop the game
   }
   panel.update(now, session.activeHarness.state, session.output);
+  soundPanel.update(session.output.apu);
   const r = session.replaying;
   watchBtn.disabled = !r && !session.canWatch;
   verifyBtn.disabled = !!r || !!verifying || session.harness.frame === 0;

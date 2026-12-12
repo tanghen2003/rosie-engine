@@ -3,10 +3,11 @@
 // the hardware's 8 sprites per scanline.
 import assert from 'node:assert/strict';
 import { GameHarness, replayHashes, firstDivergence } from '@rosie-engine/core';
-import { NesConsole, spritesPerLine } from '@rosie-engine/nes';
+import { NesConsole, VirtualApu, channelMask, spritesPerLine } from '@rosie-engine/nes';
 import { FireflyNight, prepareConsole, SYSTEM_PALETTE } from '../dist/index.js';
 import { restoreState, snapshotState } from '../dist/sim/state.js';
 import { buildSprites } from '../dist/present/sprites.js';
+import { playEvents, sfxLog } from '../dist/present/audio.js';
 import { ROUND } from '../dist/content/tuning.js';
 import { bot } from './bot.mjs';
 
@@ -47,10 +48,18 @@ for (let f = 0; f < LONGEST; f++) {
     ok(f < 2800 || f >= 3400, 'no lag frames while slowdown is off');
   }
   live.push(h.hash());
-  if (ev.some((e) => e.type === 'end')) ends++;
+  if (ev.some((e) => e.type === 'end')) {
+    ends++;
+    eq(h.output.apu.music, null, 'the music stops at the end of the night');
+  }
   if (f % 60 === 0 && spritesPerLine(h.output.ppu).some((n) => n > 8)) crowded++;
 }
 const caught = h.state.best;
+const log = sfxLog(h.output.apu);
+ok(
+  log.played > 0 && log.replaced > 0 && log.refused > 0,
+  `effects are played, cut off and refused (${log.played} / ${log.replaced} / ${log.refused})`,
+);
 ok(ends === 1, 'the night ends once');
 ok(caught >= 20, `the bot catches fireflies (got ${caught})`);
 ok(crowded >= 10, `many samples have a line with more than 8 sprites (${crowded})`);
@@ -142,6 +151,41 @@ eq(
   ok(at(1, base).drawn !== at(1, base + 1).drawn, 'alternate: other sprites drawn next frame');
   ok(at(2, base).drawn !== at(2, base + 1).drawn, 'rotate: other sprites drawn next frame');
   eq(at(0, base).drawn, at(0, base + 1).drawn, 'off: the same sprites every frame');
+}
+
+// 5. Sound: one effect voice. A higher or equal priority cuts the playing effect off, a
+//    lower one is refused, and the music is silent only on the channels the effect takes.
+{
+  const apu = new VirtualApu();
+  const ch = (names) => channelMask(names);
+  playEvents(apu, [{ type: 'start', round: 1 }]);
+  eq(apu.music?.track, 'night', 'the night music starts');
+  eq(apu.mutedChannels, ch(['triangle']), 'the start jingle takes the bass');
+  for (let i = 0; i < 20; i++) playEvents(apu, []);
+  eq([apu.sfx, apu.mutedChannels], [null, 0], 'then the music has every channel');
+  playEvents(apu, [{ type: 'catch', x: 0, y: 0 }]);
+  playEvents(apu, [{ type: 'jump' }]);
+  playEvents(apu, [{ type: 'catch', x: 0, y: 0 }]);
+  playEvents(apu, [{ type: 'hit', lost: 6 }]);
+  eq(apu.mutedChannels, ch(['pulse1', 'noise']), 'a hit takes the tune and the beat');
+  playEvents(apu, [{ type: 'jump' }]);
+  eq(
+    sfxLog(apu).recent.map((o) => `${o.id} ${o.result} ${o.other ?? ''}`.trim()),
+    [
+      'jump refused hit',
+      'hit replaced catch',
+      'catch replaced catch',
+      'jump refused catch',
+      'catch played',
+      'start played',
+    ],
+    "each request's outcome",
+  );
+  playEvents(apu, [{ type: 'dawn' }]);
+  eq(apu.music?.track, 'dawn', 'dawn plays the faster loop');
+  eq(apu.sfx?.id, 'hit', 'the dawn jingle cannot cut off a hit');
+  playEvents(apu, [{ type: 'end', caught: 3 }]);
+  eq([apu.music, apu.sfx?.id], [null, 'end'], 'the end jingle plays alone');
 }
 
 console.log(

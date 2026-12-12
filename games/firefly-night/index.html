@@ -49,6 +49,11 @@ h2{font-size:17px;margin:0 0 10px;color:var(--glow)}
 .lines-note i{display:inline-block;width:10px;height:10px;margin:0 4px 0 8px;vertical-align:-1px}
 h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
 #hw-cpu{width:100%;height:48px;aspect-ratio:auto;background:#05070c;border-radius:4px;border:1px solid #ffffff1a;margin-bottom:6px}
+#hw-channels,#hw-sfx-log{white-space:pre;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);margin:0 0 8px;overflow-x:auto}
+#hw-sfx-log{list-style:none;padding:0;min-height:calc(8 * 1.45em);color:var(--dim)}
+#hw-sfx-log li:first-child{color:var(--ink)}
+#hw-sfx-log .refused{color:#f87858}
+#hw-sfx-log .replaced{color:#f8d878}
 #hw-stats,#hw-cpu-stats{white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink);margin:0 0 10px}
 .opts{display:grid;gap:6px;margin:0;border:0;padding:0}
 .opts legend{font-size:13px;color:var(--dim);padding:0;margin-bottom:4px}
@@ -108,6 +113,10 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
           <legend>When a frame's work does not fit</legend>
           <label><input type="checkbox" id="hw-slowdown" checked> Slow down (lag frames)</label>
         </fieldset>
+        <h3 class="sub">Sound</h3>
+        <p id="hw-channels" class="mono" aria-live="off"></p>
+        <ol id="hw-sfx-log" class="mono" aria-live="off"></ol>
+        <p id="hw-sfx-totals" class="note"></p>
         <p class="note">Switches go into the recorded input, so replays and Verify show them on the same frame.</p>
       </section>
       <section class="card">
