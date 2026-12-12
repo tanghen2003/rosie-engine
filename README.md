@@ -1,25 +1,209 @@
-# ROSIE — Retro Online Sprite Interactive Engine
+<p align="center"><img src="docs/assets/logo.svg" alt="ROSIE: deterministic retro engine" width="458"></p>
 
-`@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`, `@rosie-engine/web`, `@rosie-engine/render2d`. Rosie for short; called
-retro-engine (`@retro-engine/*`) before 0.13.0.
+<p align="center">
+  <b>Retro Online Sprite Interactive Engine</b><br>
+  A TypeScript engine for browser games that replay exactly, frame for frame, on any machine.
+</p>
 
-A small engine for deterministic browser games: NES- and SNES-style through virtual consoles, or free 2D through `render2d`. A game is a pure step function
-plus a presenter that writes to a virtual console. The engine runs it in real time, records
-every frame's input, and can prove a session replays identically. Nothing here contains game
-code or game data. The engine tests use synthetic data only.
+<p align="center">
+  <img alt="version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-e0405a">
+  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
+  <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
+  <img alt="no runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-8a8a99">
+  <img alt="coverage about 99% of lines" src="https://img.shields.io/badge/coverage-~99%25%20lines-2e7d3a">
+  <img alt="MIT licence for the engine packages" src="https://img.shields.io/badge/licence-MIT-8a8a99">
+</p>
 
-Current version: **0.15.0**
+A game on ROSIE is a pure `step` function plus a `present` function that draws the state on
+an output: a virtual **NES**, a virtual **SNES**, or a free 2D **Stage** (`render2d`). The
+engine runs it in real time, records every frame's input, and can prove that a session
+replays to the same state hash on every frame. That one guarantee gives you replays, rewind,
+save states, golden-tape regression tests and rollback netplay.
 
-License: the engine packages (`packages/core`, `packages/nes`, `packages/snes`, `packages/web`, `packages/render2d`) are MIT; see
-the `LICENSE` file in each. The example games in `games/lumen-spire`, `games/saltwind-saga` and `games/glowmoth-hollow` are not covered by it. `CHANGELOG.md` lists every change and migration note.
+|                            [Lumen Spire](games/lumen-spire)                            |                            [Saltwind Saga](games/saltwind-saga)                            |                            [Glowmoth Hollow](games/glowmoth-hollow)                            |
+| :------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------: |
+| <img src="docs/media/lumen-spire-play.png" alt="Lumen Spire being played" width="256"> | <img src="docs/media/saltwind-saga-play.png" alt="Saltwind Saga being played" width="256"> | <img src="docs/media/glowmoth-hollow-play.png" alt="Glowmoth Hollow being played" width="256"> |
+|                     Virtual NES: one-way ledges, a rising darkness                     |                   Virtual SNES: Mode 7 title, towns, speed-gauge battles                   |                render2d with `STYLE_NES_LOOSE`: parallax, a camera, checkpoints                |
+
+Every picture above was rendered headless in Node from a bot's recorded input
+(`npm run media`), so it is the same on every run. The three games are original and ship
+with the repository as working examples.
+
+## Why ROSIE
+
+- **Deterministic by construction.** Sim code uses integer maths, seeded generators and
+  fixed-point trigonometry; an ESLint preset (`DETERMINISM_RULES`) rejects `Math.random`,
+  clocks and the `Math` functions browsers may approximate differently.
+- **Replay as a feature, not a bolt-on.** `ReplaySession` records a compact tape (about 13
+  bytes a frame with hashes), verifies it in the background, rewinds, saves and loads states.
+  `RollbackSession` runs 2-8 player rollback netplay on the same rules.
+- **Three outputs, one game model.** Virtual NES and SNES consoles model the hardware's
+  limits (tiles, palettes, sprites per line, scroll splits, Mode 7, colour math, HDMA);
+  `render2d` draws any picture up to 1280x720, with optional console style rules.
+- **Pixel-exact translations.** The render2d translations of the console pictures match the
+  console renderers pixel for pixel, checked over random hardware states and golden tapes.
+- **Tested like a library.** Plain Node test suites, about 99% line coverage, generated API
+  reports checked on every run, and golden tapes of thousands of frames per example game.
+- **Small.** No runtime dependencies. Packed sizes: core 39 kB, nes 48 kB, snes 30 kB, web
+  12 kB, render2d 59 kB. A complete NES-style game bundles to about 93 KB.
+
+## Quick start
+
+Node 20 or later.
 
 ```sh
-npm install        # links the workspace packages
+git clone https://github.com/tanghen2003/rosie-engine.git
+cd rosie-engine
+npm install                     # links the workspace packages
+npx tsc -b                      # builds every package and game into dist/
+node examples/hello-stage.mjs   # the smallest game, run headless (below)
+npm run build:glowmoth          # a playable game → games/glowmoth-hollow/dist-web/index.html
+```
+
+Each `build:*` script writes one self-contained HTML page: open it in a browser and play.
+Each page has a **Verify determinism** button that re-simulates the whole session and
+compares every state hash; Lumen Spire and Glowmoth Hollow can also rewind.
+
+## Your first game
+
+[`examples/hello-stage.mjs`](examples/hello-stage.mjs) is a whole game, a paddle and a ball
+on a render2d `Stage`:
+
+```js
+import { GameHarness, buttonSet, firstDivergence, replayHashes } from '@rosie-engine/core';
+import { Stage, rgba } from '@rosie-engine/render2d';
+
+const PAD = buttonSet({ Left: 1, Right: 2 });
+const W = 160,
+  H = 120;
+
+const Hello = {
+  // Plain-data state from a seed.
+  init: (seed) => ({ px: 64, bx: 20 + (seed % 100), by: 20, vx: 2, vy: 2, hits: 0 }),
+  // One frame of rules: no clock, no DOM, no Math.random. Returns the frame's events.
+  step(s, input) {
+    s.px = Math.max(0, Math.min(W - 32, s.px + 3 * PAD.axis(input, 'Left', 'Right')));
+    s.bx += s.vx;
+    s.by += s.vy;
+    if (s.bx <= 0 || s.bx >= W - 4) s.vx = -s.vx;
+    if (s.by <= 0) s.vy = -s.vy;
+    if (s.by >= H - 12 && s.bx + 4 > s.px && s.bx < s.px + 32 && s.vy > 0) {
+      s.vy = -s.vy;
+      s.hits++;
+      return [{ type: 'hit' }];
+    }
+    if (s.by >= H) Object.assign(s, { bx: W / 2, by: 20, vy: 2 });
+    return [];
+  },
+  // State → picture. Called after each step; reads the state only.
+  present(s, _events, stage) {
+    stage.begin(rgba(16, 20, 40));
+    stage.rect(s.bx, s.by, 4, 4, rgba(255, 255, 255));
+    stage.rect(s.px, H - 8, 32, 4, rgba(80, 200, 255));
+  },
+  snapshot: (s) => ({ ...s }),
+  restore: (d) => ({ ...d }),
+};
+
+const h = new GameHarness(Hello, new Stage(W, H), 7);
+const live = [];
+for (let f = 0; f < 600; f++) {
+  h.advance({ held: f % 120 < 60 ? PAD.bit('Left') : PAD.bit('Right') });
+  live.push(h.hash());
+}
+// Re-simulate the recorded tape from scratch and compare every frame's state hash.
+console.log(firstDivergence(live, replayHashes(Hello, h.tape))); // 0: identical
+```
+
+Running the full example plays 600 frames with an autopilot, replays them, and then shows
+what happens to a game that cheats with `Math.random`:
+
+```text
+$ node examples/hello-stage.mjs
+played 600 frames, 6 hits, final state hash a57ee72bdc43feb0
+replayed the 600-frame tape: every frame identical
+with Math.random in step: diverged at frame 262
+```
+
+In a browser, the same game module goes to a `ReplaySession` (real-time frames, replay,
+rewind, verify) and `@rosie-engine/web` (keyboard, touch and gamepad input, Web Audio, the
+canvas). [`games/glowmoth-hollow/src/host/main.ts`](games/glowmoth-hollow/src/host/main.ts)
+is a complete host in about 130 lines.
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Host["Host (browser or Node)"]
+    IN["Input<br/>keys, touch, gamepad"]
+    OUT["Canvas / Web Audio"]
+  end
+  subgraph Engine["Engine (core)"]
+    TAPE[("Tape<br/>input per frame")]
+    HASH[("State hash<br/>per frame")]
+  end
+  subgraph Game["Game"]
+    STEP["step(state, input)<br/>pure rules"]
+    STATE[("State<br/>plain data")]
+    PRESENT["present(state, events, output)"]
+  end
+  OUTPUT["Output<br/>NesConsole · SnesConsole · Stage"]
+
+  IN -->|FrameInput| TAPE --> STEP --> STATE --> PRESENT --> OUTPUT -->|RGBA, sound| OUT
+  STATE --> HASH
+```
+
+Because `step` sees nothing but the state and the frame's input, the tape alone rebuilds
+every state. The engine builds its tools on that: **Verify** replays the tape and compares
+hashes, **rewind** and **save states** restore a snapshot and present again, **golden tapes**
+pin a game's behaviour in CI, and **rollback netplay** re-simulates frames when a late input
+arrives.
+
+The packages form layers, and a test checks every import:
+
+```mermaid
+flowchart BT
+  core["@rosie-engine/core<br/>loop, input, replay, netplay"]
+  render2d["@rosie-engine/render2d<br/>2D Stage, style rules, WebGL"]
+  nes["@rosie-engine/nes<br/>virtual NES"]
+  snes["@rosie-engine/snes<br/>virtual SNES"]
+  web["@rosie-engine/web<br/>browser host pieces"]
+  render2d --> core
+  nes --> core
+  snes --> core
+  web --> core
+  nes -.->|nes/render2d entry only| render2d
+  snes -.->|snes/render2d entry only| render2d
+```
+
+## Screenshots
+
+| Lumen Spire (NES)                                                                          | Saltwind Saga (SNES)                                                                         | Glowmoth Hollow (render2d)                                                                       |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| <img src="docs/media/lumen-spire-1.png" alt="Lumen Spire: climbing the tower" width="256"> | <img src="docs/media/saltwind-saga-1.png" alt="Saltwind Saga: the Mode 7 title" width="256"> | <img src="docs/media/glowmoth-hollow-1.png" alt="Glowmoth Hollow: the title" width="256">        |
+| <img src="docs/media/lumen-spire-2.png" alt="Lumen Spire: higher up" width="256">          | <img src="docs/media/saltwind-saga-2.png" alt="Saltwind Saga: the village" width="256">      | <img src="docs/media/glowmoth-hollow-2.png" alt="Glowmoth Hollow: in the hollow" width="256">    |
+|                                                                                            | <img src="docs/media/saltwind-saga-3.png" alt="Saltwind Saga: a battle" width="256">         | <img src="docs/media/glowmoth-hollow-3.png" alt="Glowmoth Hollow: the clear screen" width="256"> |
+
+## Example games
+
+| Game                                     | Output                      | Shows                                                                                  | Build                    |
+| ---------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------- | ------------------------ |
+| [Lumen Spire](games/lumen-spire)         | Virtual NES                 | The recommended layout (content → sim → present → host), an object table, golden tapes | `npm run build:game`     |
+| [Saltwind Saga](games/saltwind-saga)     | Virtual SNES                | Mode 7, HDMA, windows, colour math, wide pictures, a bot that plays to the ending      | `npm run build:saltwind` |
+| [Glowmoth Hollow](games/glowmoth-hollow) | render2d, `STYLE_NES_LOOSE` | A camera, parallax, tile collisions, style reports, an optional WebGL backend (`?gl`)  | `npm run build:glowmoth` |
+
+Each game's README lists its controls and layout. The games are not covered by the engine's
+MIT licence.
+
+## Commands
+
+```sh
 npm test           # tsc -b, every engine and game suite in parallel, API check
 npm run check      # lint + test + format check
 npm run check:fast # the same without the golden tapes, for quick checks while working
 npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
+npm run media      # re-render the README's screenshots and animations into docs/media
 npm run build:game # example game → games/lumen-spire/dist-web/index.html
 npm run build:saltwind # SNES example → games/saltwind-saga/dist-web/index.html
 npm run build:glowmoth # render2d example → games/glowmoth-hollow/dist-web/index.html
@@ -29,7 +213,12 @@ npm run golden:saltwind # the same for Saltwind Saga
 npm run golden:glowmoth # the same for Glowmoth Hollow
 ```
 
-## Layout
+Packages: `@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`,
+`@rosie-engine/web`, `@rosie-engine/render2d` (called `@retro-engine/*` before 0.13.0).
+Licence: the engine packages are MIT (see the `LICENSE` file in each). `CHANGELOG.md` lists
+every change and migration note.
+
+## Repository layout
 
 ```
 package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, games/*
@@ -45,10 +234,13 @@ games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
 demos/wide-picture/     wide and tall pictures on NES and SNES
+examples/               the smallest game, run headless (hello-stage.mjs)
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
 spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)
 tests/                  engine suites; import only by package name
 bench/                  benchmark; imports only by package name
+scripts/                API reports, release tags, README media (demo-media.mjs)
+docs/                   design plans, upgrade guides, the logo and README media
 ```
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
@@ -65,7 +257,9 @@ Rules, each enforced by a check:
 | No ROM address annotations (`$XXXX`)                                            | `clean-source.test.mjs`                                                  |
 | Tests and benchmark use the public API only                                     | all imports are by package name                                          |
 
-## How a game uses the engine
+## The game interface
+
+In TypeScript, a game is a typed `GameModule`:
 
 ```ts
 import { GameModule, FrameInput, ReplaySession } from '@rosie-engine/core';
@@ -84,9 +278,7 @@ const MyGame: GameModule<State, GameEvent, NesConsole, FrameInput> = {
 //    ReplaySession runs the game in real time with replay tools.
 ```
 
-`games/lumen-spire/src/host/main.ts` is a complete host in about 150 lines.
-
-### Determinism rules
+## Determinism rules
 
 A run must replay identically on any machine and in any browser (replays, Verify, golden
 tapes, and later networking all depend on it). In `init`, `step`, `snapshot`, `restore` and
