@@ -12,6 +12,7 @@ import { present } from '../dist/present/present.js';
 import { createState } from '../dist/sim/state.js';
 import { step } from '../dist/sim/step.js';
 import { GLOW } from '../dist/content/art.js';
+import { glowOf } from '../dist/present/glow.js';
 import { columnTile } from '../dist/present/world.js';
 import { ROUND } from '../dist/content/tuning.js';
 import { bot } from './bot.mjs';
@@ -254,6 +255,15 @@ eq(
     world(25).some((t, i) => t !== world(-5)[i]),
     'and those differ from the row that belongs there',
   );
+
+  // Looking up during play: the jar's light goes out before the sun, which shares its
+  // palette, comes on screen.
+  s.caught = 999;
+  ok(glowOf(s) !== null, 'the jar lights the garden');
+  s.camY = -100;
+  eq(glowOf(s), null, 'and goes out while the sun can show');
+  s.camY = -36;
+  s.caught = 0;
 
   // Four-screen: 60 rows of VRAM, so each row on screen has its own.
   s.settings.vram = 2;

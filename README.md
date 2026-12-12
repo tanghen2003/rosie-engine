@@ -214,6 +214,15 @@ and Verify show them on the same frame.
 | Two nametables of VRAM      | Panning up the trees into the morning sky (after a night, or with the panel's look-up switch), 31 rows are on screen but VRAM holds 30: one edge shows the wrong row | Vertical mirroring; rows streamed from the far edge to the near one; the panel can switch to horizontal mirroring (32 columns: the right edge goes wrong instead) or a four-screen cartridge (no errors) or hide 8 lines top and bottom like a TV's overscan |
 | One sound-effect voice      | An effect cuts off or is refused by priority, and silences the music it covers                                                                                       | `SoundArbiter` in `VirtualApu`; music notes name their channel                                                                                                                                                                                               |
 
+The edge errors, each frame drawn twice: with two nametables of VRAM (left) and with
+four-screen VRAM, which has room for every row and column on screen (right).
+`npm run media` picks the frame where the two differ most.
+
+|                                                                                      | Two nametables                                                                                                                                            | Four-screen VRAM                                                                                                                        |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Vertical mirroring, panning up: 31 rows on screen, 30 in VRAM                        | <img src="docs/media/firefly-night-edge-vertical.png" alt="Panning up with vertical mirroring: the bottom edge shows sky over the soil" width="256">      | <img src="docs/media/firefly-night-edge-vertical-four.png" alt="The same frame with four-screen VRAM: the soil is whole" width="256">   |
+| Horizontal mirroring, scrolling: 33 columns on screen, 32 in VRAM (left 8 px masked) | <img src="docs/media/firefly-night-edge-horizontal.png" alt="Scrolling with horizontal mirroring: the tree at the right edge turns into sky" width="256"> | <img src="docs/media/firefly-night-edge-horizontal-four.png" alt="The same frame with four-screen VRAM: the tree is whole" width="256"> |
+
 Not modelled: the CPU itself (costs are estimates, not counted cycles), the sprite overflow
 flag and its hardware bug, changes in the middle of a scanline, OAM decay, and the APU's
 real waveforms and timing (the browser plays a light chip-sound approximation).

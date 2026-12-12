@@ -5,6 +5,8 @@
 //   node scripts/demo-media.mjs --survey   write a contact sheet per game to dist-media/,
 //                                          to choose the frames below
 //   --only=<game>                          one game only, e.g. --only=firefly-night
+// Firefly Night also gets firefly-night-edge-*.png: the edge errors of a 30-row and a
+// 32-column plane beside the same frame with four-screen VRAM.
 import fs from 'node:fs';
 import { GameHarness, decodeTape } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
@@ -116,6 +118,71 @@ function contactSheet(pics, cols = 8) {
   return { rgba, w: W, h: H };
 }
 
+// Firefly Night's edge errors. The golden tape plays with the panel's look-up switch turned
+// on at LOOK_AT: the view pans up into the morning (160 frames), then the bot runs about
+// under the sky. Each case draws the same states with a VRAM setting that has an error and
+// with four-screen VRAM, and keeps the frame where the two differ most.
+const LOOK_AT = 2900;
+const VRAM = { vertical: 0, horizontal: 1, four: 2 }; // the game's Vram values
+const EDGE_CASES = [
+  { name: 'vertical', vram: VRAM.vertical, from: LOOK_AT, to: LOOK_AT + 160 },
+  { name: 'horizontal', vram: VRAM.horizontal, from: LOOK_AT + 160, to: LOOK_AT + 600 },
+];
+
+// The picture of state `s` drawn with `vram`. Drawing only reads the state.
+function drawWith(s, vram) {
+  const c = new NesConsole(firefly.SYSTEM_PALETTE);
+  firefly.prepareConsole(c);
+  const keep = s.settings.vram;
+  s.settings.vram = vram;
+  firefly.FireflyNight.present(s, [], c);
+  s.settings.vram = keep;
+  return { rgba: c.render().slice(), w: c.width, h: c.height };
+}
+
+const pixelsApart = (a, b) => {
+  let n = 0;
+  for (let i = 0; i < a.rgba.length; i += 4)
+    if (
+      a.rgba[i] !== b.rgba[i] ||
+      a.rgba[i + 1] !== b.rgba[i + 1] ||
+      a.rgba[i + 2] !== b.rgba[i + 2]
+    )
+      n++;
+  return n;
+};
+
+function edgeComparison() {
+  const tape = decodeTape(golden('firefly-night').runs[0].tape);
+  const h = new GameHarness(
+    firefly.FireflyNight,
+    new NesConsole(firefly.SYSTEM_PALETTE),
+    tape.seed,
+  );
+  const best = EDGE_CASES.map(() => ({ apart: -1 }));
+  for (let f = 0; f < EDGE_CASES.at(-1).to; f++) {
+    const input = { ...(tape.inputs[f] ?? { held: 0 }) };
+    if (f === LOOK_AT) input.commands = [...(input.commands ?? []), 'look-up'];
+    h.advance(input);
+    EDGE_CASES.forEach((k, i) => {
+      if (f < k.from || f >= k.to) return;
+      const wrong = drawWith(h.state, k.vram),
+        right = drawWith(h.state, VRAM.four);
+      const apart = pixelsApart(wrong, right);
+      if (apart > best[i].apart) best[i] = { apart, wrong, right, frame: f };
+    });
+  }
+  EDGE_CASES.forEach((k, i) => {
+    const b = best[i];
+    fs.writeFileSync(new URL(`firefly-night-edge-${k.name}.png`, outDir), encodePng(b.wrong, 2));
+    fs.writeFileSync(
+      new URL(`firefly-night-edge-${k.name}-four.png`, outDir),
+      encodePng(b.right, 2),
+    );
+    console.log(`firefly-night-edge-${k.name}: frame ${b.frame}, ${b.apart} pixels differ`);
+  });
+}
+
 const survey = process.argv.includes('--survey');
 const outDir = new URL(survey ? 'dist-media/' : 'docs/media/', root);
 fs.mkdirSync(outDir, { recursive: true });
@@ -145,3 +212,4 @@ for (const [name, def] of Object.entries(GAMES)) {
     console.log(`${name}-play.png: ${anim.length} frames, ${(apng.length / 1024).toFixed(0)} KB`);
   }
 }
+if (!survey && (!only || only === 'firefly-night')) edgeComparison();

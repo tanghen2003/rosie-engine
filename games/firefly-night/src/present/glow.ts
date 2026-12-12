@@ -12,8 +12,13 @@ const GLOW_PALETTE = 3;
 // null for none: nothing caught, or the child is not out yet).
 type Glow = { bx: number; by: number; level: (typeof GLOW)[number] } | null;
 
+// The view's top (camY) above which the sun (world rows -16 to -13) can be on screen. The
+// sun and the jar's light share palette 3, so the light goes out while the sun shows.
+const SUN_SHOWS = -96;
+
 function glowOf(s: State): Glow {
   if (s.phase !== Phase.Play) return null; // the jar is put away on the title and result screens
+  if (s.camY < SUN_SHOWS) return null; // the sun is on screen, with palette 3
   let level = null;
   for (const g of GLOW) if (s.caught >= g.from) level = g;
   if (!level) return null;
