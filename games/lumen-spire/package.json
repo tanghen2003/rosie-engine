@@ -5,8 +5,8 @@
   "type": "module",
   "description": "An original NES-style climbing game built on @rosie-engine/core and @rosie-engine/nes.",
   "dependencies": {
-    "@rosie-engine/core": "0.14.0",
-    "@rosie-engine/nes": "0.14.0",
-    "@rosie-engine/web": "0.14.0"
+    "@rosie-engine/core": "0.15.0",
+    "@rosie-engine/nes": "0.15.0",
+    "@rosie-engine/web": "0.15.0"
   }
 }

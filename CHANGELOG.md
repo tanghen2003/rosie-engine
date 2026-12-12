@@ -3,7 +3,19 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
-## Unreleased
+## 0.15.0
+
+render2d: a general-purpose 2D renderer next to the virtual consoles. A game draws images,
+tilemaps, text, rects and lines on a `Stage` (up to 1280x720, software or WebGL2) and opts
+into console limits rule by rule (`STYLE_NES*`, `STYLE_SNES*`), or keeps writing PPU state
+and draws it through render2d with the same pixels (`useNesRender2d`, `useSnesRender2d`).
+`stageToNes` proves a strict frame is one the NES can draw. `PpuRenderer` and
+`SnesRenderer` stay the default and the reference. A third sample game, Glowmoth Hollow, is
+written for render2d.
+
+Nothing is removed or renamed: games on 0.14.0 build unchanged and draw the same pixels.
+Their tapes and golden files are unchanged. The render2d side of nes and snes lives in
+separate `./render2d` entries, so games that do not use it do not bundle it.
 
 **Added**
 

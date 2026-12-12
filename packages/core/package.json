@@ -1,6 +1,6 @@
 {
   "name": "@rosie-engine/core",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Platform- and hardware-independent game engine core: fixed-step scheduling, slot pools, object tables, replay harness, state hashing, input mapping, audio arbitration.",
   "license": "MIT",
   "private": true,

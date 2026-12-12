@@ -5,8 +5,8 @@
   "type": "module",
   "description": "An original SNES-style JRPG demo built on @rosie-engine/core and @rosie-engine/snes.",
   "dependencies": {
-    "@rosie-engine/core": "0.14.0",
-    "@rosie-engine/snes": "0.14.0",
-    "@rosie-engine/web": "0.14.0"
+    "@rosie-engine/core": "0.15.0",
+    "@rosie-engine/snes": "0.15.0",
+    "@rosie-engine/web": "0.15.0"
   }
 }

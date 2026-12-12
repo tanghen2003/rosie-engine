@@ -26,7 +26,7 @@ You are evaluating `<GAME_NAME>` in `<GAME_REPO_PATH>`, a game on retro-engine 0
 drawing through render2d with no visible change. The new engine copy is in
 `<ENGINE_COPY_PATH>` (unpacked from the zip: `packages/core`, `packages/nes`,
 `packages/render2d`, `packages/web`, `tests/`, `games/`, `docs/`, `CHANGELOG.md`,
-`README.md`). Engine version 0.14.0 plus the changes under "Unreleased" in `CHANGELOG.md`.
+`README.md`). Engine version 0.15.0 or later (`CHANGELOG.md`).
 
 Read first, in the engine copy:
 
