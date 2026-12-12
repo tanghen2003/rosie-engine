@@ -18,6 +18,10 @@
 // Images and tile maps are uploaded the first time they are drawn: call refresh(image or
 // map) after changing one (setTile, Image2d.set, writing pixels). Palettes need nothing:
 // a changed palette is uploaded again when next drawn.
+//
+// Make one StageGl for the game's canvas and keep it. The shader programs are compiled
+// once per WebGL context and shared by every StageGl on it, but a new canvas is a new
+// context: compiling (and the driver's work on first use) costs again, a visible stall.
 import { Image2d, IndexedImage, TileMap } from './Image2d.js';
 import { Clip, Stage } from './Stage.js';
 import { GlOp, IMAGE_FLOATS, RECT_FLOATS, planFrame } from './GlPlan.js';
@@ -177,6 +181,34 @@ function compile(gl: GL, vs: string, fs: string): Program {
     throw new Error(`StageGl program: ${gl.getProgramInfoLog(program) ?? 'does not link'}`);
   return { program, uniforms: new Map() };
 }
+// The compiled programs of a WebGL context, shared by every StageGl on it: a StageGl made
+// again on the same canvas (a new session, a new level) does not compile them again.
+type Programs = {
+  image: Program;
+  rect: Program;
+  tilemap: Program;
+  indexed: Program;
+  tilemapIndexed: Program;
+  present: Program;
+};
+const programsOf = new WeakMap<GL, Programs>();
+function programs(gl: GL): Programs {
+  let p = programsOf.get(gl);
+  if (!p)
+    programsOf.set(
+      gl,
+      (p = {
+        image: compile(gl, IMAGE_VS, IMAGE_FS),
+        rect: compile(gl, RECT_VS, RECT_FS),
+        tilemap: compile(gl, FULL_VS, tilemapFs(false)),
+        indexed: compile(gl, IMAGE_VS, INDEXED_FS),
+        tilemapIndexed: compile(gl, FULL_VS, tilemapFs(true)),
+        present: compile(gl, FULL_VS, PRESENT_FS),
+      }),
+    );
+  return p;
+}
+
 function uniform(gl: GL, p: Program, name: string): WebGLUniformLocation | null {
   if (!p.uniforms.has(name)) p.uniforms.set(name, gl.getUniformLocation(p.program, name));
   return p.uniforms.get(name)!;
@@ -220,12 +252,14 @@ class StageGl {
   }
 
   constructor(readonly gl: GL) {
-    this.image = compile(gl, IMAGE_VS, IMAGE_FS);
-    this.rect = compile(gl, RECT_VS, RECT_FS);
-    this.tilemap = compile(gl, FULL_VS, tilemapFs(false));
-    this.indexed = compile(gl, IMAGE_VS, INDEXED_FS);
-    this.tilemapIndexed = compile(gl, FULL_VS, tilemapFs(true));
-    this.present = compile(gl, FULL_VS, PRESENT_FS);
+    ({
+      image: this.image,
+      rect: this.rect,
+      tilemap: this.tilemap,
+      indexed: this.indexed,
+      tilemapIndexed: this.tilemapIndexed,
+      present: this.present,
+    } = programs(gl));
     this.quad = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
