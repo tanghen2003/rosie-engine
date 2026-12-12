@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>render2d: software and WebGL compared</title>
+<style>
+:root{color-scheme:dark;--bg:#10131c;--ink:#e8edf6;--dim:#9aa6bb;--accent:#f8b800}
+body{margin:0;padding:24px max(4vw,14px);background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:17px;margin:22px 0 4px;color:var(--accent)}
+p{margin:0 0 8px;color:var(--dim);max-width:80ch}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+figure{margin:0}canvas{width:100%;image-rendering:pixelated;background:#000;border-radius:4px}
+figcaption{font-size:13px;color:var(--dim)}
+#big{max-width:640px;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>render2d: software and WebGL compared</h1>
+<p>Each scene is drawn twice from the same commands: by the software renderer (exact, the same in every engine) and by <code>StageGl</code>. Golden tests use the software picture; WebGL is for speed.</p>
+<div id="out"></div>
+<h2>Timing</h2>
+<p id="timing">Running…</p>
+<canvas id="big"></canvas>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

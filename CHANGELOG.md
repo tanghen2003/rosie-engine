@@ -3,6 +3,218 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
+## Unreleased
+
+**Added**
+
+- `@rosie-engine/render2d` (experimental): a general-purpose 2D software renderer, Phase 1
+  of `docs/PLAN-render2d.md`. `Stage` is a `RasterOutput` up to 1280x720 (`STAGE_MAX_WIDTH`,
+  `STAGE_MAX_HEIGHT`) that a game's `present` fills from scratch each frame (`begin`, then
+  `image`, `tilemap`, `rect`, `line`, `text`, `clip`, ordered by `layer`). Images rotate
+  (`ANGLE_UNITS`) and scale (8.8) about their centre, flip, blend (per-pixel alpha times
+  0..16) and tint. `Image2d` (packed RGBA, `rgba`, `frame`, `frames`, `fromRgba`),
+  `tileset`, `tileMap` and `BitmapFont`. Integer maths throughout: the same picture on every
+  engine. No snapshot is needed: `ReplaySession` and `RollbackSession` present again after
+  going back. Tests: `tests/synthetic/render2d.test.mjs`.
+- render2d assets, Phase 2 of the plan: `AssetPack` (one `.r2d` file of images, frames,
+  groups, fonts and tilesets; images with at most 256 colours are stored indexed),
+  `encodeAssetPack`, `buildAssetPack` (PNG files and a JSON spec → a pack, with style checks
+  per frame, tile or glyph: `colorsPerSprite`, `tileSize`, `alpha: "binary"`, `palette`;
+  each problem names the image, region, rule and pixel), the `rosie-pack` command
+  (`bin/rosie-pack.mjs`; fails on a style problem unless `--warn`), and `decodePng` /
+  `imageFromPng` / `inflateZlib`, a PNG decoder in plain TypeScript with no colour
+  management. Tests: `tests/synthetic/render2d-assets.test.mjs`.
+- render2d camera, Phase 3 of the plan: `stage.view(x, y)` makes the commands after it
+  take world coordinates (`view()` goes back to the screen); `stage.visible` tests a world
+  rectangle against the clip. Tilemaps take `parallax` (8.8 share of the view's movement)
+  and `wrap` (`true`, `false`, or one axis: `'x'`, `'y'`), and draw only the visible part
+  of any map. `tileAt` / `setTile` read and change a map. `Camera2d` (`camera2d`,
+  `followCamera` with dead zone, lerp and world bounds, `clampCamera`, `parallax`) is plain
+  integer data for the game's state, so it snapshots and replays. Tests:
+  `tests/synthetic/render2d-camera.test.mjs`.
+- render2d style rules, Phase 4 of the plan: `new Stage(w, h, style)` with rules
+  `resolution`, `palette` (a colour list or `'bgr555'`, applied to the finished picture),
+  `rotation`, `scale`, `alpha` (allowed levels), `spritesPerLine` (front-most first;
+  rows past the limit are not drawn; optional flicker by `begin`'s new `frame` argument)
+  and `tileSize`, each `'check'` (draw as asked, report) or `'enforce'` (apply). Presets
+  `STYLE_FREE`, `STYLE_NES`, `STYLE_NES_LOOSE`, `STYLE_SNES`; `checkOnly`; `NES_COLORS`.
+  `stage.violations` lists the broken rules of the last frame; `styleReport` turns them
+  into lines for `DebugOverlay`'s `extra`. Images take `sprite: false` to be left out of
+  the sprite count. Tests: `tests/synthetic/render2d-style.test.mjs`.
+- `games/glowmoth-hollow`: the render2d sample game, Phase 5 of the plan. An original
+  platformer drawn with `STYLE_NES_LOOSE` (no style violations on any frame of the bot's
+  run), using `Camera2d`, parallax tilemaps, `tileAt` collisions and `BitmapFont`, with a
+  bot that plays to the door, golden tapes, and replay, rewind and rule tests.
+  `npm run build:glowmoth`, `npm run golden:glowmoth`.
+- render2d WebGL backend, Phase 6 of the plan: `StageGl.create(canvas)` (null without
+  WebGL2) and `gl.draw(stage)` draw a Stage's frame on the GPU: images as instanced quads
+  batched by image and clip, tilemaps in one shader pass each, rects and lines (the same
+  Bresenham pixels), clips as scissors, rows dropped by `spritesPerLine`, and an enforced
+  palette (exact nearest colour, or `bgr555`) when the picture is shown. Images and maps
+  are uploaded once; `refresh` after changing one. `readPixels` for comparisons.
+  `stage.frame()` gives the sorted draw list with the style rules applied (`StageFrame`),
+  `planFrame` turns it into GPU operations. Golden tests stay on the software renderer.
+  `demos/render2d-webgl` compares the two in a browser; Glowmoth Hollow takes `?gl`.
+  Tests: `tests/synthetic/render2d-gl.test.mjs`.
+- render2d with the virtual consoles, Phase 7 of the plan: `stage.output(source, x, y,
+options)` draws any `RasterOutput` (`NesConsole`, `SnesConsole`, another `Stage`) as an
+  image, with the image options (`layer`, `scale`, `alpha`, flips, ...) and style rules.
+  The picture is read when it is called; outputs are not sprites unless `sprite: true`.
+  `StageGl` uploads an output's picture again each frame. Tests:
+  `tests/synthetic/render2d-output.test.mjs`.
+- render2d palettes and indexed art, Phase 8 of the plan: `Palette` (up to 256 colours;
+  `set`, `setAll`, `cycle`; each command keeps the colours it was added with) and
+  `IndexedImage` (one index a pixel, index 0 transparent unless `transparentZero: false`,
+  `fromImage`). Images and tilemaps take `palette` and `paletteOffset`; tilemaps also
+  `paletteSize` and `frontLayer`. Tile maps gain per-cell attributes (`attrs`, `tileAttr`:
+  palette number, flips, front) and `setTile` takes them. Style rules `colorsPerTile` and
+  `subPalettes` check or enforce indexed art at run time; `STYLE_NES` and `STYLE_SNES` set
+  them. Asset packs keep indexed images (`pack.indexed`) and named palettes
+  (`pack.palette`); the build spec takes `palettes` and `indexed`. `StageGl` draws indexed
+  art with index and palette textures. Tests: `tests/synthetic/render2d-palette.test.mjs`.
+- render2d per-line parameters, Phase 9 of the plan: tilemaps take `lineScrollX` and
+  `lineScrollY` (one value per picture row, added to the scroll), indexed images and
+  tilemaps take `paletteLines` (palette colour changes from a row down; `paletteLines()`),
+  and `stage.lineBackground(colors)` sets one background colour per row. `StageGl` draws
+  per-line scroll and backgrounds on the GPU; a frame with `paletteLines` is drawn by the
+  software renderer and shown through the GPU (`StageFrame.software`). Tests:
+  `tests/synthetic/render2d-lines.test.mjs`.
+- render2d affine tilemaps, Phase 10 of the plan: the `affine` option turns and scales a
+  tilemap through an 8.8 matrix about a centre, with `affineLines` for a matrix per row
+  (perspective floors) and `outside` for wrap, clear or a fill tile. The integer steps are
+  the SNES's Mode 7, and the tests match `SnesRenderer`'s Mode 7 pixel for pixel. `StageGl`
+  draws it in the tilemap shader. Tests: `tests/synthetic/render2d-affine.test.mjs`.
+- render2d composite, Phase 11 of the plan: commands take `screen` ('main', 'sub',
+  'both'), `math` and `mosaic`; `stage.composite({ math, brightness, bits })` adds or
+  subtracts (optionally halved) the sub screen or a fixed colour, sets brightness 0-15
+  (also per row), and with `bits: 5` computes at the SNES's precision. A GPU backend draws
+  such frames in software. Tests: `tests/synthetic/render2d-composite.test.mjs`.
+- render2d windows, Phase 12 of the plan: `stage.windowSpans(w1, w2)` sets two column
+  spans (fixed or per row); a command's `window` hides it inside or outside them,
+  combined with or / and / xor / xnor; `composite({ colorWindow })` clips the main colour
+  to black or prevents colour math, like the SNES colour window. Tests:
+  `tests/synthetic/render2d-windows.test.mjs`.
+- render2d replaces the console renderers' drawing, Phase 13 of the plan, in new entry
+  points `@rosie-engine/nes/render2d` and `@rosie-engine/snes/render2d`:
+  `drawNesTo(nes, stage)` and `drawSnesTo(snes, stage)` translate PPU state into Stage
+  commands with the same pixels as `PpuRenderer` / `SnesRenderer` (random-state comparison
+  tests; `nesStageDraw` / `snesStageDraw` give the translator), and `useNesRender2d` /
+  `useSnesRender2d` make `render()` go through them (the consoles' new `renderHook`). Both
+  games' golden tapes pass on that path (`golden-render2d.test.mjs`). Only those entries
+  import `render2d`, so games on the console renderers do not bundle it (a layering test
+  checks it). Sprite picking is shared as
+  `nesSpriteLine` / `snesSpriteLine`. Images take `live` (re-uploaded each frame on the
+  GPU). `StageOutput(stage, audio)` gives render2d games sound state (`VirtualApu` or
+  `VirtualSnesAudio`) that snapshots keep. Tests: `tests/synthetic/render2d-nes.test.mjs`,
+  `render2d-snes.test.mjs`, `render2d-sound.test.mjs`.
+- The NES render2d translation reports the sprite-0 hit (same rules as `PpuRenderer`), and
+  `NesConsole.sprite0Hit` gives the hit from whichever path drew last (`render()`, either
+  way, or `drawNesTo`). The old renderers stay as the default and the reference.
+- render2d style rules for hardware limits past the look: `spritesPerFrame`, `spriteSizes`,
+  `tileCount` (check only), `paletteBlock` (shared palette per block, like the NES's 16x16
+  attributes), `backgroundLayers` (different maps per frame) and `effects` (which of
+  `STYLE_EFFECTS` a frame may use; enforce leaves the others out). New presets
+  `STYLE_NES_STRICT` and `STYLE_SNES_STRICT` add them to `STYLE_NES` / `STYLE_SNES`, which
+  are unchanged. The NES and SNES translations keep to their strict preset's new rules in
+  every random state. Tests: `tests/synthetic/render2d-style-limits.test.mjs`.
+- The `resolution` style rule takes `sizes` (a list of `[width, height]`) and lets
+  `width` or `height` be left out (any value on that side). `STYLE_NES_LOOSE` now asks
+  only for 240 rows, so wide NES-style pictures work; `STYLE_SNES` also allows the
+  256x239 overscan size. `STYLE_NES` / `STYLE_NES_STRICT` stay at 256x240.
+- The NES translation (`drawNesTo`, `useNesRender2d`) works when something changes, not
+  every frame. The background is one cached image per nametable page, decoded again only
+  when its bytes, the CHR or the background pattern table change, drawn as a few image
+  commands per scroll band; sprites are one image command each when no line is over the
+  limit and no sprite behind the background is above an overlapping one in front. Per-line
+  scroll effects (more than 16 bands) and those sprite cases keep the previous tilemap and
+  line-by-line images. Pixels and sprite-0 hits are unchanged (random-state tests,
+  lumen-spire's render2d golden). On lumen-spire's frames `render()` through render2d
+  went from 840 to 230 microseconds, below PpuRenderer's 290 (Node). With StageGl an
+  unchanged picture uploads nothing. `NesStageDraw` reports `decodedPages` and
+  `spritePath`.
+- StageGl shares its compiled programs among every StageGl on one WebGL context, so one
+  made again on the same canvas compiles nothing; its header says to keep one StageGl per
+  canvas.
+- PpuRenderer is as fast as in 0.14.0 again (within about 2%): sharing the sprite-line
+  code with the render2d translation had made a frame 27% slower, as every line cleared
+  and scanned all columns. A line now packs each column into one byte (`pixels`, with the
+  `LINE_INDEX`, `LINE_BEHIND` and `LINE_ZERO` bits) and records the columns its sprites
+  touch (`from`, `to`), so only those are cleared and merged. Pixels are unchanged.
+- `nesPalette(source, colors)` takes a system palette as `[r, g, b]` entries too, the form
+  `NesConsole` takes, so a game with its own palette passes it as it is. A test draws with
+  a custom palette both ways and gets PpuRenderer's pixels.
+- Lumen Spire's tsconfig references `@rosie-engine/web`, which its host imports: building
+  the game on its own (`tsc -b games/lumen-spire`) failed with TS2307 when web was not
+  built yet. `clean-source.test.mjs` now checks that every package's and game's tsconfig
+  references each engine package its code imports.
+- `docs/EVALUATE-render2d-round-2.md`: a narrower follow-up for a game whose first
+  evaluation measured nothing: fix the locked install (time-boxed), the engine update on
+  its own, then the picture through a PPU projection (A0) and through render2d (A1), with
+  whole-frame comparisons and measured costs. Levels B and C are left out.
+- `docs/EVALUATE-render2d-for-nes-games.md`: a game-agnostic instruction to evaluate
+  whether a 0.12 NES game can draw through render2d with every frame unchanged (level A:
+  `useNesRender2d`; B: render2d drawing beside the NES picture; C: parts of `present` as
+  Stage commands from the game's own tiles and palettes), with what to measure and report.
+  After a first evaluation it also covers games whose picture does not come from
+  `NesConsole.render()` (a PPU projection first, A0, then render2d, A1), custom system
+  palettes (the `STYLE_NES*` presets enforce `NES_COLORS`), and missing tooling (record it,
+  carry on, mark results provisional).
+- NES art as render2d assets, in `@rosie-engine/nes/render2d` (experimental): `nesTileset`
+  (tiles as drawn rows, what `setTile` takes), `chrTileset` (CHR bytes), `tileFrame` (a
+  tile as an image frame, for sprites) and `nesPalette` (a `PaletteSet` or palette RAM as a
+  32-colour `Palette`). A 0.12 NES game can draw its existing tiles and palettes on a Stage
+  without redrawing them; a test draws a background and sprites both ways and gets
+  PpuRenderer's pixels. `NesStageDraw` builds its tileset with `chrTileset`.
+- `stageToNes(stage)` in `@rosie-engine/nes/render2d`: the reverse of the render2d NES translation.
+  It turns a finished 256x240 frame into `VirtualPpu` state (CHR, four-screen nametables,
+  attributes, palette RAM, OAM, scroll and splits), or lists why the NES cannot show it.
+  `NES_SYSTEM_PALETTE` is `NES_COLORS` as the renderer's `[r, g, b]` list. Random frames
+  that keep to `STYLE_NES_STRICT` convert and `PpuRenderer` draws them to the same pixels.
+  Tests: `tests/synthetic/stage-to-nes.test.mjs`.
+- More render2d style rules, closing what stageToNes found: `draws` (allowed kinds of
+  draw, `STYLE_DRAWS`), `indexedArt`, `tint`, `spriteArea`, `spriteSizes.oneSize`,
+  `tileCount.countEmpty`, the `frontLayer` and `tileFlip` effects, and the check-only
+  `onePalette`, `paletteRanges`, `scrollPlane` and `clip`. `STYLE_NES_STRICT` uses them all:
+  a frame none of its check-only rules reports converts with `stageToNes` and draws the
+  same on the NES renderer (200 random frames full of violations in the test).
+  `stageToNes` maps colours through the frame's palette rule and keeps alpha-0 sprites in
+  OAM. `PaletteMap` is exported.
+- `Stage.ts` split in three: `Stage` keeps the drawing calls and the command list,
+  `StyleChecker` applies the style rules and `SoftwareRenderer` draws a `StageFrame`, the
+  same way `StageGl` does. `StageFrame` (its own module) is the documented backend
+  contract and now carries the frame's `composite` and `windows` state, so a frame alone
+  is enough to draw it. Internal flags for text glyphs and hidden sub-screen draws became
+  parameters. Pixels are unchanged.
+- `visibleCells(command, visit)`: the cells a tilemap command shows, row by row, exactly.
+  The style rules' cell checks, the `scrollPlane` rule and `stageToNes` share it, instead of
+  three walks of their own; the NES sprite-0 test reads the map with `tileAt`. The cell
+  rules (`colorsPerTile`, `subPalettes`, `paletteBlock`, `paletteRanges`, `tileCount`, the
+  `tileFlip` effect) now see only the cells each row shows. With per-line scroll they used
+  to count every cell any row's scroll could reach, even rows past the map.
+- render2d knows no console: `STYLE_NES`, `STYLE_NES_LOOSE`, `STYLE_NES_STRICT` and
+  `NES_COLORS` move to `@rosie-engine/nes/render2d`, `STYLE_SNES` and `STYLE_SNES_STRICT`
+  to `@rosie-engine/snes/render2d`, built from the PPU size constants. render2d keeps
+  `STYLE_FREE` and the rules. render2d cannot re-export them (it would then depend on its
+  consoles), so imports change; glowmoth-hollow now depends on `@rosie-engine/nes`.
+- Lint enforces the code length limits in CLAUDE.md: 100 lines per function, 800 per file
+  (content data exempt). Code already over them is listed in `LENGTH_DEBT` in
+  `eslint.config.mjs` at its length then, so it can only shrink.
+- `Stage.ts` is under 800 lines (1,041 before): the drawing options, their documentation
+  and their checks (`perRow`, `checkAffine`, `checkComposite`, `windowRows`) move to
+  `StageOptions.ts`. Option types are exported as before; `LayerOption` is now exported too.
+- No function is over 100 lines any more, so `LENGTH_DEBT` is gone and the limits hold
+  everywhere. Split into named helpers by step, with the same pixels, messages and API:
+  `stageToNes` and `fillPlane`, `SnesStageDraw.draw`, `SnesRenderer.render`,
+  `checkStyleRules`, `StyleChecker.checkCells`, `SoftwareRenderer.drawTilemap`,
+  `decodePng`, `planFrame`, and in the games `createInspector`, `drawBattle` and
+  `drawField`. The golden tapes are unchanged; tilemap drawing measures within about 3%.
+- Faster checks: `tests/run.mjs` runs suites in parallel (one process per suite, as many
+  as there are cores, golden suites first) and now runs the games' suites too (`--games`);
+  `--fast` leaves out the golden tapes. `npm run check` takes about 33 s instead of over
+  100; the new `npm run check:fast` (no golden tapes) about 14 s.
+- `docs/PLAN-limits.md` and `docs/PLAN-render2d.md`; the render2d Phase 0 spike in
+  `spikes/render2d-phase0` (results in its `RESULTS.md`).
+
 ## 0.14.0
 
 **Added**

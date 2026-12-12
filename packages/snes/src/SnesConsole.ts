@@ -38,8 +38,16 @@ class SnesConsole implements RasterOutput, SnapshottableOutput {
     this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 
+  // Another way for render() to draw `frame` (useSnesRender2d in @rosie-engine/snes/render2d
+  // sets one), or null for the console's own renderer. Not part of snapshots.
+  renderHook: ((frame: Uint8ClampedArray) => void) | null = null;
+
   // Renders the current video state into `frame` (RGBA, width x height).
   render(): Uint8ClampedArray {
+    if (this.renderHook) {
+      this.renderHook(this.frame);
+      return this.frame;
+    }
     this.renderer.render(this.ppu, this.frame, {
       ...this.renderOptions,
       spriteLimit: this.spriteLimit,

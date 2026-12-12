@@ -40,18 +40,21 @@ function blit(canvas: HTMLCanvasElement, data: Uint8ClampedArray, w: number, h: 
   canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0);
 }
 
-function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sources) {
+// Which tab is open, and when the open tab was last drawn (0 forces a redraw).
+type View = { open: string; last: number };
+
+// Makes the tab buttons switch panels, by click or with the left and right arrow keys.
+function wireTabs(root: HTMLElement, view: View) {
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role=tab]')];
-  let open = 'video';
   const select = (id: string) => {
-    open = id;
+    view.open = id;
     for (const t of tabs) {
       const on = t.dataset.tab === id;
       t.setAttribute('aria-selected', String(on));
       t.tabIndex = on ? 0 : -1;
       $(root, `#panel-${t.dataset.tab}`).hidden = !on;
     }
-    last = 0;
+    view.last = 0;
   };
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => select(t.dataset.tab!));
@@ -63,8 +66,53 @@ function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sou
       select(next.dataset.tab!);
     });
   });
+}
 
-  // ---- video controls ----
+// Draws the whole background plane with the window each scroll segment shows, and lists
+// the segments.
+function drawPlane(
+  root: HTMLElement,
+  plane: HTMLCanvasElement,
+  planeImage: Uint8ClampedArray,
+  c: NesConsole,
+) {
+  blit(plane, drawNametables(c.ppu, c.systemPalette, planeImage), PLANE_WIDTH, PLANE_HEIGHT);
+  const g = plane.getContext('2d')!;
+  g.lineWidth = 3;
+  scrollSegments(c.ppu).forEach((s, i) => {
+    g.strokeStyle = SEGMENT_COLORS[i % SEGMENT_COLORS.length]!;
+    const h = s.end - s.line;
+    // The window wraps around the plane, so draw it in up to four pieces.
+    for (const dx of [0, -PLANE_WIDTH])
+      for (const dy of [0, -PLANE_HEIGHT]) g.strokeRect(s.x + dx + 1.5, s.y + dy + 1.5, 253, h - 3);
+  });
+  $(root, '#segments').innerHTML = scrollSegments(c.ppu)
+    .map(
+      (s, i) =>
+        `<li><i style="background:${SEGMENT_COLORS[i % SEGMENT_COLORS.length]}"></i>Lines ${s.line}–${s.end - 1} show the plane from (${s.x}, ${s.y})</li>`,
+    )
+    .join('');
+}
+
+// Draws a bar per picture line for its sprite count, with the hardware limit marked.
+function drawSpriteLines(root: HTMLElement, lines: HTMLCanvasElement, c: NesConsole) {
+  const counts = spritesPerLine(c.ppu);
+  const lg = lines.getContext('2d')!;
+  lg.clearRect(0, 0, lines.width, lines.height);
+  for (let y = 0; y < counts.length; y++) {
+    lg.fillStyle = counts[y]! > SPRITE_LINE_LIMIT ? '#f83800' : '#a4e4fc';
+    lg.fillRect(0, y, counts[y]! * 6, 1);
+  }
+  lg.fillStyle = '#fce0a8';
+  lg.fillRect(SPRITE_LINE_LIMIT * 6, 0, 1, lines.height);
+  const busiest = Math.max(...counts);
+  $(root, '#lines-note').textContent =
+    `Busiest line: ${busiest} sprite${busiest === 1 ? '' : 's'}${busiest > SPRITE_LINE_LIMIT ? ` (hardware shows ${SPRITE_LINE_LIMIT})` : ''}.`;
+}
+
+// The video tab: display switches, the sprite box overlay on the game picture, and the
+// plane, pattern tables, palette and sprites per line.
+function createVideoPanel(root: HTMLElement, overlay: HTMLCanvasElement, view: View) {
   const opt = (id: string) => $<HTMLInputElement>(root, `#${id}`);
   const showBg = opt('opt-bg'),
     showSpr = opt('opt-spr'),
@@ -77,7 +125,7 @@ function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sou
       root
         .querySelectorAll('[data-pal]')
         .forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      last = 0;
+      view.last = 0;
     }),
   );
   const swatches = [...root.querySelectorAll<HTMLElement>('.swatch')];
@@ -86,69 +134,44 @@ function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sou
   const chr = [$<HTMLCanvasElement>(root, '#chr0'), $<HTMLCanvasElement>(root, '#chr1')];
   const lines = $<HTMLCanvasElement>(root, '#lines');
 
-  // Display switches apply to whichever console is shown (live or replay). They change
-  // only how frames are drawn, never the game state.
-  function applySwitches(c: NesConsole) {
-    c.ppu.mask.showBackground = showBg.checked;
-    c.ppu.mask.showSprites = showSpr.checked;
-    c.spriteLimit = limit.checked;
-  }
+  return {
+    // Display switches apply to whichever console is shown (live or replay). They change
+    // only how frames are drawn, never the game state.
+    applySwitches(c: NesConsole) {
+      c.ppu.mask.showBackground = showBg.checked;
+      c.ppu.mask.showSprites = showSpr.checked;
+      c.spriteLimit = limit.checked;
+    },
+    drawOverlay(c: NesConsole) {
+      const g = overlay.getContext('2d')!;
+      g.clearRect(0, 0, overlay.width, overlay.height);
+      if (!boxes.checked) return;
+      const counts = spritesPerLine(c.ppu);
+      g.lineWidth = 1;
+      for (const s of spriteBoxes(c.ppu)) {
+        g.strokeStyle = '#a4e4fc';
+        g.strokeRect(s.x + 0.5, s.y + 0.5, s.width - 1, s.height - 1);
+      }
+      g.fillStyle = '#f8385866';
+      for (let y = 0; y < counts.length; y++)
+        if (counts[y]! > SPRITE_LINE_LIMIT) g.fillRect(0, y, 256, 1);
+    },
+    drawVideo(c: NesConsole) {
+      drawPlane(root, plane, planeImage, c);
+      for (const t of [0, 1] as const)
+        blit(chr[t]!, drawPatternTable(c.ppu, t, chrPalette, c.systemPalette), 128, 128);
+      paletteColors(c.ppu, c.systemPalette).forEach(
+        (col, i) => (swatches[i]!.style.background = rgb(col)),
+      );
+      drawSpriteLines(root, lines, c);
+    },
+  };
+}
 
-  function drawOverlay(c: NesConsole) {
-    const g = overlay.getContext('2d')!;
-    g.clearRect(0, 0, overlay.width, overlay.height);
-    if (!boxes.checked) return;
-    const counts = spritesPerLine(c.ppu);
-    g.lineWidth = 1;
-    for (const s of spriteBoxes(c.ppu)) {
-      g.strokeStyle = '#a4e4fc';
-      g.strokeRect(s.x + 0.5, s.y + 0.5, s.width - 1, s.height - 1);
-    }
-    g.fillStyle = '#f8385866';
-    for (let y = 0; y < counts.length; y++)
-      if (counts[y]! > SPRITE_LINE_LIMIT) g.fillRect(0, y, 256, 1);
-  }
-
-  function drawVideo(c: NesConsole) {
-    blit(plane, drawNametables(c.ppu, c.systemPalette, planeImage), PLANE_WIDTH, PLANE_HEIGHT);
-    const g = plane.getContext('2d')!;
-    g.lineWidth = 3;
-    scrollSegments(c.ppu).forEach((s, i) => {
-      g.strokeStyle = SEGMENT_COLORS[i % SEGMENT_COLORS.length]!;
-      const h = s.end - s.line;
-      // The window wraps around the plane, so draw it in up to four pieces.
-      for (const dx of [0, -PLANE_WIDTH])
-        for (const dy of [0, -PLANE_HEIGHT])
-          g.strokeRect(s.x + dx + 1.5, s.y + dy + 1.5, 253, h - 3);
-    });
-    $(root, '#segments').innerHTML = scrollSegments(c.ppu)
-      .map(
-        (s, i) =>
-          `<li><i style="background:${SEGMENT_COLORS[i % SEGMENT_COLORS.length]}"></i>Lines ${s.line}–${s.end - 1} show the plane from (${s.x}, ${s.y})</li>`,
-      )
-      .join('');
-    for (const t of [0, 1] as const)
-      blit(chr[t]!, drawPatternTable(c.ppu, t, chrPalette, c.systemPalette), 128, 128);
-    paletteColors(c.ppu, c.systemPalette).forEach(
-      (col, i) => (swatches[i]!.style.background = rgb(col)),
-    );
-    const counts = spritesPerLine(c.ppu);
-    const lg = lines.getContext('2d')!;
-    lg.clearRect(0, 0, lines.width, lines.height);
-    for (let y = 0; y < counts.length; y++) {
-      lg.fillStyle = counts[y]! > SPRITE_LINE_LIMIT ? '#f83800' : '#a4e4fc';
-      lg.fillRect(0, y, counts[y]! * 6, 1);
-    }
-    lg.fillStyle = '#fce0a8';
-    lg.fillRect(SPRITE_LINE_LIMIT * 6, 0, 1, lines.height);
-    const busiest = Math.max(...counts);
-    $(root, '#lines-note').textContent =
-      `Busiest line: ${busiest} sprite${busiest === 1 ? '' : 's'}${busiest > SPRITE_LINE_LIMIT ? ` (hardware shows ${SPRITE_LINE_LIMIT})` : ''}.`;
-  }
-
-  // ---- input ----
+// The input tab: a timeline of the buttons held over the last frames, and sub-frame taps.
+function createInputPanel(root: HTMLElement) {
   const timeline = $<HTMLCanvasElement>(root, '#timeline');
-  function drawInput(h: Harness) {
+  return function drawInput(h: Harness) {
     const g = timeline.getContext('2d')!;
     const rowH = timeline.height / INPUT_ROWS.length,
       colW = timeline.width / HISTORY;
@@ -180,11 +203,13 @@ function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sou
     $(root, '#input-now').textContent = JSON.stringify(now);
     $(root, '#input-note').textContent =
       `Last ${Math.min(HISTORY, h.frame)} frames; ${taps} tap${taps === 1 ? '' : 's'} shorter than a frame.`;
-  }
+  };
+}
 
-  // ---- objects ----
+// The objects tab: a grid of the object table's slots and a list of the live objects.
+function createObjectsPanel(root: HTMLElement) {
   const grid = [...root.querySelectorAll<HTMLElement>('.slot')];
-  function drawObjects(h: Harness) {
+  return function drawObjects(h: Harness) {
     const t = h.state.objects;
     const f = t.fields;
     const rows: string[] = [];
@@ -201,11 +226,13 @@ function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sou
     $(root, '#objects-body').innerHTML =
       rows.join('') || '<tr><td colspan="4">No objects</td></tr>';
     $(root, '#objects-note').textContent = `${t.count} of ${t.capacity} slots in use.`;
-  }
+  };
+}
 
-  // ---- sound ----
+// The sound tab: the music and sound effect playing, and which one owns each channel.
+function createSoundPanel(root: HTMLElement) {
   const lamps = [...root.querySelectorAll<HTMLElement>('.lamp')];
-  function drawSound(c: NesConsole) {
+  return function drawSound(c: NesConsole) {
     const m = c.apu.music,
       s = c.apu.sfx;
     $(root, '#music').textContent = m
@@ -218,12 +245,13 @@ function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sou
       const bySfx = !!s && !!(s.mask & (1 << i));
       lamps[i]!.dataset.owner = bySfx ? 'sfx' : m?.playing ? 'music' : 'idle';
     });
-  }
+  };
+}
 
-  // ---- performance ----
-  const perf: number[] = [];
+// The performance tab: a bar per recent animation frame's cost, and its percentiles.
+function createPerfPanel(root: HTMLElement, perf: readonly number[]) {
   const spark = $<HTMLCanvasElement>(root, '#perf');
-  function drawPerf() {
+  return function drawPerf() {
     const g = spark.getContext('2d')!;
     const W = spark.width,
       H = spark.height,
@@ -246,25 +274,35 @@ function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sou
     $(root, '#perf-note').textContent =
       `Median ${q(0.5)} ms, p95 ${q(0.95)} ms, worst ${q(1)} ms of a 16.7 ms frame` +
       (mem ? ` · JS heap ${(mem.usedJSHeapSize / 1e6).toFixed(1)} MB` : '');
-  }
+  };
+}
 
-  let last = 0;
+function createInspector(root: HTMLElement, overlay: HTMLCanvasElement, src: Sources) {
+  const view: View = { open: 'video', last: 0 };
+  wireTabs(root, view);
+  const video = createVideoPanel(root, overlay, view);
+  const drawInput = createInputPanel(root);
+  const drawObjects = createObjectsPanel(root);
+  const drawSound = createSoundPanel(root);
+  const perf: number[] = [];
+  const drawPerf = createPerfPanel(root, perf);
+
   return {
     // Before a frame is drawn.
     prepare() {
-      applySwitches(src.output());
+      video.applySwitches(src.output());
     },
     // After a frame is drawn; `workMs` is what this animation frame cost.
     update(now: number, workMs: number) {
       perf.push(workMs);
       if (perf.length > PERF_SAMPLES) perf.shift();
-      drawOverlay(src.output());
-      if (now - last < UPDATE_MS || document.hidden) return;
-      last = now;
-      if (open === 'video') drawVideo(src.output());
-      else if (open === 'input') drawInput(src.harness());
-      else if (open === 'objects') drawObjects(src.harness());
-      else if (open === 'sound') drawSound(src.output());
+      video.drawOverlay(src.output());
+      if (now - view.last < UPDATE_MS || document.hidden) return;
+      view.last = now;
+      if (view.open === 'video') video.drawVideo(src.output());
+      else if (view.open === 'input') drawInput(src.harness());
+      else if (view.open === 'objects') drawObjects(src.harness());
+      else if (view.open === 'sound') drawSound(src.output());
       else drawPerf();
     },
   };

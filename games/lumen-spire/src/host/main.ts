@@ -77,15 +77,16 @@ const input = bindInput(mapper, {
   },
 });
 
+const bareConsole = () => new NesConsole(SYSTEM_PALETTE, 'four');
 const newConsole = () => {
-  const c = new NesConsole(SYSTEM_PALETTE, 'four');
+  const c = bareConsole();
   prepareConsole(c);
   return c;
 };
 const session = new ReplaySession<State, GameEvent, NesConsole, FrameInput>({
   game: LumenSpire,
   output: newConsole(),
-  createOutput: () => new NesConsole(SYSTEM_PALETTE, 'four'), // a replay restores the console snapshot
+  createOutput: bareConsole, // a replay restores the console snapshot
   seed: crypto.getRandomValues(new Uint32Array(1))[0]!,
   frameMs: 1000 / 60,
   readInput: () => mapper.sampleFrame(),

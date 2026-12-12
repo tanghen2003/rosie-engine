@@ -5,21 +5,29 @@
 import fs from 'node:fs';
 import { GameHarness, encodeTape, recordBehavior } from '@rosie-engine/core';
 import { SnesConsole, observeSnesConsole } from '@rosie-engine/snes';
+import { useSnesRender2d } from '@rosie-engine/snes/render2d';
 import { SaltwindSaga, prepareConsole } from '../../dist/index.js';
 import { createBot } from '../bot.mjs';
 
-function newConsole() {
+function newConsole(path = 'ppu') {
   const c = new SnesConsole();
+  if (path === 'render2d') useSnesRender2d(c);
   prepareConsole(c);
   return c;
 }
 
-function observe(tape) {
-  return recordBehavior(SaltwindSaga, newConsole, tape.seed, tape.inputs, (c, events) =>
-    observeSnesConsole(
-      c,
-      events.map((e) => e.type),
-    ),
+// path: 'ppu' or 'render2d' (useSnesRender2d: render() through a Stage).
+function observe(tape, path = 'ppu') {
+  return recordBehavior(
+    SaltwindSaga,
+    () => newConsole(path),
+    tape.seed,
+    tape.inputs,
+    (c, events) =>
+      observeSnesConsole(
+        c,
+        events.map((e) => e.type),
+      ),
   );
 }
 

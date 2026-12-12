@@ -40,12 +40,23 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
     this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 
+  // Where sprite 0 first hit the background in the last render() (or drawNesTo), or null.
+  sprite0Hit: { x: number; y: number } | null = null;
+  // Another way for render() to draw `frame` (useNesRender2d in @rosie-engine/nes/render2d
+  // sets one), or null for the console's own renderer. Not part of snapshots.
+  renderHook: ((frame: Uint8ClampedArray) => void) | null = null;
+
   // Renders the current video state into `frame` (RGBA, width x height).
   render(): Uint8ClampedArray {
+    if (this.renderHook) {
+      this.renderHook(this.frame);
+      return this.frame;
+    }
     this.renderer.render(this.ppu, this.systemPalette, this.frame, {
       ...this.renderOptions,
       spriteLimit: this.spriteLimit,
     });
+    this.sprite0Hit = this.renderer.sprite0Hit;
     return this.frame;
   }
 

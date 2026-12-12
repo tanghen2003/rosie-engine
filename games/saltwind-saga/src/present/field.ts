@@ -36,10 +36,9 @@ function camera(s: State, width = 256) {
   };
 }
 
-function drawField(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
-  loadField(ppu);
+// Writes the metatiles in view into the BG1 and BG2 maps and scrolls both layers there.
+function drawMap(s: State, ppu: VirtualSnesPpu, cx: number, cy: number) {
   const map = MAPS[s.map];
-  const { px, py, cx, cy } = camera(s, ppu.width);
   // Metatiles in view into the 64x32 maps (positions wrap, like the scroll).
   const mx0 = cx >> 4,
     my0 = cy >> 4;
@@ -72,7 +71,11 @@ function drawField(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
     ppu.bg[l]!.scrollX = cx & 511;
     ppu.bg[l]!.scrollY = cy & 255;
   }
+}
 
+// Draws the player and the villagers as sprites, the lowest on screen in front.
+function drawPeople(s: State, f: Frame, px: number, py: number, cx: number, cy: number) {
+  const map = MAPS[s.map];
   // People, sorted so the lower one is in front (lower OAM index wins).
   const people: { y: number; draw: () => void }[] = [];
   const p = s.player;
@@ -116,31 +119,35 @@ function drawField(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
     if (person.y - cy < -32 || person.y - cy > 240) continue;
     person.draw();
   }
+}
 
-  // Menu: party, gold and items.
-  if (s.menu.open) {
-    f.window(1, 1, 30, 14);
-    s.party.forEach((m, i) => {
-      const y = 2 + i * 4;
-      f.print(3, y, PARTY[m.id].name, 2);
-      f.print(10, y, `Lv ${m.level}`);
-      f.print(3, y + 1, `HP ${String(m.hp).padStart(3)}/${m.maxHp}`, m.hp ? 0 : 1);
-      f.print(17, y + 1, `MP ${String(m.mp).padStart(3)}/${m.maxMp}`, 3);
-      f.print(17, y, `EXP ${m.exp}`, 1);
-    });
-    f.window(1, 16, 30, 7);
-    f.print(3, 17, `Gold ${s.gold}`, 2);
-    f.print(16, 17, MAPS[s.map].name, 3);
-    ITEM_ORDER.forEach((id, i) =>
-      f.print(
-        3 + (i % 2) * 13,
-        19 + (i >> 1),
-        `${ITEMS[id].name} x${s.items[id]}`,
-        s.items[id] ? 0 : 1,
-      ),
-    );
-  }
+// Draws the field menu when it is open: party, gold and items.
+function drawFieldMenu(s: State, f: Frame) {
+  if (!s.menu.open) return;
+  f.window(1, 1, 30, 14);
+  s.party.forEach((m, i) => {
+    const y = 2 + i * 4;
+    f.print(3, y, PARTY[m.id].name, 2);
+    f.print(10, y, `Lv ${m.level}`);
+    f.print(3, y + 1, `HP ${String(m.hp).padStart(3)}/${m.maxHp}`, m.hp ? 0 : 1);
+    f.print(17, y + 1, `MP ${String(m.mp).padStart(3)}/${m.maxMp}`, 3);
+    f.print(17, y, `EXP ${m.exp}`, 1);
+  });
+  f.window(1, 16, 30, 7);
+  f.print(3, 17, `Gold ${s.gold}`, 2);
+  f.print(16, 17, MAPS[s.map].name, 3);
+  ITEM_ORDER.forEach((id, i) =>
+    f.print(
+      3 + (i % 2) * 13,
+      19 + (i >> 1),
+      `${ITEMS[id].name} x${s.items[id]}`,
+      s.items[id] ? 0 : 1,
+    ),
+  );
+}
 
+// In the shrine, sets up color math and returns the HDMA writes that darken the top.
+function shrineAmbience(s: State, ppu: VirtualSnesPpu): HdmaWrite[] {
   // Shrine ambience: subtract a dark blue-grey, strongest at the top of the screen.
   const hdma: HdmaWrite[] = [];
   if (s.map === 'shrine') {
@@ -152,6 +159,15 @@ function drawField(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
     }
   }
   return hdma;
+}
+
+function drawField(s: State, ppu: VirtualSnesPpu, f: Frame): HdmaWrite[] {
+  loadField(ppu);
+  const { px, py, cx, cy } = camera(s, ppu.width);
+  drawMap(s, ppu, cx, cy);
+  drawPeople(s, f, px, py, cx, cy);
+  drawFieldMenu(s, f);
+  return shrineAmbience(s, ppu);
 }
 
 export { drawField, camera };

@@ -21,8 +21,11 @@ const ENTRIES = [
   ['core-retro', 'core', 'retro', '@rosie-engine/core/retro'],
   ['core-lint', 'core', 'lint', '@rosie-engine/core/lint'],
   ['nes', 'nes', 'index', '@rosie-engine/nes'],
+  ['nes-render2d', 'nes', 'render2d', '@rosie-engine/nes/render2d'],
   ['snes', 'snes', 'index', '@rosie-engine/snes'],
+  ['snes-render2d', 'snes', 'render2d', '@rosie-engine/snes/render2d'],
   ['web', 'web', 'index', '@rosie-engine/web'],
+  ['render2d', 'render2d', 'index', '@rosie-engine/render2d'],
 ];
 
 const EXPERIMENTAL = new Set([
@@ -42,6 +45,7 @@ const EXPERIMENTAL = new Set([
   'SpriteAtlas',
   'ChrTileAtlas',
   'NesSpriteRaster',
+  'NesAssets',
   // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
   'SnesColor',
   'SnesConsole',
@@ -57,6 +61,21 @@ const EXPERIMENTAL = new Set([
   'BroadcastLink',
   'DebugOverlay',
   'SaveSlots',
+  // render2d (new; the whole package is experimental until a game ships on it)
+  'Image2d',
+  'BitmapFont',
+  'Stage',
+  'Png',
+  'AssetPack',
+  'AssetBuild',
+  'Camera2d',
+  'Style',
+  'StageGl',
+  'GlPlan',
+  'StageFrame',
+  'StageOptions',
+  'StyleChecker',
+  'SoftwareRenderer',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';

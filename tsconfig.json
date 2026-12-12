@@ -14,10 +14,16 @@
       "path": "packages/web"
     },
     {
+      "path": "packages/render2d"
+    },
+    {
       "path": "games/lumen-spire"
     },
     {
       "path": "games/saltwind-saga"
+    },
+    {
+      "path": "games/glowmoth-hollow"
     }
   ]
 }

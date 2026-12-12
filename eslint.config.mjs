@@ -7,6 +7,13 @@ const gameCode = {
   message: 'Engine packages must not import game code.',
 };
 
+// Code length (CLAUDE.md): the hard limits, lines as written, comments included.
+const LENGTH_OPTIONS = { skipBlankLines: false, skipComments: false };
+const lengthRules = (fn, file) => ({
+  'max-lines-per-function': ['error', { max: fn, IIFEs: true, ...LENGTH_OPTIONS }],
+  'max-lines': ['error', { max: file, ...LENGTH_OPTIONS }],
+});
+
 export default tseslint.config(
   { ignores: ['**/dist/**', 'node_modules/**', 'coverage/**', 'out/**'] },
   ...tseslint.configs.recommended,
@@ -139,8 +146,54 @@ export default tseslint.config(
       ],
     },
   },
+  // Glowmoth Hollow layers: content ← sim ← present ← host.
+  {
+    files: ['games/glowmoth-hollow/src/content/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['../*', '@rosie-engine/*'], message: 'content is data: no imports.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['games/glowmoth-hollow/src/sim/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../present/*', '../host/*', '../game.js', '../index.js'],
+              message: 'sim must not depend on present or host.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['games/glowmoth-hollow/src/present/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../host/*', '../game.js', '../index.js'],
+              message: 'present must not depend on host.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Determinism: simulation code must give the same result in every engine. The engine's
-  // own core and nes code follows the same rules, except two host-side modules: ReplaySession
+  // own core, nes, snes and render2d code follows the same rules, except two host-side modules: ReplaySession
   // reads the wall clock on purpose (to spread verification work across frames), and
   // SpriteAtlas creates canvases to draw sprite sheets.
   {
@@ -148,12 +201,21 @@ export default tseslint.config(
       'packages/core/src/**/*.ts',
       'packages/nes/src/**/*.ts',
       'packages/snes/src/**/*.ts',
+      'packages/render2d/src/**/*.ts',
       'games/lumen-spire/src/sim/**/*.ts',
       'games/lumen-spire/src/game.ts',
       'games/saltwind-saga/src/sim/**/*.ts',
       'games/saltwind-saga/src/game.ts',
+      'games/glowmoth-hollow/src/sim/**/*.ts',
+      'games/glowmoth-hollow/src/game.ts',
     ],
     ignores: ['packages/core/src/ReplaySession.ts', 'packages/nes/src/SpriteAtlas.ts'],
     rules: DETERMINISM_RULES,
+  },
+  // Code length: content data files are exempt.
+  {
+    files: ['packages/*/src/**/*.ts', 'games/*/src/**/*.ts'],
+    ignores: ['games/*/src/content/**'],
+    rules: lengthRules(100, 800),
   },
 );
