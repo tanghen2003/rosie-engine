@@ -56,10 +56,14 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
 #hw-sfx-log .replaced{color:#f8d878}
 #attr-grid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:auto}
 #attr-grid[hidden]{display:none}
+#hw-rows{white-space:pre-line;font-size:14px;color:var(--ink);margin:0 0 8px}
+.window.overscan::before,.window.overscan::after{content:"";position:absolute;left:0;right:0;height:3.3334%;background:#000;z-index:2;pointer-events:none}
+.window.overscan::before{top:0}
+.window.overscan::after{bottom:0}
 #hw-stats,#hw-cpu-stats{white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink);margin:0 0 10px}
 .opts{display:grid;gap:6px;margin:0;border:0;padding:0}
 .opts legend{font-size:13px;color:var(--dim);padding:0;margin-bottom:4px}
-.opts label{display:flex;gap:10px;align-items:center;min-height:32px;cursor:pointer}
+.opts label,.look{display:flex;gap:10px;align-items:center;min-height:32px;cursor:pointer}
 .opts input{width:20px;height:20px;accent-color:var(--glow)}
 .opts input:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
 </style>
@@ -112,6 +116,18 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
         <fieldset class="opts">
           <legend>Each 16x16 block shares one of 4 palettes</legend>
           <label><input type="checkbox" id="hw-attr"> Show the blocks and their palettes</label>
+        </fieldset>
+        <h3 class="sub">Scrolling</h3>
+        <label class="look"><input type="checkbox" id="hw-look"> Look up at the sky (pans the view up and back)</label>
+        <p id="hw-rows" aria-live="off"></p>
+        <fieldset class="opts">
+          <legend>Nametable VRAM on the cartridge</legend>
+          <label><input type="radio" name="vram" value="two" checked> Two nametables (30 rows: an edge goes wrong)</label>
+          <label><input type="radio" name="vram" value="four"> Four-screen (60 rows, extra VRAM: no errors)</label>
+        </fieldset>
+        <fieldset class="opts">
+          <legend>A TV cut off the picture's edges</legend>
+          <label><input type="checkbox" id="hw-overscan"> Hide the top and bottom 8 lines (overscan)</label>
         </fieldset>
         <h3 class="sub">CPU</h3>
         <canvas id="hw-cpu" width="240" height="48" aria-label="Estimated CPU cycles of recent frames"></canvas>

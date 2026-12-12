@@ -1,14 +1,18 @@
-// The score line and the title / result banners, written into the overlay (nametable 2)
-// and placed on screen with scroll splits: the score line stays put while the garden
-// scrolls under it, as on the hardware.
-import { ScrollSplit, TileLayer, VirtualPpu } from '@rosie-engine/nes';
+// The score line.
+//
+// The score line is plane rows 0-1, shown on scanlines 0-15 with the garden below it on a
+// scroll split, so it stays put while the garden scrolls. Its text is on row 1: row 0 is
+// the first 8 scanlines, which many TVs cut off (overscan). While the view pans into the
+// morning sky the garden needs every plane row, so the score line is not shown.
+import { TileLayer, VirtualPpu } from '@rosie-engine/nes';
 import { textTiles } from '../content/art.js';
 import { SCREEN } from '../content/tuning.js';
 import { Phase, State } from '../sim/state.js';
 import { isDawn } from '../sim/night.js';
-import { COLUMNS, OVERLAY_Y } from './console.js';
+import { COLUMNS } from './console.js';
+import { SKY_PALETTE, planeRows, wrapRow } from './world.js';
 
-const BANNER_Y = OVERLAY_Y + 10; // overlay rows 40-44
+const HUD_ROW = 1;
 
 const center = (text: string) => {
   const pad = Math.max(0, Math.floor((COLUMNS - text.length) / 2));
@@ -24,41 +28,18 @@ function hudText(s: State): string {
   return center(`CAUGHT ${digits(s.caught, 3)}  ${label} ${time}  BEST ${digits(s.best, 3)}`);
 }
 
-// The banner lines for the current phase, or null during play. The prompt blinks.
-function bannerText(s: State): string[] | null {
-  const blink = (s.tick >> 5) & 1;
-  if (s.phase === Phase.Title)
-    return ['', 'FIREFLY NIGHT', '', blink ? '' : 'PRESS JUMP TO START', ''];
-  if (s.phase === Phase.Result)
-    return [
-      '',
-      `${s.caught} FIREFLIES CAUGHT`,
-      '',
-      s.timer || blink ? '' : 'JUMP FOR ANOTHER NIGHT',
-      '',
-    ];
-  return null;
-}
-
-// Plane y for a scanline: split.y + line. The garden's plane rows match screen rows.
-function splitsFor(camX: number, banner: boolean): ScrollSplit[] {
-  const garden = { x: camX, y: 0 };
-  const splits: ScrollSplit[] = [{ line: SCREEN.hudLines, ...garden }];
-  if (banner)
-    splits.push(
-      { line: SCREEN.bannerTop, x: 0, y: BANNER_Y * 8 - SCREEN.bannerTop },
-      { line: SCREEN.bannerBottom, ...garden },
-    );
-  return splits;
-}
-
 function drawField(ppu: VirtualPpu, s: State) {
   const bg = new TileLayer(ppu);
-  bg.setRow(0, OVERLAY_Y, textTiles(hudText(s)));
-  const banner = bannerText(s);
-  if (banner) banner.forEach((t, i) => bg.setRow(0, BANNER_Y + i, textTiles(center(t))));
-  ppu.setScroll(0, OVERLAY_Y * 8); // scanlines above the first split: the score line
-  ppu.setScrollSplits(splitsFor(s.camX, !!banner));
+  if (s.camY !== 0) {
+    ppu.setScroll(s.camX, wrapRow(s.camY, planeRows(s) * 8));
+    ppu.setScrollSplits([]);
+    return;
+  }
+  bg.fill(0, 0, COLUMNS, 1, textTiles(' ')[0]!);
+  bg.setRow(0, HUD_ROW, textTiles(hudText(s)));
+  bg.fillPalette(0, 0, COLUMNS, 2, SKY_PALETTE);
+  ppu.setScroll(0, 0); // scanlines 0-15: the score line
+  ppu.setScrollSplits([{ line: SCREEN.hudLines, x: s.camX, y: 0 }]);
 }
 
-export { hudText, bannerText, splitsFor, drawField };
+export { hudText, drawField };

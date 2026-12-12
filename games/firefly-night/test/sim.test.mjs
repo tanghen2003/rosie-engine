@@ -18,6 +18,7 @@ import {
   ROUND,
   SCREEN,
   SUB,
+  SUNRISE,
   WORLD,
 } from '../dist/content/tuning.js';
 
@@ -139,11 +140,18 @@ const started = (seed = 1) => {
   const s = createState(2);
   eq(
     s.settings,
-    { spriteLimit: true, flicker: 1, slowdown: true },
-    'defaults: hardware limit, alternate, slowdown',
+    { spriteLimit: true, flicker: 1, slowdown: true, fourScreen: false, lookUp: false },
+    'defaults: hardware limit, alternate, slowdown, two nametables',
   );
-  step(s, { held: 0, commands: ['limit-off', 'flicker-rotate', 'slowdown-off', 'something-else'] });
-  eq(s.settings, { spriteLimit: false, flicker: 2, slowdown: false }, 'commands apply');
+  step(s, {
+    held: 0,
+    commands: ['limit-off', 'flicker-rotate', 'slowdown-off', 'vram-four', 'something-else'],
+  });
+  eq(
+    s.settings,
+    { spriteLimit: false, flicker: 2, slowdown: false, fourScreen: true, lookUp: false },
+    'commands apply',
+  );
   step(s, press(Start));
   eq(s.settings.flicker, 2, 'settings carry over into the night');
 }
@@ -223,6 +231,36 @@ const started = (seed = 1) => {
   for (let i = 0; i < ROUND.resultWait; i++) step(s, idle);
   eq(step(s, press(Start)), [{ type: 'start', round: 2 }], 'another night');
   eq([s.caught, s.best, s.timer], [0, 7, ROUND.frames], 'fresh round, best kept');
+}
+
+// 9. The view pans up into the morning after a night, and comes back down when the next
+//    night starts, while the child can already play.
+{
+  const s = started(5);
+  step(s, { held: 0, commands: ['slowdown-off'] });
+  s.moths.clear();
+  s.timer = 1;
+  step(s, idle);
+  eq([s.phase, s.camY], [2, -SUNRISE.up], 'the result screen starts the pan');
+  for (let i = 0; i < 200; i++) step(s, idle);
+  eq(s.camY, -SUNRISE.height, 'the view rests in the morning sky');
+  step(s, press(Start));
+  eq([s.phase, s.camY], [1, -SUNRISE.height + SUNRISE.down], 'the next night pans back down');
+  for (let i = 0; i < 100; i++) step(s, { held: Right });
+  eq(s.camY, 0, 'on the garden again');
+  ok(s.player.x > PLAYER.startX * SUB, 'the child ran during the pan');
+}
+
+// 10. The look-up switch pans the same way at any time, and back when it is turned off.
+{
+  const s = createState(6);
+  step(s, { held: 0, commands: ['look-up'] });
+  eq(s.camY, -SUNRISE.up, 'looking up starts the pan on the title screen');
+  for (let i = 0; i < 300; i++) step(s, idle);
+  eq(s.camY, -SUNRISE.height, 'and stops in the morning sky');
+  step(s, { held: 0, commands: ['look-down'] });
+  for (let i = 0; i < 300; i++) step(s, idle);
+  eq(s.camY, 0, 'turning it off brings the view back');
 }
 
 console.log(`PASS sim (${checks} checks)`);

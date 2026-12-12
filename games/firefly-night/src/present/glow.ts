@@ -13,7 +13,7 @@ const GLOW_PALETTE = 3;
 type Glow = { bx: number; by: number; level: (typeof GLOW)[number] } | null;
 
 function glowOf(s: State): Glow {
-  if (s.phase === Phase.Title) return null;
+  if (s.phase !== Phase.Play) return null; // the jar is put away on the title and result screens
   let level = null;
   for (const g of GLOW) if (s.caught >= g.from) level = g;
   if (!level) return null;

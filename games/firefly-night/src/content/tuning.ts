@@ -6,9 +6,8 @@ export const SUB = 256;
 
 export const SCREEN = {
   width: 256,
+  height: 240,
   hudLines: 16, // scanlines 0-15 show the score line
-  bannerTop: 80, // scanlines 80-119 show the title and result banners
-  bannerBottom: 120,
   groundRow: 26, // tile rows 26-29 are the ground
   groundY: 208, // px: the child's feet rest here
   bushRow: 24, // tile rows 24-25: bushes on the ground
@@ -85,10 +84,25 @@ export const MOTHS = {
 // Bushes on the ground (tile columns of their left half); fireflies come out of them.
 export const BUSHES = [4, 16, 26, 38, 50, 62, 74, 88];
 
+// Tall trees: a 2-column trunk from the ground up to a 6x4-tile crown whose top row is
+// `top` (negative rows are above the night garden, in the morning sky). Columns are even,
+// so trunks and crowns fill whole 16x16 blocks.
+export const TREES = [
+  { column: 10, top: -14 },
+  { column: 32, top: -4 },
+  { column: 56, top: -20 },
+  { column: 80, top: 2 },
+];
+
 export const ROUND = {
   frames: 90 * 60, // one night: 90 seconds
-  resultWait: 60, // frames before the result screen accepts a restart
+  resultWait: 80, // frames before the result screen accepts a restart
 };
+
+// When the night ends the view pans up into the morning sky (`height` px at `up` px a
+// frame), and when the next night starts it comes back down (`down` px a frame). The
+// panel's "look up" switch pans the same way at any time.
+export const SUNRISE = { height: 160, up: 1, down: 2 };
 
 // The CPU budget for slowdown. The engine runs no 6502; each logic frame's work is
 // estimated as base + count x weight (core's estimateWorkload) in NES CPU cycles, and a

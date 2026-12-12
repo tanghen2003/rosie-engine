@@ -15,7 +15,11 @@ breaking changes are listed under **Breaking**.
   keeps the hardware limits on. Scanlines with more than 8 sprites drop the rest, sprites
   take turns (flicker), OAM fills at dawn, a crowded night slows down through
   `CycleBudget`, the jar's light grows by 16x16 palette blocks, the score line sits on a
-  scroll split, and sound effects take music channels through the APU's one effect voice.
+  scroll split, panning up the trees into the morning sky (after a night or with the panel's look-up
+  switch) shows the wrong row at one edge (the plane is
+  30 rows with vertical mirroring; a four-screen switch gives it 60 and no errors), and
+  sound effects take music channels through the
+  APU's one effect voice.
   A panel beside the screen shows the limits and switches them; the switches are host
   commands in the tape. Golden tapes (`npm run golden:firefly`), README pictures
   (`npm run media`) and a README section on which limits are modelled and which are not.

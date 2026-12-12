@@ -42,6 +42,16 @@ const GLOW = [
   { from: 120, bright: 1, dim: 3, colors: [0x0c, 0x1c, 0x3c] },
 ] as const;
 
+// The morning: palette 3 for the sun when the jar gives no light, and the backdrop (the
+// sky behind every tile) by how far the view has panned up (`from` px).
+const SUN_COLORS = [0x27, 0x37, 0x38] as const;
+const MORNING = [
+  { from: 0, backdrop: 0x0f },
+  { from: 48, backdrop: 0x02 },
+  { from: 96, backdrop: 0x12 },
+  { from: 144, backdrop: 0x22 },
+] as const;
+
 // Background tile numbers (pattern table 0).
 const BG = {
   sky: 0,
@@ -57,7 +67,19 @@ const BG = {
   glowBright: 10, // ... or colour 2, nearer the jar
   glowDimStar: 11,
   glowBrightStar: 12,
+  sun: 13, // 4x4 tiles, 13-28, row by row; palette 3 with SUN_COLORS
   font: 32, // glyph i is tile 32 + i, in FONT_CHARS order
+  trunkLeft: 80, // palette 0: bark (brown) with moss (dark green)
+  trunkRight: 81,
+  leaves: 82, // palette 0: the crown (dark and light green)
+  leavesLeft: 83, // the crown's rounded top corners
+  leavesRight: 84,
+  cloudTopLeft: 85, // palette 2: a 4x2-tile cloud (grey and white)
+  cloudTop: 86,
+  cloudTopRight: 87,
+  cloudBottomLeft: 88,
+  cloudBottom: 89,
+  cloudBottomRight: 90,
 } as const;
 
 // Sprite tile numbers (pattern table 1). Each child frame is four tiles: top-left,
@@ -83,8 +105,154 @@ const glowStar = (fill: string) => [
   fill.repeat(8),
 ];
 
+// The sun, 32x32: a pale core, a glow and an orange rim.
+const SUN = [
+  '................................',
+  '...........1111111111...........',
+  '........1111111111111111........',
+  '.......111122222222221111.......',
+  '......11122222222222222111......',
+  '.....1112222222222222222111.....',
+  '....112222223333333322222211....',
+  '...11122223333333333332222111...',
+  '..1112222333333333333332222111..',
+  '..1122223333333333333333222211..',
+  '..1122233333333333333333322211..',
+  '.112222333333333333333333222211.',
+  '.112223333333333333333333322211.',
+  '.112223333333333333333333322211.',
+  '.112223333333333333333333322211.',
+  '.112223333333333333333333322211.',
+  '.112223333333333333333333322211.',
+  '.112223333333333333333333322211.',
+  '.112223333333333333333333322211.',
+  '.112223333333333333333333322211.',
+  '.112222333333333333333333222211.',
+  '..1122233333333333333333322211..',
+  '..1122223333333333333333222211..',
+  '..1112222333333333333332222111..',
+  '...11122223333333333332222111...',
+  '....112222223333333322222211....',
+  '.....1112222222222222222111.....',
+  '......11122222222222222111......',
+  '.......111122222222221111.......',
+  '........1111111111111111........',
+  '...........1111111111...........',
+  '................................',
+];
+
 const BG_TILES: Record<number, string[]> = {
   [BG.sky]: Array(8).fill('........'),
+  [BG.trunkLeft]: [
+    '.3333133',
+    '.3313333',
+    '.3333333',
+    '.1333313',
+    '.3333333',
+    '.3331333',
+    '.3133333',
+    '.3333331',
+  ],
+  [BG.trunkRight]: [
+    '3333331.',
+    '3133333.',
+    '3333313.',
+    '3333333.',
+    '3313333.',
+    '3333331.',
+    '1333333.',
+    '3333133.',
+  ],
+  [BG.leaves]: [
+    '22122222',
+    '22222122',
+    '12222222',
+    '22221222',
+    '22222212',
+    '21222222',
+    '22222122',
+    '22122222',
+  ],
+  [BG.leavesLeft]: [
+    '......11',
+    '....1122',
+    '...12222',
+    '..122212',
+    '.1222222',
+    '.1221222',
+    '12222222',
+    '12222122',
+  ],
+  [BG.leavesRight]: [
+    '11......',
+    '2211....',
+    '22221...',
+    '212221..',
+    '2222221.',
+    '2212221.',
+    '22222221',
+    '22122221',
+  ],
+  [BG.cloudTopLeft]: [
+    '........',
+    '........',
+    '.....222',
+    '...22333',
+    '..233333',
+    '.2333333',
+    '23333333',
+    '23333333',
+  ],
+  [BG.cloudTop]: [
+    '...2222.',
+    '.223333.',
+    '23333332',
+    '33333333',
+    '33333333',
+    '33333333',
+    '33333333',
+    '33333333',
+  ],
+  [BG.cloudTopRight]: [
+    '........',
+    '........',
+    '222.....',
+    '3332....',
+    '333332..',
+    '3333332.',
+    '33333332',
+    '33333332',
+  ],
+  [BG.cloudBottomLeft]: [
+    '23333333',
+    '23333333',
+    '.2333333',
+    '..222222',
+    '........',
+    '........',
+    '........',
+    '........',
+  ],
+  [BG.cloudBottom]: [
+    '33333333',
+    '33333333',
+    '33333333',
+    '22222222',
+    '........',
+    '........',
+    '........',
+    '........',
+  ],
+  [BG.cloudBottomRight]: [
+    '33333332',
+    '33333332',
+    '3333332.',
+    '222222..',
+    '........',
+    '........',
+    '........',
+    '........',
+  ],
   [BG.glowDim]: Array(8).fill('11111111'),
   [BG.glowBright]: Array(8).fill('22222222'),
   [BG.glowDimStar]: glowStar('1'),
@@ -334,7 +502,7 @@ const FONT = [
 ];
 function glyphTile(spec: string): string[] {
   const g = spec.split(' ');
-  const px = Array.from({ length: 8 }, () => Array<string>(8).fill('1'));
+  const px = Array.from({ length: 8 }, () => Array<string>(8).fill('.'));
   g.forEach((row, y) =>
     [...row].forEach((c, x) => {
       if (c !== '3') return;
@@ -347,6 +515,11 @@ function glyphTile(spec: string): string[] {
   return px.map((r) => r.join(''));
 }
 FONT.forEach((spec, i) => (BG_TILES[BG.font + i] = glyphTile(spec)));
+for (let ty = 0; ty < 4; ty++)
+  for (let tx = 0; tx < 4; tx++)
+    BG_TILES[BG.sun + ty * 4 + tx] = SUN.slice(ty * 8, ty * 8 + 8).map((r) =>
+      r.slice(tx * 8, tx * 8 + 8),
+    );
 
 // Every drawn tile by pattern table: 0 = background, 1 = sprites.
 const TILES = { background: BG_TILES, sprites: SPRITE_TILES } as const;
@@ -358,4 +531,16 @@ function textTiles(text: string): number[] {
   });
 }
 
-export { Rgb, SYSTEM_PALETTE, PALETTES, GLOW, TILES, BG, SPR, textTiles, FONT_CHARS };
+export {
+  Rgb,
+  SYSTEM_PALETTE,
+  PALETTES,
+  GLOW,
+  SUN_COLORS,
+  MORNING,
+  TILES,
+  BG,
+  SPR,
+  textTiles,
+  FONT_CHARS,
+};

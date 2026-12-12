@@ -18,9 +18,17 @@ const enum Flicker {
   Rotate = 2,
 }
 
-// The hardware settings the page can change. They are part of the state (set by host
-// commands in the input), so a replay shows the same picture.
-type Settings = { spriteLimit: boolean; flicker: Flicker; slowdown: boolean };
+// The settings the page can change. They are part of the state (set by host commands in
+// the input), so a replay shows the same picture. `fourScreen`: the cartridge adds 2 KB of
+// VRAM, so the scroll plane is 60 tile rows tall instead of 30. `lookUp`: the view pans up
+// into the morning sky, as after a night, to show the vertical scroll at any time.
+type Settings = {
+  spriteLimit: boolean;
+  flicker: Flicker;
+  slowdown: boolean;
+  fourScreen: boolean;
+  lookUp: boolean;
+};
 const COMMANDS: Record<string, Partial<Settings>> = {
   'limit-on': { spriteLimit: true },
   'limit-off': { spriteLimit: false },
@@ -29,6 +37,10 @@ const COMMANDS: Record<string, Partial<Settings>> = {
   'flicker-rotate': { flicker: Flicker.Rotate },
   'slowdown-on': { slowdown: true },
   'slowdown-off': { slowdown: false },
+  'vram-two': { fourScreen: false },
+  'vram-four': { fourScreen: true },
+  'look-up': { lookUp: true },
+  'look-down': { lookUp: false },
 };
 
 // What happened during a step; `present` turns these into sound.
@@ -84,6 +96,7 @@ type State = {
   swarmTimer: number;
   mothTimer: number;
   camX: number; // px: the world x shown at the left edge of the screen
+  camY: number; // px: the world y shown at the top; 0 in the night, negative above it
   cpu: CycleBudgetSnapshot; // see cpu.ts
   cycles: number; // estimated cycles of the logic frame being run (or waited for)
   extraCycles: number; // one-off work added to the next logic frame
@@ -159,7 +172,14 @@ function createState(seed: number): State {
     tick: 0,
     phase: Phase.Title,
     camX: 0,
-    settings: { spriteLimit: true, flicker: Flicker.Alternate, slowdown: true },
+    camY: 0,
+    settings: {
+      spriteLimit: true,
+      flicker: Flicker.Alternate,
+      slowdown: true,
+      fourScreen: false,
+      lookUp: false,
+    },
     flies: defineObjectTable(FLIES.capacity, flySchema),
     sparks: defineObjectTable(FLIES.sparkCapacity, sparkSchema),
     moths: defineObjectTable(MOTHS.capacity, mothSchema),

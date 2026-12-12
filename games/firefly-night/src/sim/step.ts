@@ -7,7 +7,7 @@ import { NES_PAD } from '@rosie-engine/nes';
 import { CPU, ROUND } from '../content/tuning.js';
 import { GameEvent, Phase, State, applyCommands, setupRound } from './state.js';
 import { movePlayer } from './player.js';
-import { moveCamera } from './camera.js';
+import { moveCamera, panCamera } from './camera.js';
 import { updateNight } from './night.js';
 import { catchFlies, moveFlies, spawnFlies, updateSparks } from './flies.js';
 import { updateMoths } from './moths.js';
@@ -88,6 +88,7 @@ function step(s: State, input: FrameInput): GameEvent[] {
       else if (go) start(s, events, s.round + 1);
       break;
   }
+  panCamera(s);
   updateSparks(s);
   return events;
 }

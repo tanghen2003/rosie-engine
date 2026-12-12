@@ -26,13 +26,15 @@ function observe(tape) {
 }
 
 // The bot plays a whole night with the hardware panel's switches changed on the way: the
-// limit, the flicker modes and slowdown.
+// limit, the flicker modes, slowdown and the cartridge's VRAM. The pan into the morning
+// starts with four nametables and ends with two, so both kinds of plane are recorded.
 const SWITCHES = {
   900: ['flicker-rotate'],
   1500: ['limit-off'],
   2100: ['limit-on', 'flicker-off'],
   2700: ['flicker-alternate', 'slowdown-off'],
   3300: ['slowdown-on'],
+  3900: ['vram-four'],
 };
 function botTape() {
   const h = new GameHarness(FireflyNight, newConsole(), 0x6e0);
@@ -40,7 +42,8 @@ function botTape() {
   for (let f = 0; left !== 0; f++) {
     const input = bot(h.state, f);
     if (SWITCHES[f]) input.commands = SWITCHES[f];
-    if (h.advance(input).some((e) => e.type === 'end')) left = 90;
+    if (left === 120) input.commands = ['vram-two']; // halfway up the pan
+    if (h.advance(input).some((e) => e.type === 'end')) left = 200; // the whole pan (160 frames) and the rest
     if (left > 0) left--;
   }
   return h.tape;

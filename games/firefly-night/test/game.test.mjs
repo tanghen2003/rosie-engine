@@ -12,6 +12,7 @@ import { present } from '../dist/present/present.js';
 import { createState } from '../dist/sim/state.js';
 import { step } from '../dist/sim/step.js';
 import { GLOW } from '../dist/content/art.js';
+import { columnTile } from '../dist/present/world.js';
 import { ROUND } from '../dist/content/tuning.js';
 import { bot } from './bot.mjs';
 
@@ -214,6 +215,54 @@ eq(
   ok(counts[1].blocks > counts[0].blocks, 'more fireflies light more blocks');
   eq(counts[2].blocks, counts[1].blocks, 'level 2 is the same blocks, brighter');
   ok(counts[3].blocks > counts[2].blocks, 'the fullest jar lights the most blocks');
+}
+
+// 7. Panning: the plane is 30 rows, so off a tile boundary the top and bottom rows on
+//    screen share one plane row. The row coming into view wins it; the other edge shows
+//    its tiles. The score line is not shown during the pan, and the banner is written
+//    only on rows on screen.
+{
+  const c = newConsole();
+  const bg = new TileLayer(c.ppu);
+  const s = createState(4);
+  step(s, { held: 8, edges: [{ button: 8, down: true }] });
+  const first = (s.camX >> 3) & ~1;
+  const tilesOf = (row) =>
+    Array.from({ length: 34 }, (_, i) => bg.get(first + i, ((row % 30) + 30) % 30));
+  const world = (row) => Array.from({ length: 34 }, (_, i) => columnTile(first + i, row, -1000));
+
+  present(s, [], c);
+  eq(c.ppu.scrollSplits.length, 1, 'the score line is on a split over the garden');
+  eq(tilesOf(29), world(29), 'on the garden, the bottom row is soil');
+
+  s.phase = 2; // the result screen: panning up, new rows come in at the top
+  s.camY = -4;
+  present(s, [], c);
+  eq(c.ppu.scrollSplits.length, 0, 'no score line during the pan');
+  eq(tilesOf(29), world(-1), 'panning up: the bottom edge shows the incoming top row');
+  s.camY = -8;
+  present(s, [], c);
+  eq(tilesOf(29), world(-1), 'on a tile boundary only 30 rows show: no shared row');
+  const banner = bg.get(first + 8, 20);
+  ok(banner === world(20)[8], 'the result banner is not written over row 20 (it is off screen)');
+
+  s.phase = 1; // the next night: panning down, new rows come in at the bottom
+  s.camY = -36;
+  present(s, [], c);
+  eq(tilesOf(25), world(25), 'panning down: the top edge shows the incoming bottom row');
+  ok(
+    world(25).some((t, i) => t !== world(-5)[i]),
+    'and those differ from the row that belongs there',
+  );
+
+  // Four-screen: 60 rows of VRAM, so each row on screen has its own.
+  s.settings.fourScreen = true;
+  present(s, [], c);
+  eq(c.ppu.mirroring, 'four', 'the four-screen setting switches the mirroring');
+  const own = (row) =>
+    Array.from({ length: 34 }, (_, i) => bg.get(first + i, ((row % 60) + 60) % 60));
+  eq([own(-5), own(25)], [world(-5), world(25)], 'four-screen: both edges show their own rows');
+  eq(c.ppu.scrollY, 60 * 8 - 36, 'the scroll wraps at 480 lines');
 }
 
 console.log(

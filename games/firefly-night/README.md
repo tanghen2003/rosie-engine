@@ -19,13 +19,20 @@ Each limit shows up on its own as the night fills:
   the child: it grows a block at a time as the jar fills, and gets brighter by a palette
   swap.
 - **Scroll splits.** The score line stays put over the scrolling garden.
+- **Two nametables.** With vertical mirroring the plane is only 30 tile rows tall. When
+  the night ends (or any time, with the panel's "look up" switch) the view pans slowly up
+  the tall trees into the morning sky; off a tile boundary 31 rows are on
+  screen, so the top and bottom rows share one in VRAM, and the edge away from the scroll
+  shows the wrong tiles and colours. A TV's overscan hid most of it (the panel can too). A
+  few cartridges carried 2 KB of VRAM of their own (four-screen): switch to it in the
+  panel and the same pan has no errors.
 - **One effect voice.** A sound effect cuts off a weaker one or is refused, and silences
   the music on the channels it takes.
 
 The Hardware panel beside the screen charts sprites per scanline (level with the screen),
 OAM use, each frame's estimated cycles and lag frames, and who has each sound channel. It
-can switch the sprite limit, the flicker order and slowdown, and lay the attribute grid
-over the screen. The switches go into the recorded input as host commands, so replays and
+can switch the sprite limit, the flicker order, slowdown and the cartridge's VRAM, lay
+the attribute grid over the screen, and hide the top and bottom 8 lines as a TV did. The switches go into the recorded input as host commands, so replays and
 Verify show them on the same frame.
 
 ```sh

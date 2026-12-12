@@ -38,7 +38,8 @@ function childFrame(s: State): number {
 function child(s: State): Drawn | null {
   if (s.phase === Phase.Title || (s.player.safe >> 2) & 1) return null;
   const x = Math.floor(s.player.x / SUB) + PLAYER.size / 2 - s.camX,
-    y = Math.floor(s.player.y / SUB);
+    y = Math.floor(s.player.y / SUB) - s.camY;
+  if (y - PLAYER.size >= SCREEN.height) return null;
   return { x, y, parts: childParts(childFrame(s)), palette: 0, flipX: s.player.facingLeft };
 }
 
@@ -46,8 +47,10 @@ function child(s: State): Drawn | null {
 function objects(s: State): Drawn[] {
   const out: Drawn[] = [];
   const at = (x: number, y: number, width: number, d: Omit<Drawn, 'x' | 'y'>) => {
-    const sx = Math.floor(x / SUB) - s.camX;
-    if (sx >= 0 && sx <= SCREEN.width - width) out.push({ x: sx, y: Math.floor(y / SUB), ...d });
+    const sx = Math.floor(x / SUB) - s.camX,
+      sy = Math.floor(y / SUB) - s.camY;
+    if (sx >= 0 && sx <= SCREEN.width - width && sy < SCREEN.height)
+      out.push({ x: sx, y: sy, ...d });
   };
   const m = s.moths.fields;
   s.moths.forEachActive(0, MOTHS.capacity - 1, (i) => {
