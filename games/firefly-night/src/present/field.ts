@@ -19,14 +19,14 @@ const digits = (n: number, w: number) => String(Math.min(n, 10 ** w - 1)).padSta
 function hudText(s: State): string {
   const seconds = Math.ceil(s.timer / 60);
   const time = s.phase === Phase.Play ? digits(seconds, 2) : '--';
-  const label = isDawn(s) && (s.frame >> 4) & 1 ? 'DAWN' : 'TIME';
+  const label = isDawn(s) && (s.tick >> 4) & 1 ? 'DAWN' : 'TIME';
   // 29 characters, so column 0 (hidden by the left-edge mask) stays blank.
   return center(`CAUGHT ${digits(s.caught, 3)}  ${label} ${time}  BEST ${digits(s.best, 3)}`);
 }
 
 // The banner lines for the current phase, or null during play. The prompt blinks.
 function bannerText(s: State): string[] | null {
-  const blink = (s.frame >> 5) & 1;
+  const blink = (s.tick >> 5) & 1;
   if (s.phase === Phase.Title)
     return ['', 'FIREFLY NIGHT', '', blink ? '' : 'PRESS JUMP TO START', ''];
   if (s.phase === Phase.Result)

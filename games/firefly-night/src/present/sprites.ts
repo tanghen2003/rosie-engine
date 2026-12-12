@@ -66,11 +66,12 @@ function objects(s: State): Drawn[] {
   return out;
 }
 
-// The objects in this frame's OAM order.
+// The objects in this frame's OAM order. It follows logic frames (`tick`), so a lag frame
+// shows the same sprites as the frame before: the picture holds.
 function flickerOrder(s: State, list: Drawn[]): Drawn[] {
-  if (s.settings.flicker === Flicker.Alternate && s.frame & 1) return list.reverse();
+  if (s.settings.flicker === Flicker.Alternate && s.tick & 1) return list.reverse();
   if (s.settings.flicker === Flicker.Rotate && list.length) {
-    const start = (s.frame * 7) % list.length;
+    const start = (s.tick * 7) % list.length;
     return [...list.slice(start), ...list.slice(0, start)];
   }
   return list;

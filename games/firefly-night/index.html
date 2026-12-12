@@ -47,7 +47,9 @@ h2{font-size:17px;margin:0 0 10px;color:var(--glow)}
 #lines{width:100%;height:100%;aspect-ratio:auto;border-radius:6px;background:#05070c;box-shadow:0 0 0 4px #020402}
 .lines-note{font-size:13px;color:var(--dim);margin:8px 2px 0}
 .lines-note i{display:inline-block;width:10px;height:10px;margin:0 4px 0 8px;vertical-align:-1px}
-#hw-stats{white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink);margin:0 0 10px}
+h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
+#hw-cpu{width:100%;height:48px;aspect-ratio:auto;background:#05070c;border-radius:4px;border:1px solid #ffffff1a;margin-bottom:6px}
+#hw-stats,#hw-cpu-stats{white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink);margin:0 0 10px}
 .opts{display:grid;gap:6px;margin:0;border:0;padding:0}
 .opts legend{font-size:13px;color:var(--dim);padding:0;margin-bottom:4px}
 .opts label{display:flex;gap:10px;align-items:center;min-height:32px;cursor:pointer}
@@ -98,6 +100,13 @@ h2{font-size:17px;margin:0 0 10px;color:var(--glow)}
           <label><input type="radio" name="flicker" value="0"> Same sprites drop out</label>
           <label><input type="radio" name="flicker" value="1" checked> Flicker: alternate frames</label>
           <label><input type="radio" name="flicker" value="2"> Flicker: rotate</label>
+        </fieldset>
+        <h3 class="sub">CPU</h3>
+        <canvas id="hw-cpu" width="240" height="48" aria-label="Estimated CPU cycles of recent frames"></canvas>
+        <p id="hw-cpu-stats" aria-live="off"></p>
+        <fieldset class="opts">
+          <legend>When a frame's work does not fit</legend>
+          <label><input type="checkbox" id="hw-slowdown" checked> Slow down (lag frames)</label>
         </fieldset>
         <p class="note">Switches go into the recorded input, so replays and Verify show them on the same frame.</p>
       </section>

@@ -3,6 +3,20 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
+## Unreleased
+
+**Added**
+
+- `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
+  state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
+  and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget
+  could be in. Tests: `tests/synthetic/optimization.test.mjs`.
+- A fourth sample game, Firefly Night (`games/firefly-night`, NES): a catching game that
+  keeps the hardware limits on. Scanlines with more than 8 sprites drop the rest, sprites
+  take turns (flicker), OAM fills at dawn, and a crowded night slows down through
+  `CycleBudget`. A panel beside the screen shows the limits and switches them; the switches
+  are host commands in the tape. Plan: `docs/PLAN-nes-limits-demo.md`.
+
 ## 0.15.0
 
 render2d: a general-purpose 2D renderer next to the virtual consoles. A game draws images,

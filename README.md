@@ -321,7 +321,8 @@ Verify still catches what lint cannot (for example a bug that reads uninitialise
 
 **`@rosie-engine/core/retro`**: helpers that model retro hardware and original-game
 behaviour: `ScrollCamera` (fixed-point travel, 16-bit wrap), `CycleBudget` and
-`FrameScheduler` (slowdown and lag frames), `MaskedTileLookup`, `SoundArbiter`. The main
+`FrameScheduler` (slowdown and lag frames; `CycleBudget.snapshot` / `restore` keep a budget
+in the game's state), `MaskedTileLookup`, `SoundArbiter`. The main
 entry re-exports them throughout 1.x; import them from `core/retro`. The main entry is
 planned to drop them in 2.0.
 

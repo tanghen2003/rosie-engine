@@ -1,6 +1,6 @@
 // Game state: plain data only (numbers, booleans, three ObjectTables), so it can be hashed,
 // snapshotted and restored. Rules live in the other sim modules.
-import { ObjectTable, defineObjectTable } from '@rosie-engine/core';
+import { CycleBudgetSnapshot, ObjectTable, defineObjectTable } from '@rosie-engine/core';
 import { FLIES, MOTHS, PLAYER, ROUND, SCREEN, SUB } from '../content/tuning.js';
 
 const enum Phase {
@@ -20,13 +20,15 @@ const enum Flicker {
 
 // The hardware settings the page can change. They are part of the state (set by host
 // commands in the input), so a replay shows the same picture.
-type Settings = { spriteLimit: boolean; flicker: Flicker };
+type Settings = { spriteLimit: boolean; flicker: Flicker; slowdown: boolean };
 const COMMANDS: Record<string, Partial<Settings>> = {
   'limit-on': { spriteLimit: true },
   'limit-off': { spriteLimit: false },
   'flicker-off': { flicker: Flicker.Off },
   'flicker-alternate': { flicker: Flicker.Alternate },
   'flicker-rotate': { flicker: Flicker.Rotate },
+  'slowdown-on': { slowdown: true },
+  'slowdown-off': { slowdown: false },
 };
 
 // What happened during a step; `present` turns these into sound.
@@ -75,12 +77,19 @@ type State = {
   rng: number; // xorshift32 state
   round: number;
   phase: Phase;
-  frame: number;
+  frame: number; // video frames
+  tick: number; // logic frames: video frames that were not lag frames
   timer: number; // frames left in the night, or the result screen's wait
   spawnTimer: number;
   swarmTimer: number;
   mothTimer: number;
   camX: number; // px: the world x shown at the left edge of the screen
+  cpu: CycleBudgetSnapshot; // see cpu.ts
+  cycles: number; // estimated cycles of the logic frame being run (or waited for)
+  extraCycles: number; // one-off work added to the next logic frame
+  lag: boolean; // this video frame was a lag frame
+  lagFrames: number; // lag frames this night
+  pendingPress: number; // buttons pressed during lag frames, for the next logic frame
   caught: number;
   best: number;
   settings: Settings;
@@ -130,6 +139,12 @@ function setupRound(s: State, round: number) {
   s.spawnTimer = 0;
   s.swarmTimer = 0;
   s.mothTimer = 0;
+  s.cpu = { remaining: null, fractionalPhase: 0, lags: 0 };
+  s.cycles = 0;
+  s.extraCycles = 0;
+  s.lag = false;
+  s.lagFrames = 0;
+  s.pendingPress = 0;
   s.caught = 0;
   s.flies.clear();
   s.sparks.clear();
@@ -141,9 +156,10 @@ function createState(seed: number): State {
     seed: seed >>> 0,
     best: 0,
     frame: 0,
+    tick: 0,
     phase: Phase.Title,
     camX: 0,
-    settings: { spriteLimit: true, flicker: Flicker.Alternate },
+    settings: { spriteLimit: true, flicker: Flicker.Alternate, slowdown: true },
     flies: defineObjectTable(FLIES.capacity, flySchema),
     sparks: defineObjectTable(FLIES.sparkCapacity, sparkSchema),
     moths: defineObjectTable(MOTHS.capacity, mothSchema),
@@ -161,6 +177,7 @@ function snapshotState(s: State): Snapshot {
   return {
     ...s,
     settings: { ...s.settings },
+    cpu: { ...s.cpu },
     player: { ...s.player },
     flies: s.flies.snapshot(),
     sparks: s.sparks.snapshot(),
@@ -174,7 +191,15 @@ function restoreState(d: Snapshot): State {
   flies.restore(d.flies);
   sparks.restore(d.sparks);
   moths.restore(d.moths);
-  return { ...d, settings: { ...d.settings }, player: { ...d.player }, flies, sparks, moths };
+  return {
+    ...d,
+    settings: { ...d.settings },
+    cpu: { ...d.cpu },
+    player: { ...d.player },
+    flies,
+    sparks,
+    moths,
+  };
 }
 
 export {

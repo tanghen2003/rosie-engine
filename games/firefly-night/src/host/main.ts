@@ -137,6 +137,9 @@ const panel = createPanel(
     stats: $('hw-stats'),
     limit: $<HTMLInputElement>('hw-limit'),
     flicker: document.querySelectorAll<HTMLInputElement>('input[name=flicker]'),
+    cpu: $<HTMLCanvasElement>('hw-cpu'),
+    cpuStats: $('hw-cpu-stats'),
+    slowdown: $<HTMLInputElement>('hw-slowdown'),
   },
   (name) => mapper.command(name),
 );

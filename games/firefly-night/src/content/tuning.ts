@@ -89,3 +89,18 @@ export const ROUND = {
   frames: 90 * 60, // one night: 90 seconds
   resultWait: 60, // frames before the result screen accepts a restart
 };
+
+// The CPU budget for slowdown. The engine runs no 6502; each logic frame's work is
+// estimated as base + count x weight (core's estimateWorkload) in NES CPU cycles, and a
+// frame that does not fit in one video frame's 29780.5 cycles makes a lag frame: the
+// picture holds and the game runs slower. These are this game's own estimates, chosen so
+// a crowded dawn slows down and a quiet night does not; they are not measured from any
+// cartridge. `reserve`: cycles a lag frame still spends on the NMI (sound, OAM copy).
+// `knock` / `catch`: one-off work on the frame after a moth hit or a catch.
+export const CPU = {
+  frameCycles: 29780.5,
+  reserve: 2500,
+  weights: { base: 10000, flies: 380, moths: 1200, sparks: 250, running: 900 },
+  knock: 16000,
+  catch: 400,
+};

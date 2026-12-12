@@ -30,12 +30,22 @@ const SWITCHES = {
   1000: ['flicker-rotate'],
   1600: ['limit-off'],
   2200: ['limit-on', 'flicker-alternate'],
+  2800: ['slowdown-off'],
+  3400: ['slowdown-on'],
 };
-for (let f = 0; f < ROUND.frames + 200; f++) {
+const LONGEST = ROUND.frames + 1200; // lag frames make the night longer than ROUND.frames
+let lagged = 0,
+  firstLag = -1;
+for (let f = 0; f < LONGEST; f++) {
   const input = bot(h.state, f);
   if (SWITCHES[f]) input.commands = SWITCHES[f];
   const ev = h.advance(input);
   if (buildSprites(h.state).dropped) oamFull++;
+  if (h.state.lag) {
+    lagged++;
+    if (firstLag < 0) firstLag = f;
+    ok(f < 2800 || f >= 3400, 'no lag frames while slowdown is off');
+  }
   live.push(h.hash());
   if (ev.some((e) => e.type === 'end')) ends++;
   if (f % 60 === 0 && spritesPerLine(h.output.ppu).some((n) => n > 8)) crowded++;
@@ -44,6 +54,8 @@ const caught = h.state.best;
 ok(ends === 1, 'the night ends once');
 ok(caught >= 20, `the bot catches fireflies (got ${caught})`);
 ok(crowded >= 10, `many samples have a line with more than 8 sprites (${crowded})`);
+ok(lagged >= 100, `a crowded night slows down (${lagged} lag frames)`);
+ok(firstLag > 1800, `the quiet start has no lag frames (first at ${firstLag})`);
 ok(oamFull > 0, `at dawn OAM runs out of its 64 sprites (${oamFull} frames)`);
 eq(firstDivergence(live, replayHashes(FireflyNight, h.tape)), 0, 'replay matches on every frame');
 eq(
@@ -122,10 +134,10 @@ eq(
   const at = (flicker, frame) => {
     const s = restoreState(structuredClone(snapshotState(g.state)));
     s.settings.flicker = flicker;
-    s.frame = frame;
+    s.tick = frame;
     return drawnOnBusiestLine(s);
   };
-  const base = g.state.frame;
+  const base = g.state.tick;
   ok(at(1, base).over > 8, `a busy line at dawn (${at(1, base).over} sprites)`);
   ok(at(1, base).drawn !== at(1, base + 1).drawn, 'alternate: other sprites drawn next frame');
   ok(at(2, base).drawn !== at(2, base + 1).drawn, 'rotate: other sprites drawn next frame');
@@ -133,5 +145,5 @@ eq(
 }
 
 console.log(
-  `PASS game (${checks} checks; bot caught ${caught}, crowded samples ${crowded}, OAM full ${oamFull} frames)`,
+  `PASS game (${checks} checks; bot caught ${caught}, crowded samples ${crowded}, OAM full ${oamFull} frames, lag frames ${lagged})`,
 );

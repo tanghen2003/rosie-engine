@@ -1,6 +1,6 @@
 # 計劃：在 NES 硬體限制下玩的小遊戲
 
-狀態（2026-12-12）：P0 完成；P1（L1–L3、三段夜晚、群聚、飛蛾、硬體面板）和原本 P3 的捲動與分數列 split 一起完成。分支 `nes-limits-demo`。
+狀態（2026-12-12）：P0、P1（含捲動與分數列 split）完成；P2 slowdown 完成：`CycleBudget` 加了 `snapshot` / `restore`（待決定第 1 點選 (a)），lag 幀期間按鍵留到下一個邏輯幀，面板有 CPU 長條、遊戲速度和 slowdown 開關。分支 `nes-limits-demo`。
 
 相關計劃：`PLAN-limits.md`（把限制做成可放寬的開關）。那份是「怎麼放寬」，這份是「讓人在玩的時候看到限制」。這個遊戲只用現有的 engine 功能，盡量不改 engine。
 

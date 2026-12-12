@@ -3,12 +3,14 @@
 // end of the night.
 import assert from 'node:assert/strict';
 import { NES_BUTTON } from '@rosie-engine/nes';
-import { createState } from '../dist/sim/state.js';
+import { createState, snapshotState } from '../dist/sim/state.js';
 import { step } from '../dist/sim/step.js';
 import { nightPart, isDawn } from '../dist/sim/night.js';
 import { catchBox } from '../dist/sim/player.js';
+import { workload } from '../dist/sim/cpu.js';
 import {
   BURST,
+  CPU,
   FLIES,
   MOTHS,
   NIGHT,
@@ -135,19 +137,82 @@ const started = (seed = 1) => {
 // 6. Host commands change the hardware settings; other commands are ignored.
 {
   const s = createState(2);
-  eq(s.settings, { spriteLimit: true, flicker: 1 }, 'defaults: hardware limit, alternate');
-  step(s, { held: 0, commands: ['limit-off', 'flicker-rotate', 'something-else'] });
-  eq(s.settings, { spriteLimit: false, flicker: 2 }, 'commands apply');
+  eq(
+    s.settings,
+    { spriteLimit: true, flicker: 1, slowdown: true },
+    'defaults: hardware limit, alternate, slowdown',
+  );
+  step(s, { held: 0, commands: ['limit-off', 'flicker-rotate', 'slowdown-off', 'something-else'] });
+  eq(s.settings, { spriteLimit: false, flicker: 2, slowdown: false }, 'commands apply');
   step(s, press(Start));
   eq(s.settings.flicker, 2, 'settings carry over into the night');
 }
 
-// 7. The night ends after ROUND.frames; the best score is kept; Start begins round 2.
+// 7. Slowdown: a quiet frame fits in one video frame. A crowded one does not: its video
+//    frames are lag frames that change nothing but keep a press, and the logic frame runs
+//    once its work is done. With slowdown off there are none.
+{
+  const crowd = (s) => {
+    s.spawnTimer = 1000;
+    s.mothTimer = -100000;
+    s.flies.clear();
+    for (let i = 0; i < 64; i++)
+      s.flies.spawn(0, FLIES.capacity - 1, {
+        x: (s.camX + 4 * i) * SUB,
+        y: 60 * SUB,
+        vx: 0,
+        lane: 0,
+      });
+  };
+  const s = started(8);
+  s.spawnTimer = 1000;
+  for (let i = 0; i < 30; i++) {
+    step(s, idle);
+    ok(!s.lag, 'a quiet night has no lag frames');
+  }
+  eq(s.lagFrames, 0);
+  crowd(s);
+  ok(workload(s) > CPU.frameCycles, `64 fireflies take more than a frame (${workload(s)})`);
+  const before = JSON.stringify(snapshotState(s));
+  const tick = s.tick;
+  const ev = step(s, press(A)); // the work does not fit: a lag frame
+  ok(s.lag && ev.length === 0, 'a lag frame, no events');
+  eq(s.tick, tick, 'no logic frame ran');
+  eq(s.lagFrames, 1);
+  const after = snapshotState(s);
+  eq(
+    { ...JSON.parse(before), frame: 0, lag: 0, lagFrames: 0, cpu: 0, cycles: 0, pendingPress: 0 },
+    {
+      ...JSON.parse(JSON.stringify(after)),
+      frame: 0,
+      lag: 0,
+      lagFrames: 0,
+      cpu: 0,
+      cycles: 0,
+      pendingPress: 0,
+    },
+    'nothing else changed',
+  );
+  eq(s.pendingPress, A, 'the press is kept');
+  let jumped = false;
+  for (let i = 0; i < 4 && !jumped; i++) jumped = step(s, idle).some((e) => e.type === 'jump');
+  ok(jumped, 'the kept press jumps on the next logic frame');
+  eq(s.pendingPress, 0);
+
+  const off = started(8);
+  step(off, { held: 0, commands: ['slowdown-off'] });
+  crowd(off);
+  for (let i = 0; i < 60; i++) ok((step(off, idle), !off.lag), 'slowdown off: no lag frames');
+  eq(off.lagFrames, 0);
+}
+
+// 8. The night ends after ROUND.frames; the best score is kept; Start begins round 2.
 {
   const s = started(4);
+  step(s, { held: 0, commands: ['slowdown-off'] }); // count logic frames only
   s.caught = 7;
   let ended = 0;
-  for (let i = 0; i < ROUND.frames; i++) {
+  for (let i = 0; i < ROUND.frames - 1; i++) {
     s.moths.clear(); // standing still, the child would be hit
     if (step(s, idle).some((e) => e.type === 'end')) ended++;
   }
