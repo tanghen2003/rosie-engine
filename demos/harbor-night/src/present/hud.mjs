@@ -54,22 +54,45 @@ const clock = (/** @type {number} */ frames) => {
   return `${Math.trunc(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 };
 
+const RED = rgb15(244, 64, 48);
+
+// The run's grade: by how often the harbour went on alert.
+const rating = (/** @type {number} */ detections) =>
+  detections === 0 ? 'GHOST' : detections <= 2 ? 'SHADOW' : 'LOUD';
+
+/** @param {import('../render3d/raster.mjs').Framebuffer} fb @param {import('../sim/state.mjs').State} s */
+function playHud(fb, s) {
+  text(fb, clock(s.runFrames), 8, 8, 2);
+  const right = (/** @type {string} */ str, y, color) =>
+    text(fb, str, fb.width - 8 - textWidth(str, 2), y, 2, color);
+  if (s.manifest) right('MANIFEST', 8, GOLD);
+  else if (s.runFrames < 240) text(fb, 'FIND THE MANIFEST', 'center', 24, 2);
+  if (s.player.crouch) right('LOW', 22, INK);
+  if (s.alarm && (s.frame >> 3) & 1) text(fb, 'ALERT', 'center', 8, 2, RED);
+}
+
 /** @param {import('../render3d/raster.mjs').Framebuffer} fb @param {import('../sim/state.mjs').State} s */
 function drawHud(fb, s) {
   if (s.phase === 'title') {
     dim(fb);
-    text(fb, 'HARBOR NIGHT', 'center', 70, 4, GOLD);
-    text(fb, 'CROSS THE DOCKS UNSEEN', 'center', 110, 2);
+    text(fb, 'HARBOR NIGHT', 'center', 60, 4, GOLD);
+    text(fb, 'TAKE THE MANIFEST', 'center', 100, 2);
+    text(fb, 'LEAVE BY THE NORTH GATE', 'center', 116, 2);
     if ((s.frame >> 5) & 1) text(fb, 'PRESS ENTER', 'center', 160, 2);
-  } else if (s.phase === 'play') {
-    text(fb, clock(s.runFrames), 8, 8, 2);
-    if (s.player.crouch) text(fb, 'LOW', fb.width - 8 - textWidth('LOW', 2), 8, 2, GOLD);
+  } else if (s.phase === 'play') playHud(fb, s);
+  else if (s.phase === 'caught') {
+    playHud(fb, s);
+    dim(fb);
+    text(fb, 'CAUGHT', 'center', 90, 4, RED);
+    text(fb, 'BACK TO THE CHECKPOINT', 'center', 130, 2);
   } else {
     dim(fb);
-    text(fb, 'OUT OF THE HARBOR', 'center', 80, 3, GOLD);
-    text(fb, `TIME ${clock(s.runFrames)}`, 'center', 120, 2);
-    text(fb, 'ENTER: AGAIN', 'center', 160, 2);
+    text(fb, 'OUT OF THE HARBOR', 'center', 50, 3, GOLD);
+    text(fb, `TIME ${clock(s.runFrames)}`, 'center', 90, 2);
+    text(fb, `ALERTS ${s.detections}   CAUGHT ${s.caught}`, 'center', 110, 2);
+    text(fb, `RATING ${rating(s.detections)}`, 'center', 134, 3, GOLD);
+    text(fb, 'ENTER: AGAIN', 'center', 180, 2);
   }
 }
 
-export { drawHud, text, clock };
+export { drawHud, text, clock, rating };

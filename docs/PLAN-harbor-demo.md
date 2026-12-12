@@ -1,9 +1,10 @@
 # 計劃：Harbor Night，一個 32-bit 風格的 3D 潛入 demo
 
-狀態（2026-12-12）：M1 完成。工作名稱 `harbor-night`。
+狀態（2026-12-12）：M1、M2 完成。工作名稱 `harbor-night`。
 
 - M1：地圖、移動與碰撞、跟隨鏡頭、程式產生的貼圖、主角的分件模型（含走路擺動）、標題與結算畫面、bot replay 測試（`demos/harbor-night/test/replay.test.mjs`，跟著 `--games` 一起跑）。Node 一幀約 1 ms。`npm run build:harbor` 產生 `demos/harbor-night/dist-web/index.html`。
-- 下一步：M2（守衛、視野、聲音、警戒、探照燈、檢查點）。
+- M2：三個守衛（巡邏、張望、查看、搜索、追趕）、扇形視野（木箱只在蹲下時擋得住）、懷疑值、腳步聲、兩盞探照燈、貨單與兩個檢查點、被抓後回到檢查點、結算評等（GHOST、SHADOW、LOUD）。地上的半透明視野扇形（`B/2 + F/2`）和探照燈光斑（`B + F`）提前在 M2 做了，因為沒有它們就沒辦法玩。bot 會先在狀態副本上模擬每一段路，安全才走，不安全就等或退回，全程不觸發警戒地通關；規則另有 `test/rules.test.mjs` 逐項測試。
+- 下一步：M3（頂點光照、霧、HUD 收尾、音效）。
 
 ## 定位
 

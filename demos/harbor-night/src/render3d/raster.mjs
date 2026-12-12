@@ -84,7 +84,7 @@ function edges(/** @type {Vertex} */ a, /** @type {Vertex} */ c, ta, dac, s0, s1
     rg = at(s0.g, s1.g, ts, ds);
     rb = at(s0.b, s1.b, ts, ds);
   }
-  if (m >= 2) {
+  if (m === 2 || m === 3) {
     lu = at(a.u, c.u, ta, dac);
     lv = at(a.v, c.v, ta, dac);
     ru = at(s0.u, s1.u, ts, ds);
@@ -197,12 +197,33 @@ function spanTextureShaded(px, row, x0, x1, skip, len, drow, _flat, tex) {
   }
 }
 
-const MODES = { flat: 0, gouraud: 1, texture: 2, 'texture-shaded': 3 };
-const SPANS = [spanFlat, spanGouraud, spanTexture, spanTextureShaded];
+// Half the flat color over half of what is there (the 32-bit era's B/2 + F/2 mode).
+function spanBlend(px, row, x0, x1, _skip, _len, _drow, flat) {
+  const f = (flat >> 1) & 0x3def;
+  for (let i = row + x0; i < row + x1; i++) px[i] = ((px[i] >> 1) & 0x3def) + f;
+}
+
+// The flat color added to what is there, each channel stopping at full (B + F).
+function spanAdd(px, row, x0, x1, _skip, _len, _drow, flat) {
+  const fr = flat & 31,
+    fg = (flat >> 5) & 31,
+    fb = (flat >> 10) & 31;
+  for (let i = row + x0; i < row + x1; i++) {
+    const c = px[i],
+      r = (c & 31) + fr,
+      g = ((c >> 5) & 31) + fg,
+      b = ((c >> 10) & 31) + fb;
+    px[i] = (r > 31 ? 31 : r) | ((g > 31 ? 31 : g) << 5) | ((b > 31 ? 31 : b) << 10);
+  }
+}
+
+const MODES = { flat: 0, gouraud: 1, texture: 2, 'texture-shaded': 3, blend: 4, add: 5 };
+const SPANS = [spanFlat, spanGouraud, spanTexture, spanTextureShaded, spanBlend, spanAdd];
 
 /**
  * Draws one triangle. mode: 'flat' (color of a), 'gouraud' (dithered), 'texture' (affine,
- * index 0 transparent, w and h powers of two), 'texture-shaded' (texel times color / 128).
+ * index 0 transparent, w and h powers of two), 'texture-shaded' (texel times color / 128),
+ * 'blend' (half the color of a over half the picture), 'add' (the color of a added).
  * @param {Framebuffer} fb @param {keyof typeof MODES} mode
  * @param {Vertex} a @param {Vertex} b @param {Vertex} c @param {Texture} [tex]
  */

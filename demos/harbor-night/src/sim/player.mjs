@@ -29,27 +29,28 @@ function turnToward(from, to, max) {
   return (from + step) & (ANGLE_UNITS - 1);
 }
 
-// First solid cell column/row the footprint's leading edge would enter, or -1.
+// The column/row of a solid cell the footprint's leading edge would enter, or null. (Not
+// -1: the row above the map is -1, and it is solid.)
 /** @param {number} lead @param {number} from @param {number} to @param {boolean} alongX */
 function blockedAt(lead, from, to, alongX) {
   const c = lead >> CELL_SHIFT;
   for (let k = from >> CELL_SHIFT; k <= (to - 1) >> CELL_SHIFT; k++)
     if (alongX ? solidAt(c, k) : solidAt(k, c)) return c;
-  return -1;
+  return null;
 }
 
-/** @param {Player} p @param {number} dx @param {number} dy */
-function slide(p, dx, dy) {
-  const r = PLAYER.radius;
+// Moves a square footprint of half side r by (dx, dy), stopping at solid cells.
+/** @param {{ x: number, y: number }} p @param {number} dx @param {number} dy */
+function slide(p, dx, dy, r = PLAYER.radius) {
   if (dx) {
     const nx = p.x + dx;
     const c = blockedAt(dx > 0 ? nx + r - 1 : nx - r, p.y - r, p.y + r, true);
-    p.x = c < 0 ? nx : dx > 0 ? (c << CELL_SHIFT) - r : ((c + 1) << CELL_SHIFT) + r;
+    p.x = c === null ? nx : dx > 0 ? (c << CELL_SHIFT) - r : ((c + 1) << CELL_SHIFT) + r;
   }
   if (dy) {
     const ny = p.y + dy;
     const c = blockedAt(dy > 0 ? ny + r - 1 : ny - r, p.x - r, p.x + r, false);
-    p.y = c < 0 ? ny : dy > 0 ? (c << CELL_SHIFT) - r : ((c + 1) << CELL_SHIFT) + r;
+    p.y = c === null ? ny : dy > 0 ? (c << CELL_SHIFT) - r : ((c + 1) << CELL_SHIFT) + r;
   }
 }
 

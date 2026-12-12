@@ -20,7 +20,7 @@ const R = rotation(PITCH, 0, 0);
 
 /** @typedef {import('../render3d/raster.mjs').Vertex} Vertex */
 /** @typedef {import('../render3d/raster.mjs').Texture} Texture */
-/** @typedef {[mode: 'flat' | 'gouraud' | 'texture' | 'texture-shaded', a: Vertex, b: Vertex, c: Vertex, tex: Texture | undefined]} Prim */
+/** @typedef {[mode: 'flat' | 'gouraud' | 'texture' | 'texture-shaded' | 'blend' | 'add', a: Vertex, b: Vertex, c: Vertex, tex: Texture | undefined]} Prim */
 
 class View {
   constructor() {
@@ -109,6 +109,18 @@ class View {
       this.ot.add(z, t2);
     }
     return true;
+  }
+
+  // Adds a flat-colored triangle lying on the floor, drawn with the floor (after what is
+  // already there): sight cones, light spots.
+  /** @param {number[][]} pts @param {Prim[0]} mode @param {number[]} color */
+  floorTri(pts, mode, color) {
+    const v = pts.map((p) => this.project(p[0], p[1], p[2]));
+    if (v.some((q) => q.z < 0)) return;
+    if (v.every((q) => q.x < 0) || v.every((q) => q.x >= W)) return;
+    if (v.every((q) => q.y < 0) || v.every((q) => q.y >= H)) return;
+    [v[0].r, v[0].g, v[0].b] = color;
+    this.floor.push([mode, v[0], v[1], v[2], undefined]);
   }
 }
 

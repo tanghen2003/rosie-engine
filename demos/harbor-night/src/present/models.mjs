@@ -1,7 +1,9 @@
 // @ts-check
-// The player's model: rigid parts in the 32-bit style, one matrix each (no skinning).
-// An original figure: a dock hand in a navy work coat, grey trousers, a knitted cap and an
-// orange scarf. Legs and arms swing with the distance walked; crouching folds the legs.
+// People as rigid parts in the 32-bit style, one matrix each (no skinning). Legs and arms
+// swing with the distance walked; crouching folds the legs. Two original figures:
+// - the player: a dock hand in a navy work coat, grey trousers, a knitted cap and an
+//   orange scarf;
+// - the harbour watchmen: olive raincoats with a reflective band and peaked caps.
 import { fixedSin } from '@rosie-engine/core';
 import { apply, mul, rotation } from '../render3d/gte.mjs';
 import { SUB } from '../content/tuning.mjs';
@@ -20,6 +22,21 @@ const STAND = [
   { size: [5, 9, 5], pivot: [0, -54, 0], drop: 0, color: [206, 158, 124], swing: 0 },
   { size: [6, 4, 6], pivot: [0, -58, 0], drop: 0, color: [52, 54, 60], swing: 0 },
 ];
+const parts = (/** @type {number[][]} */ c, cap = false) =>
+  STAND.map((p, i) => ({ ...p, color: c[i], ...(cap && i === 7 ? { size: [8, 3, 8] } : {}) }));
+const WATCHMAN = parts(
+  [
+    [48, 40, 34],
+    [48, 40, 34],
+    [78, 84, 60],
+    [72, 78, 56],
+    [72, 78, 56],
+    [196, 204, 80],
+    [196, 150, 118],
+    [34, 38, 46],
+  ],
+  true,
+);
 const CROUCH_DROP = 12; // the body sinks this far; legs shorten to match
 
 // Box corners and faces: faces as corner indexes with an outward normal (y down).
@@ -85,16 +102,30 @@ function drawShadow(/** @type {import('./view.mjs').View} */ view, x, z) {
   );
 }
 
-/** @param {import('./view.mjs').View} view @param {import('../sim/player.mjs').Player} p */
-function drawPlayer(view, p) {
-  const x = Math.trunc(p.x / SUB),
-    z = -Math.trunc(p.y / SUB);
+// A figure at (x, y) in sub-units. stride: distance walked (drives the swing), or -1 when
+// standing still.
+/** @param {import('./view.mjs').View} view @param {Part[]} body */
+function drawFigure(view, body, px, py, facing, stride, crouch) {
+  const x = Math.trunc(px / SUB),
+    z = -Math.trunc(py / SUB);
   // Model forward is +z; facing 0 is east, so turn a quarter more.
-  const m = rotation(0, p.facing + 1024, 0);
-  const moving = p.vx !== 0 || p.vy !== 0;
-  const swing = moving ? (fixedSin(p.stride * 5) * (p.crouch ? 180 : 360)) >> 16 : 0;
+  const m = rotation(0, facing + 1024, 0);
+  const swing = stride < 0 ? 0 : (fixedSin(stride * 5) * (crouch ? 180 : 360)) >> 16;
   drawShadow(view, x, z);
-  for (const part of STAND) drawPart(view, part, m, [x, 0, z], p.crouch, swing);
+  for (const part of body) drawPart(view, part, m, [x, 0, z], crouch, swing);
 }
 
-export { drawPlayer };
+/** @param {import('./view.mjs').View} view @param {import('../sim/player.mjs').Player} p */
+function drawPlayer(view, p) {
+  const moving = p.vx !== 0 || p.vy !== 0;
+  drawFigure(view, STAND, p.x, p.y, p.facing, moving ? p.stride : -1, p.crouch);
+}
+
+// Watchmen swing their limbs from their position, so walking needs no extra state.
+/** @param {import('./view.mjs').View} view @param {import('../sim/guards.mjs').Guard} g */
+function drawGuard(view, g) {
+  const walking = g.mode === 'patrol' || g.mode === 'search' || g.mode === 'chase';
+  drawFigure(view, WATCHMAN, g.x, g.y, g.facing, walking ? (g.x + g.y) >> 2 : -1, false);
+}
+
+export { drawPlayer, drawGuard };
