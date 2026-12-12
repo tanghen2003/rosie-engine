@@ -1,0 +1,31 @@
+import { RowColors, StageFrame } from './StageFrame.js';
+declare function colorsAt(rows: RowColors, y: number): Uint32Array;
+declare function linePoints(x0: number, y0: number, x1: number, y1: number, each: (x: number, y: number) => void): void;
+declare class SoftwareRenderer {
+    readonly width: number;
+    readonly height: number;
+    readonly pixels: Uint32Array;
+    readonly bytes: Uint8ClampedArray;
+    private target;
+    private mark;
+    private markValue;
+    private mathMask;
+    private subBuf;
+    private subCover;
+    private mosaicBuf;
+    private draw;
+    private drawMosaic;
+    private finish;
+    private drawPlain;
+    private drawTransformed;
+    private drawTilemap;
+    private tileRow;
+    private tileSpan;
+    private drawAffine;
+    private drawRect;
+    private drawLine;
+    private spans;
+    constructor(width: number, height: number);
+    render(f: StageFrame): Uint32Array;
+}
+export { SoftwareRenderer, colorsAt, linePoints };

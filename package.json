@@ -1,44 +1,32 @@
 {
-  "name": "rosie-engine-workspace",
+  "name": "@rosie-engine/render2d",
+  "version": "0.15.0",
+  "description": "A general-purpose 2D software renderer for @rosie-engine games: any picture up to 1280x720, RGBA images with flips, alpha, tint, rotation and scale, tilemaps, lines, rectangles and bitmap text, drawn the same on every engine; asset packs built from PNG files with style checks.",
+  "license": "MIT",
   "private": true,
   "type": "module",
-  "scripts": {
-    "build": "tsc -b",
-    "typecheck": "tsc -b",
-    "clean": "tsc -b --clean",
-    "test": "tsc -b && node tests/run.mjs --games && node scripts/api-report.mjs --check",
-    "test:fast": "tsc -b && node tests/run.mjs --games --fast && node scripts/api-report.mjs --check",
-    "api": "tsc -b && node scripts/api-report.mjs",
-    "lint": "tsc -b && eslint packages games/*/src",
-    "bench": "tsc -b && node bench/run.mjs",
-    "coverage": "tsc -b && c8 --check-coverage --lines 95 --branches 90 --functions 90 --reporter text --reporter text-summary node tests/run.mjs",
-    "format": "prettier --write \"packages/*/src/**/*.ts\" \"games/*/src/**/*.ts\" \"games/*/test/**/*.mjs\" \"tests/**/*.mjs\" \"bench/*.mjs\" eslint.config.mjs",
-    "check": "npm run lint && npm test && prettier --check \"packages/*/src/**/*.ts\" \"games/*/src/**/*.ts\" \"games/*/test/**/*.mjs\" \"tests/**/*.mjs\" \"bench/*.mjs\"",
-    "check:fast": "npm run lint && npm run test:fast && prettier --check \"packages/*/src/**/*.ts\" \"games/*/src/**/*.ts\" \"games/*/test/**/*.mjs\" \"tests/**/*.mjs\" \"bench/*.mjs\"",
-    "build:game": "tsc -b && node games/lumen-spire/build.mjs",
-    "build:saltwind": "tsc -b && node games/saltwind-saga/build.mjs",
-    "golden:game": "tsc -b && node games/lumen-spire/test/golden/capture.mjs",
-    "build:wide-demo": "tsc -b && node demos/wide-picture/build.mjs",
-    "golden:saltwind": "tsc -b && node games/saltwind-saga/test/golden/capture.mjs",
-    "build:glowmoth": "tsc -b && node games/glowmoth-hollow/build.mjs",
-    "golden:glowmoth": "tsc -b && node games/glowmoth-hollow/test/golden/capture.mjs"
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
-  "devDependencies": {
-    "c8": "^10.1.3",
-    "esbuild": "^0.25.12",
-    "eslint": "^9.39.5",
-    "prettier": "^3.10.2",
-    "typescript": "5.8.3",
-    "typescript-eslint": "^8.75.0"
+  "bin": {
+    "rosie-pack": "bin/rosie-pack.mjs"
   },
-  "workspaces": [
-    "packages/core",
-    "packages/nes",
-    "packages/snes",
-    "packages/web",
-    "packages/render2d",
-    "games/lumen-spire",
-    "games/saltwind-saga",
-    "games/glowmoth-hollow"
-  ]
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "bin/*.mjs",
+    "LICENSE",
+    "src/**/*.ts",
+    "tsconfig.json"
+  ],
+  "dependencies": {
+    "@rosie-engine/core": "github:tanghen2003/rosie-engine#core-v0.15.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

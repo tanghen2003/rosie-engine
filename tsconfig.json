@@ -1,29 +1,35 @@
 {
-  "files": [],
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2020",
+    "module": "ES2020",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2020",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [],
+    "composite": true,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "noEmitOnError": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitOverride": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": [
+    "src"
+  ],
   "references": [
     {
-      "path": "packages/core"
-    },
-    {
-      "path": "packages/nes"
-    },
-    {
-      "path": "packages/snes"
-    },
-    {
-      "path": "packages/web"
-    },
-    {
-      "path": "packages/render2d"
-    },
-    {
-      "path": "games/lumen-spire"
-    },
-    {
-      "path": "games/saltwind-saga"
-    },
-    {
-      "path": "games/glowmoth-hollow"
+      "path": "../core"
     }
   ]
 }
