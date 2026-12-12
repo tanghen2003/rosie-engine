@@ -22,6 +22,7 @@
     "golden:saltwind": "tsc -b && node games/saltwind-saga/test/golden/capture.mjs",
     "build:glowmoth": "tsc -b && node games/glowmoth-hollow/build.mjs",
     "golden:glowmoth": "tsc -b && node games/glowmoth-hollow/test/golden/capture.mjs",
+    "build:firefly": "tsc -b && node games/firefly-night/build.mjs",
     "media": "tsc -b && node scripts/demo-media.mjs"
   },
   "devDependencies": {
@@ -40,6 +41,7 @@
     "packages/render2d",
     "games/lumen-spire",
     "games/saltwind-saga",
-    "games/glowmoth-hollow"
+    "games/glowmoth-hollow",
+    "games/firefly-night"
   ]
 }

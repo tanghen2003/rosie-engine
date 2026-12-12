@@ -1,0 +1,137 @@
+// Integration: the assembled GameModule under GameHarness — a bot plays a night, the
+// session replays exactly, snapshots restore to identical pixels, and the console keeps
+// the hardware's 8 sprites per scanline.
+import assert from 'node:assert/strict';
+import { GameHarness, replayHashes, firstDivergence } from '@rosie-engine/core';
+import { NesConsole, spritesPerLine } from '@rosie-engine/nes';
+import { FireflyNight, prepareConsole, SYSTEM_PALETTE } from '../dist/index.js';
+import { restoreState, snapshotState } from '../dist/sim/state.js';
+import { buildSprites } from '../dist/present/sprites.js';
+import { ROUND } from '../dist/content/tuning.js';
+import { bot } from './bot.mjs';
+
+let checks = 0;
+const ok = (c, m) => (assert.ok(c, m), checks++);
+const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
+const newConsole = () => {
+  const c = new NesConsole(SYSTEM_PALETTE);
+  prepareConsole(c);
+  return c;
+};
+
+// 1. A bot plays a whole night; the tape replays on every frame. The panel's switches are
+//    host commands in the tape, so they replay too.
+const h = new GameHarness(FireflyNight, newConsole(), 0xf1ef1e);
+const live = [];
+let ends = 0,
+  crowded = 0,
+  oamFull = 0;
+const SWITCHES = {
+  1000: ['flicker-rotate'],
+  1600: ['limit-off'],
+  2200: ['limit-on', 'flicker-alternate'],
+};
+for (let f = 0; f < ROUND.frames + 200; f++) {
+  const input = bot(h.state, f);
+  if (SWITCHES[f]) input.commands = SWITCHES[f];
+  const ev = h.advance(input);
+  if (buildSprites(h.state).dropped) oamFull++;
+  live.push(h.hash());
+  if (ev.some((e) => e.type === 'end')) ends++;
+  if (f % 60 === 0 && spritesPerLine(h.output.ppu).some((n) => n > 8)) crowded++;
+}
+const caught = h.state.best;
+ok(ends === 1, 'the night ends once');
+ok(caught >= 20, `the bot catches fireflies (got ${caught})`);
+ok(crowded >= 10, `many samples have a line with more than 8 sprites (${crowded})`);
+ok(oamFull > 0, `at dawn OAM runs out of its 64 sprites (${oamFull} frames)`);
+eq(firstDivergence(live, replayHashes(FireflyNight, h.tape)), 0, 'replay matches on every frame');
+eq(
+  firstDivergence(live, replayHashes(FireflyNight, JSON.parse(JSON.stringify(h.tape)))),
+  0,
+  'JSON tape replays',
+);
+
+// 2. Snapshot mid-night, restore into a fresh console, continue: same hashes and pixels.
+{
+  const a = new GameHarness(FireflyNight, newConsole(), 7);
+  for (let f = 0; f < 1500; f++) a.advance(bot(a.state, f));
+  const b = GameHarness.restore(
+    FireflyNight,
+    new NesConsole(SYSTEM_PALETTE),
+    JSON.parse(JSON.stringify(a.snapshot())),
+  );
+  eq(b.hash(), a.hash());
+  for (let f = 1500; f < 2100; f++) {
+    const input = bot(a.state, f);
+    a.advance(input);
+    b.advance(structuredClone(input));
+    if (f % 100 === 0) eq(b.hash(), a.hash(), `frame ${f}`);
+  }
+  const render = (harness) => {
+    const c = new NesConsole(SYSTEM_PALETTE);
+    c.restore(harness.snapshot().output);
+    return Buffer.from(c.render());
+  };
+  ok(render(a).equals(render(b)), 'restored console renders the same frame');
+}
+
+// 3. The hardware limit is on: a line with more than 8 sprites draws fewer pixels than the
+//    same frame without the limit.
+{
+  const c = newConsole();
+  const g = new GameHarness(FireflyNight, c, 11);
+  for (let f = 0; f < 200; f++) g.advance(f === 0 ? bot(g.state, 0) : { held: 0 });
+  const p = c.ppu;
+  const row = 100;
+  p.setOamEntries(
+    Array.from({ length: 12 }, (_, i) => ({ x: 8 + i * 16, y: row - 1, tile: 16, attr: 1 })),
+  );
+  const lit = (pixels) => {
+    let n = 0;
+    for (let x = 0; x < 256; x++) if (pixels[(row + 3) * 256 * 4 + x * 4] > 100) n++;
+    return n;
+  };
+  eq(c.spriteLimit, true, 'the console keeps the hardware sprite limit');
+  const limited = lit(c.render());
+  c.spriteLimit = false;
+  const all = lit(c.render());
+  ok(limited < all, `a crowded line loses sprites (${limited} vs ${all} lit pixels)`);
+}
+
+// 4. Flicker: on a line with more than 8 sprites, which ones are drawn (the first 8 in OAM
+//    order) changes from one frame to the next unless flicker is off.
+{
+  const g = new GameHarness(FireflyNight, newConsole(), 0xf1ef1e);
+  for (let f = 0; f < 5000; f++) g.advance(bot(g.state, f));
+  const drawnOnBusiestLine = (s) => {
+    const entries = buildSprites(s).entries;
+    const counts = new Map();
+    for (const e of entries)
+      for (let y = e.y + 1; y < e.y + 9; y++) counts.set(y, (counts.get(y) ?? 0) + 1);
+    const line = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    const on = entries.filter((e) => e.y + 1 <= line && line < e.y + 9).slice(0, 8);
+    return {
+      over: counts.get(line),
+      drawn: on
+        .map((e) => `${e.x},${e.y},${e.tile}`)
+        .sort()
+        .join(' '),
+    };
+  };
+  const at = (flicker, frame) => {
+    const s = restoreState(structuredClone(snapshotState(g.state)));
+    s.settings.flicker = flicker;
+    s.frame = frame;
+    return drawnOnBusiestLine(s);
+  };
+  const base = g.state.frame;
+  ok(at(1, base).over > 8, `a busy line at dawn (${at(1, base).over} sprites)`);
+  ok(at(1, base).drawn !== at(1, base + 1).drawn, 'alternate: other sprites drawn next frame');
+  ok(at(2, base).drawn !== at(2, base + 1).drawn, 'rotate: other sprites drawn next frame');
+  eq(at(0, base).drawn, at(0, base + 1).drawn, 'off: the same sprites every frame');
+}
+
+console.log(
+  `PASS game (${checks} checks; bot caught ${caught}, crowded samples ${crowded}, OAM full ${oamFull} frames)`,
+);
