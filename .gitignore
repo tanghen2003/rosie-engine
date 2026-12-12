@@ -7,3 +7,4 @@ dist-web/
 .DS_Store
 .claude/
 *.zip
+dist-media/

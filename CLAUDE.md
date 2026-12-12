@@ -30,6 +30,9 @@ replays identically. It is a portfolio project: keep it readable and well tested
 - `tests/synthetic`: engine tests. They use synthetic data only, never game data.
   `api/*.api.md` holds the generated API reports. `docs/PLAN-*.md` are design plans,
   written in Traditional Chinese.
+- `examples/hello-stage.mjs`: the game shown in the README; keep the README excerpt in step
+  with it. `scripts/demo-media.mjs` renders `docs/media/` from the games' bots and tapes;
+  run it after a change that alters how the games look.
 
 Layers: core → render2d → nes/snes. render2d never imports a console.
 `tests/synthetic/clean-source.test.mjs` checks the allowed imports, that every source
@@ -49,6 +52,8 @@ npm run coverage   # c8: lines 95, branches 90, functions 90 (currently ~99 / ~9
 npm run format     # prettier
 npm run build:game / build:saltwind / build:glowmoth   # esbuild bundles into dist-web/
 npm run golden:game / golden:saltwind / golden:glowmoth # re-record golden tapes
+npm run media      # re-render the README screenshots and animations (docs/media)
+node examples/hello-stage.mjs   # the README's smallest game (after tsc -b)
 ```
 
 Tests are plain Node scripts using `node:assert/strict`, with no test framework. Each
