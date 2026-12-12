@@ -25,8 +25,9 @@ replays identically. It is a portfolio project: keep it readable and well tested
   renderers do not bundle render2d.
 - `packages/web`: browser host helpers; depends on core only.
 - `games/`: lumen-spire (NES), saltwind-saga (SNES), glowmoth-hollow (render2d with
-  `STYLE_NES_LOOSE`). Each has `src/content` (data, no imports), `src/sim` (rules), then
-  `src/present`, then `src/host`. ESLint enforces that order.
+  `STYLE_NES_LOOSE`), firefly-night (NES with its limits on: the NES limits demo). Each
+  has `src/content` (data, no imports), `src/sim` (rules), then `src/present`, then
+  `src/host`. ESLint enforces that order.
 - `tests/synthetic`: engine tests. They use synthetic data only, never game data.
   `api/*.api.md` holds the generated API reports. `docs/PLAN-*.md` are design plans,
   written in Traditional Chinese.
@@ -50,8 +51,8 @@ node tests/synthetic/<name>.test.mjs   # one suite (after tsc -b): the quickest 
 npm run api        # regenerate api/*.api.md after a deliberate API change
 npm run coverage   # c8: lines 95, branches 90, functions 90 (currently ~99 / ~96)
 npm run format     # prettier
-npm run build:game / build:saltwind / build:glowmoth   # esbuild bundles into dist-web/
-npm run golden:game / golden:saltwind / golden:glowmoth # re-record golden tapes
+npm run build:game / build:saltwind / build:glowmoth / build:firefly   # esbuild bundles into dist-web/
+npm run golden:game / golden:saltwind / golden:glowmoth / golden:firefly # re-record golden tapes
 npm run media      # re-render the README screenshots and animations (docs/media)
 node examples/hello-stage.mjs   # the README's smallest game (after tsc -b)
 ```

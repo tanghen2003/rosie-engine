@@ -4,6 +4,7 @@
 //   node scripts/demo-media.mjs            write docs/media/*.png (stills and animations) (after tsc -b)
 //   node scripts/demo-media.mjs --survey   write a contact sheet per game to dist-media/,
 //                                          to choose the frames below
+//   --only=<game>                          one game only, e.g. --only=firefly-night
 import fs from 'node:fs';
 import { GameHarness, decodeTape } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
@@ -13,6 +14,7 @@ import { STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
 import * as lumen from '../games/lumen-spire/dist/index.js';
 import * as saltwind from '../games/saltwind-saga/dist/index.js';
 import * as glowmoth from '../games/glowmoth-hollow/dist/index.js';
+import * as firefly from '../games/firefly-night/dist/index.js';
 import { createBot as glowmothBot } from '../games/glowmoth-hollow/test/bot.mjs';
 import { createBot as saltwindBot } from '../games/saltwind-saga/test/bot.mjs';
 import { encodeApng, encodePng } from './media/encode.mjs';
@@ -27,7 +29,9 @@ const fromTape = (tape) => (_state, frame) => tape.inputs[frame] ?? { held: 0 };
 const afterIdle = (wait, bot) => (state, frame) => (frame < wait ? { held: 0 } : bot(state));
 
 // Each game: how to make its output and its input, then the stills (frame numbers) and
-// the animation (first frame, frame count; every second frame is kept).
+// the animation (first frame, frame count; every `every`-th frame is kept, default 2, and
+// shown for `delay` hundredths of a second, default 3). Firefly Night keeps every frame:
+// its sprites take turns on alternate frames, which every second frame would hide.
 const GAMES = {
   'lumen-spire': {
     game: lumen.LumenSpire,
@@ -63,6 +67,19 @@ const GAMES = {
     frames: 2400,
     stills: [60, 480, 1380],
     anim: { from: 150, frames: 480 },
+  },
+  'firefly-night': {
+    game: firefly.FireflyNight,
+    output: () => {
+      const c = new NesConsole(firefly.SYSTEM_PALETTE);
+      firefly.prepareConsole(c);
+      return c;
+    },
+    seed: () => decodeTape(golden('firefly-night').runs[0].tape).seed,
+    input: () => fromTape(decodeTape(golden('firefly-night').runs[0].tape)),
+    frames: 4800,
+    stills: [2880, 4560],
+    anim: { from: 4440, frames: 240, every: 1, delay: 2 },
   },
 };
 
@@ -103,7 +120,9 @@ const survey = process.argv.includes('--survey');
 const outDir = new URL(survey ? 'dist-media/' : 'docs/media/', root);
 fs.mkdirSync(outDir, { recursive: true });
 
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 for (const [name, def] of Object.entries(GAMES)) {
+  if (only && name !== only) continue;
   if (survey) {
     const step = 60,
       pics = [];
@@ -117,10 +136,11 @@ for (const [name, def] of Object.entries(GAMES)) {
     const s = def.stills.indexOf(f);
     if (s >= 0) fs.writeFileSync(new URL(`${name}-${s + 1}.png`, outDir), encodePng(pic, 2));
     const g = def.anim;
-    if (g && f >= g.from && f < g.from + g.frames && (f - g.from) % 2 === 0) anim.push(pic);
+    const every = g?.every ?? 2;
+    if (g && f >= g.from && f < g.from + g.frames && (f - g.from) % every === 0) anim.push(pic);
   });
   if (anim.length) {
-    const apng = encodeApng(anim, { scale: 2, delay: 3 });
+    const apng = encodeApng(anim, { scale: 2, delay: def.anim.delay ?? 3 });
     fs.writeFileSync(new URL(`${name}-play.png`, outDir), apng);
     console.log(`${name}-play.png: ${anim.length} frames, ${(apng.length / 1024).toFixed(0)} KB`);
   }

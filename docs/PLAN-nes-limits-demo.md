@@ -1,6 +1,6 @@
 # 計劃：在 NES 硬體限制下玩的小遊戲
 
-狀態（2026-12-12）：P0–P4 完成，剩 P5（README、媒體）。P4：罐子的光用背景調色盤 3 照亮 16×16 區塊（越滿區塊越多，亮度靠換調色盤顏色），面板可疊 attribute 格線；golden tape（`npm run golden:firefly`）。標題畫面和最高分沿用 P0 的版本，難度維持 P1–P2 調的數值。分支 `nes-limits-demo`。
+狀態（2026-12-12）：P0–P5 完成，P5 的上線頁面（GitHub Pages 或 itch.io）未做。README 有遊戲表、黎明動畫和「有模擬／沒模擬」的限制表；`docs/media/firefly-night-*.png` 由 `npm run media` 產生。分支 `nes-limits-demo`。
 
 相關計劃：`PLAN-limits.md`（把限制做成可放寬的開關）。那份是「怎麼放寬」，這份是「讓人在玩的時候看到限制」。這個遊戲只用現有的 engine 功能，盡量不改 engine。
 

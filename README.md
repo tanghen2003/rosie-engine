@@ -20,13 +20,13 @@ engine runs it in real time, records every frame's input, and can prove that a s
 replays to the same state hash on every frame. That one guarantee gives you replays, rewind,
 save states, golden-tape regression tests and rollback netplay.
 
-|                            [Lumen Spire](games/lumen-spire)                            |                            [Saltwind Saga](games/saltwind-saga)                            |                            [Glowmoth Hollow](games/glowmoth-hollow)                            |
-| :------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------: |
-| <img src="docs/media/lumen-spire-play.png" alt="Lumen Spire being played" width="256"> | <img src="docs/media/saltwind-saga-play.png" alt="Saltwind Saga being played" width="256"> | <img src="docs/media/glowmoth-hollow-play.png" alt="Glowmoth Hollow being played" width="256"> |
-|                     Virtual NES: one-way ledges, a rising darkness                     |                   Virtual SNES: Mode 7 title, towns, speed-gauge battles                   |                render2d with `STYLE_NES_LOOSE`: parallax, a camera, checkpoints                |
+|                            [Lumen Spire](games/lumen-spire)                            |                            [Saltwind Saga](games/saltwind-saga)                            |                            [Glowmoth Hollow](games/glowmoth-hollow)                            |                                               [Firefly Night](games/firefly-night)                                               |
+| :------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------------------------: |
+| <img src="docs/media/lumen-spire-play.png" alt="Lumen Spire being played" width="256"> | <img src="docs/media/saltwind-saga-play.png" alt="Saltwind Saga being played" width="256"> | <img src="docs/media/glowmoth-hollow-play.png" alt="Glowmoth Hollow being played" width="256"> | <img src="docs/media/firefly-night-play.png" alt="Firefly Night at dawn: fireflies take turns on crowded scanlines" width="256"> |
+|                     Virtual NES: one-way ledges, a rising darkness                     |                   Virtual SNES: Mode 7 title, towns, speed-gauge battles                   |                render2d with `STYLE_NES_LOOSE`: parallax, a camera, checkpoints                |                                Virtual NES with its limits on: flicker, slowdown, palette blocks                                 |
 
 Every picture above was rendered headless in Node from a bot's recorded input
-(`npm run media`), so it is the same on every run. The three games are original and ship
+(`npm run media`), so it is the same on every run. The four games are original and ship
 with the repository as working examples.
 
 ## Why ROSIE
@@ -178,11 +178,11 @@ flowchart BT
 
 ## Screenshots
 
-| Lumen Spire (NES)                                                                          | Saltwind Saga (SNES)                                                                         | Glowmoth Hollow (render2d)                                                                       |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| <img src="docs/media/lumen-spire-1.png" alt="Lumen Spire: climbing the tower" width="256"> | <img src="docs/media/saltwind-saga-1.png" alt="Saltwind Saga: the Mode 7 title" width="256"> | <img src="docs/media/glowmoth-hollow-1.png" alt="Glowmoth Hollow: the title" width="256">        |
-| <img src="docs/media/lumen-spire-2.png" alt="Lumen Spire: higher up" width="256">          | <img src="docs/media/saltwind-saga-2.png" alt="Saltwind Saga: the village" width="256">      | <img src="docs/media/glowmoth-hollow-2.png" alt="Glowmoth Hollow: in the hollow" width="256">    |
-|                                                                                            | <img src="docs/media/saltwind-saga-3.png" alt="Saltwind Saga: a battle" width="256">         | <img src="docs/media/glowmoth-hollow-3.png" alt="Glowmoth Hollow: the clear screen" width="256"> |
+| Lumen Spire (NES)                                                                          | Saltwind Saga (SNES)                                                                         | Glowmoth Hollow (render2d)                                                                       | Firefly Night (NES limits)                                                                                        |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| <img src="docs/media/lumen-spire-1.png" alt="Lumen Spire: climbing the tower" width="256"> | <img src="docs/media/saltwind-saga-1.png" alt="Saltwind Saga: the Mode 7 title" width="256"> | <img src="docs/media/glowmoth-hollow-1.png" alt="Glowmoth Hollow: the title" width="256">        | <img src="docs/media/firefly-night-1.png" alt="Firefly Night: the jar lights one palette block" width="256">      |
+| <img src="docs/media/lumen-spire-2.png" alt="Lumen Spire: higher up" width="256">          | <img src="docs/media/saltwind-saga-2.png" alt="Saltwind Saga: the village" width="256">      | <img src="docs/media/glowmoth-hollow-2.png" alt="Glowmoth Hollow: in the hollow" width="256">    | <img src="docs/media/firefly-night-2.png" alt="Firefly Night: dawn, the light grown by whole blocks" width="256"> |
+|                                                                                            | <img src="docs/media/saltwind-saga-3.png" alt="Saltwind Saga: a battle" width="256">         | <img src="docs/media/glowmoth-hollow-3.png" alt="Glowmoth Hollow: the clear screen" width="256"> |                                                                                                                   |
 
 ## Example games
 
@@ -191,9 +191,31 @@ flowchart BT
 | [Lumen Spire](games/lumen-spire)         | Virtual NES                 | The recommended layout (content → sim → present → host), an object table, golden tapes | `npm run build:game`     |
 | [Saltwind Saga](games/saltwind-saga)     | Virtual SNES                | Mode 7, HDMA, windows, colour math, wide pictures, a bot that plays to the ending      | `npm run build:saltwind` |
 | [Glowmoth Hollow](games/glowmoth-hollow) | render2d, `STYLE_NES_LOOSE` | A camera, parallax, tile collisions, style reports, an optional WebGL backend (`?gl`)  | `npm run build:glowmoth` |
+| [Firefly Night](games/firefly-night)     | Virtual NES                 | The NES limits at work, with a panel that shows and switches them (below)              | `npm run build:firefly`  |
 
 Each game's README lists its controls and layout. The games are not covered by the engine's
 MIT licence.
+
+### NES limits you can see
+
+Firefly Night is a catching game that keeps the console's limits on, and gets busier until
+it runs into each of them. A panel beside the screen shows what the hardware is doing and
+can switch the limits off; the switches are recorded in the tape like any input, so replays
+and Verify show them on the same frame.
+
+| Limit                       | In the game                                                                    | How it is modelled                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 8 sprites per scanline      | A swarm on one line: the ninth and later are not drawn                         | `NesConsole.spriteLimit`; the panel charts sprites per scanline                      |
+| 64 sprites in OAM           | At dawn there are more objects than OAM holds                                  | `SpriteList` refuses the 65th                                                        |
+| Flicker                     | Sprites take turns on full lines (alternate frames, rotate, or off)            | The game reorders OAM each frame; the child always goes first                        |
+| CPU time (slowdown)         | A crowded frame takes longer than one video frame: lag frames, the game slows  | `CycleBudget` with the game's own cycle estimates (`estimateWorkload`); no 6502 runs |
+| One palette per 16x16 block | The jar's light grows in whole blocks; brighter is a palette swap              | `TileLayer` attributes; the panel can lay the attribute grid over the screen         |
+| Scroll splits               | The score line stays put over a scrolling garden                               | `VirtualPpu` scroll splits, one per line from the given scanline                     |
+| One sound-effect voice      | An effect cuts off or is refused by priority, and silences the music it covers | `SoundArbiter` in `VirtualApu`; music notes name their channel                       |
+
+Not modelled: the CPU itself (costs are estimates, not counted cycles), the sprite overflow
+flag and its hardware bug, changes in the middle of a scanline, OAM decay, and the APU's
+real waveforms and timing (the browser plays a light chip-sound approximation).
 
 ## Commands
 
@@ -207,10 +229,12 @@ npm run media      # re-render the README's screenshots and animations into docs
 npm run build:game # example game → games/lumen-spire/dist-web/index.html
 npm run build:saltwind # SNES example → games/saltwind-saga/dist-web/index.html
 npm run build:glowmoth # render2d example → games/glowmoth-hollow/dist-web/index.html
+npm run build:firefly  # NES limits demo → games/firefly-night/dist-web/index.html
 npm run build:wide-demo # wide picture demo → demos/wide-picture/dist-web/index.html
 npm run golden:game    # re-record Lumen Spire's golden behaviour (after a deliberate change)
 npm run golden:saltwind # the same for Saltwind Saga
 npm run golden:glowmoth # the same for Glowmoth Hollow
+npm run golden:firefly  # the same for Firefly Night
 ```
 
 Packages: `@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`,
@@ -233,6 +257,7 @@ packages/
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
+games/firefly-night/    NES limits demo: sprite flicker, slowdown, palette blocks (see its README)
 demos/wide-picture/     wide and tall pictures on NES and SNES
 examples/               the smallest game, run headless (hello-stage.mjs)
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)

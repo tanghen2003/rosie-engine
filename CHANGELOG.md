@@ -13,9 +13,15 @@ breaking changes are listed under **Breaking**.
   could be in. Tests: `tests/synthetic/optimization.test.mjs`.
 - A fourth sample game, Firefly Night (`games/firefly-night`, NES): a catching game that
   keeps the hardware limits on. Scanlines with more than 8 sprites drop the rest, sprites
-  take turns (flicker), OAM fills at dawn, and a crowded night slows down through
-  `CycleBudget`. A panel beside the screen shows the limits and switches them; the switches
-  are host commands in the tape. Plan: `docs/PLAN-nes-limits-demo.md`.
+  take turns (flicker), OAM fills at dawn, a crowded night slows down through
+  `CycleBudget`, the jar's light grows by 16x16 palette blocks, the score line sits on a
+  scroll split, and sound effects take music channels through the APU's one effect voice.
+  A panel beside the screen shows the limits and switches them; the switches are host
+  commands in the tape. Golden tapes (`npm run golden:firefly`), README pictures
+  (`npm run media`) and a README section on which limits are modelled and which are not.
+  Plan: `docs/PLAN-nes-limits-demo.md`.
+- `scripts/demo-media.mjs`: per-game `every` and `delay` for animations, and
+  `--only=<game>`.
 
 ## 0.15.0
 

@@ -1,0 +1,56 @@
+# Firefly Night
+
+An original catching game for the virtual NES that keeps the console's limits on. Run
+along a garden at night and catch fireflies in a jar before dawn. The night gets busier as
+it goes: swarms gather on one line, moths knock fireflies out of the jar, and the last
+twenty seconds are a dawn swarm with more objects than the hardware can show. About a
+minute and a half to play.
+
+Each limit shows up on its own as the night fills:
+
+- **8 sprites per scanline, 64 in OAM.** On a crowded line the ninth sprite is not drawn,
+  and at dawn OAM runs out.
+- **Flicker.** Sprites on full lines take turns, on alternate frames (the default) or
+  rotating; the child is always drawn.
+- **Slowdown.** Each frame's work is estimated in CPU cycles (`estimateWorkload`) and goes
+  through `CycleBudget`. A frame that does not fit makes lag frames: the picture holds and
+  the game runs slower. The costs are this game's own estimates; no 6502 runs.
+- **Palette blocks.** The jar's light uses background palette 3 on whole 16x16 blocks around
+  the child: it grows a block at a time as the jar fills, and gets brighter by a palette
+  swap.
+- **Scroll splits.** The score line stays put over the scrolling garden.
+- **One effect voice.** A sound effect cuts off a weaker one or is refused, and silences
+  the music on the channels it takes.
+
+The Hardware panel beside the screen charts sprites per scanline (level with the screen),
+OAM use, each frame's estimated cycles and lag frames, and who has each sound channel. It
+can switch the sprite limit, the flicker order and slowdown, and lay the attribute grid
+over the screen. The switches go into the recorded input as host commands, so replays and
+Verify show them on the same frame.
+
+```sh
+npm run build:firefly    # → games/firefly-night/dist-web/index.html (one self-contained page)
+node games/firefly-night/test/run.mjs
+npm run golden:firefly   # re-record the golden tapes (known-good builds only)
+```
+
+Controls: arrows or A/D to run, Space/Z/X/W/Up to jump (hold for higher), Enter = Start,
+M = sound on or off.
+
+## Layout
+
+```
+src/content/   data only: pixel art as text and palettes (art.ts), the night's pacing and
+               the CPU cost table (tuning.ts), music and sound effects (sound.ts)
+src/sim/       rules: state and host commands, the child, the view, the parts of the
+               night, fireflies, moths, slowdown (cpu.ts)
+src/present/   state → virtual NES: the scrolling garden and the jar's light, the score line
+               and banners on scroll splits, OAM in flicker order, sound requests
+src/host/      the browser page: input, the hardware panel, the attribute grid, replay and
+               the determinism check
+test/          a bot that catches fireflies; rules, replay, flicker, slowdown, light and
+               sound checks; golden tapes (every frame's picture hash, events and sound)
+```
+
+The plan, with what each part shows, is `docs/PLAN-nes-limits-demo.md` (in Traditional
+Chinese).
