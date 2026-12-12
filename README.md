@@ -8,7 +8,7 @@ plus a presenter that writes to a virtual console. The engine runs it in real ti
 every frame's input, and can prove a session replays identically. Nothing here contains game
 code or game data. The engine tests use synthetic data only.
 
-Current version: **0.14.0**
+Current version: **0.15.0**
 
 License: the engine packages (`packages/core`, `packages/nes`, `packages/snes`, `packages/web`, `packages/render2d`) are MIT; see
 the `LICENSE` file in each. The example games in `games/lumen-spire`, `games/saltwind-saga` and `games/glowmoth-hollow` are not covered by it. `CHANGELOG.md` lists every change and migration note.
@@ -53,7 +53,7 @@ bench/                  benchmark; imports only by package name
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
-line like the source. Published sizes (packed, 0.14.0): core 39 kB, nes 33 kB, snes 24 kB, web 12 kB, render2d 25 kB.
+line like the source. Published sizes (packed, 0.15.0): core 39 kB, nes 48 kB, snes 30 kB, web 12 kB, render2d 59 kB.
 
 Rules, each enforced by a check:
 
