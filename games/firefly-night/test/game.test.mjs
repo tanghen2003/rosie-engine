@@ -3,11 +3,15 @@
 // the hardware's 8 sprites per scanline.
 import assert from 'node:assert/strict';
 import { GameHarness, replayHashes, firstDivergence } from '@rosie-engine/core';
-import { NesConsole, VirtualApu, channelMask, spritesPerLine } from '@rosie-engine/nes';
+import { NesConsole, TileLayer, VirtualApu, channelMask, spritesPerLine } from '@rosie-engine/nes';
 import { FireflyNight, prepareConsole, SYSTEM_PALETTE } from '../dist/index.js';
 import { restoreState, snapshotState } from '../dist/sim/state.js';
 import { buildSprites } from '../dist/present/sprites.js';
 import { playEvents, sfxLog } from '../dist/present/audio.js';
+import { present } from '../dist/present/present.js';
+import { createState } from '../dist/sim/state.js';
+import { step } from '../dist/sim/step.js';
+import { GLOW } from '../dist/content/art.js';
 import { ROUND } from '../dist/content/tuning.js';
 import { bot } from './bot.mjs';
 
@@ -186,6 +190,30 @@ eq(
   eq(apu.sfx?.id, 'hit', 'the dawn jingle cannot cut off a hit');
   playEvents(apu, [{ type: 'end', caught: 3 }]);
   eq([apu.music, apu.sfx?.id], [null, 'end'], 'the end jingle plays alone');
+}
+
+// 6. The jar's light: background palette 3 on whole 16x16 blocks around the child, more of
+//    them as the jar fills, and brighter colours by a palette swap. Bush blocks keep theirs.
+{
+  const s = createState(3);
+  step(s, { held: 8, edges: [{ button: 8, down: true }] });
+  const c = newConsole();
+  const lit = (caught) => {
+    s.caught = caught;
+    present(s, [], c);
+    const bg = new TileLayer(c.ppu);
+    let blocks = 0;
+    for (let x = s.camX >> 3; x < (s.camX >> 3) + 32; x += 2)
+      for (let y = 2; y < 26; y += 2) if (bg.paletteAt(x & ~1, y) === 3) blocks++;
+    return { blocks, colors: Array.from(c.ppu.palette.subarray(13, 16)) };
+  };
+  eq(lit(0).blocks, 0, 'an empty jar gives no light');
+  const counts = GLOW.map((g) => lit(g.from));
+  GLOW.forEach((g, i) => eq(counts[i].colors, [...g.colors], `level ${i}: palette 3 colours`));
+  ok(counts[0].blocks >= 4 && counts[0].blocks <= 9, `a little light (${counts[0].blocks} blocks)`);
+  ok(counts[1].blocks > counts[0].blocks, 'more fireflies light more blocks');
+  eq(counts[2].blocks, counts[1].blocks, 'level 2 is the same blocks, brighter');
+  ok(counts[3].blocks > counts[2].blocks, 'the fullest jar lights the most blocks');
 }
 
 console.log(

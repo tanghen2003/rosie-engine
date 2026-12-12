@@ -21,7 +21,7 @@ const PALETTES = {
     [0x09, 0x19, 0x07], // 0: ground (dark grass, grass, soil)
     [0x0a, 0x1a, 0x2a], // 1: bushes
     [0x0f, 0x00, 0x30], // 2: sky, stars and text (black fill, grey, white)
-    null, // 3: unused
+    [0x0f, 0x0c, 0x30], // 3: the jar's light (dim, bright, star); GLOW swaps the colours
   ],
   sprites: [
     [0x12, 0x37, 0x17], // 0: the child (clothes, skin and jar, hair and shoes)
@@ -29,6 +29,18 @@ const PALETTES = {
     [0x00, 0x10, 0x27], // 2: moths (wing edge, wing, eyes)
   ],
 } as const;
+
+// The jar's light, by fireflies caught: the sky's 16x16 attribute blocks within `bright`
+// blocks of the child (Chebyshev distance) use the bright colour, those within `dim` the dim
+// one, all with background palette 3, whose colours are `colors`. Brighter is a palette
+// swap; wider is more blocks with palette 3. The steps are whole 16x16 blocks, because that
+// is the size of an NES attribute area.
+const GLOW = [
+  { from: 1, bright: 0, dim: 1, colors: [0x0f, 0x0c, 0x30] },
+  { from: 20, bright: 1, dim: 2, colors: [0x0f, 0x0c, 0x30] }, // wider: more blocks
+  { from: 60, bright: 1, dim: 2, colors: [0x0c, 0x1c, 0x30] }, // brighter: new colours
+  { from: 120, bright: 1, dim: 3, colors: [0x0c, 0x1c, 0x3c] },
+] as const;
 
 // Background tile numbers (pattern table 0).
 const BG = {
@@ -41,6 +53,10 @@ const BG = {
   bushTopRight: 6,
   bushBottomLeft: 7,
   bushBottomRight: 8,
+  glowDim: 9, // sky lit by the jar, with palette 3: colour 1 ...
+  glowBright: 10, // ... or colour 2, nearer the jar
+  glowDimStar: 11,
+  glowBrightStar: 12,
   font: 32, // glyph i is tile 32 + i, in FONT_CHARS order
 } as const;
 
@@ -56,8 +72,23 @@ const SPR = {
   moth: 20, // 2 frames (wings up, wings down), each a left and a right tile
 } as const;
 
+const glowStar = (fill: string) => [
+  fill.repeat(8),
+  fill.repeat(8),
+  `${fill.repeat(3)}3${fill.repeat(4)}`,
+  `${fill.repeat(2)}333${fill.repeat(3)}`,
+  `${fill.repeat(3)}3${fill.repeat(4)}`,
+  fill.repeat(8),
+  fill.repeat(8),
+  fill.repeat(8),
+];
+
 const BG_TILES: Record<number, string[]> = {
   [BG.sky]: Array(8).fill('........'),
+  [BG.glowDim]: Array(8).fill('11111111'),
+  [BG.glowBright]: Array(8).fill('22222222'),
+  [BG.glowDimStar]: glowStar('1'),
+  [BG.glowBrightStar]: glowStar('2'),
   [BG.star]: [
     '........',
     '........',
@@ -327,4 +358,4 @@ function textTiles(text: string): number[] {
   });
 }
 
-export { Rgb, SYSTEM_PALETTE, PALETTES, TILES, BG, SPR, textTiles, FONT_CHARS };
+export { Rgb, SYSTEM_PALETTE, PALETTES, GLOW, TILES, BG, SPR, textTiles, FONT_CHARS };

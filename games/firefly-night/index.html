@@ -21,7 +21,7 @@ h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;color:var(--glow);te
 header p{margin:0;color:var(--dim);max-width:60ch}
 .stage{display:grid;grid-template-columns:minmax(0,768px) minmax(260px,340px);gap:28px;justify-content:center;max-width:1180px;margin:0 auto;align-items:start}
 .jar{padding:clamp(10px,2vw,20px);background:linear-gradient(var(--leaf2),var(--leaf));border-radius:18px;box-shadow:inset 0 2px 0 #ffffff1a,0 24px 60px #000a}
-.window{border-radius:8px;overflow:hidden;background:#000;box-shadow:0 0 0 4px #020402,0 0 48px #f8d87822}
+.window{position:relative;border-radius:8px;overflow:hidden;background:#000;box-shadow:0 0 0 4px #020402,0 0 48px #f8d87822}
 canvas{display:block;width:100%;aspect-ratio:256/240;image-rendering:pixelated;image-rendering:crisp-edges}
 canvas.replaying{outline:3px solid var(--glow);outline-offset:-3px}
 #status{margin:10px 2px 0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-height:2.6em}
@@ -54,6 +54,8 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
 #hw-sfx-log li:first-child{color:var(--ink)}
 #hw-sfx-log .refused{color:#f87858}
 #hw-sfx-log .replaced{color:#f8d878}
+#attr-grid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:auto}
+#attr-grid[hidden]{display:none}
 #hw-stats,#hw-cpu-stats{white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink);margin:0 0 10px}
 .opts{display:grid;gap:6px;margin:0;border:0;padding:0}
 .opts legend{font-size:13px;color:var(--dim);padding:0;margin-bottom:4px}
@@ -72,7 +74,7 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
     <div>
       <div class="jar">
         <div class="screens">
-          <div class="window"><canvas id="screen" width="256" height="240" aria-label="Firefly Night game screen" tabindex="0"></canvas></div>
+          <div class="window"><canvas id="screen" width="256" height="240" aria-label="Firefly Night game screen" tabindex="0"></canvas><canvas id="attr-grid" width="768" height="720" aria-hidden="true" hidden></canvas></div>
           <canvas id="lines" width="48" height="240" aria-label="Sprites on each scanline"></canvas>
         </div>
         <p class="lines-note">Right: sprites on each scanline, level with the screen.<i style="background:#58d854"></i>drawn<i style="background:#f83800"></i>past 8, not drawn</p>
@@ -105,6 +107,11 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
           <label><input type="radio" name="flicker" value="0"> Same sprites drop out</label>
           <label><input type="radio" name="flicker" value="1" checked> Flicker: alternate frames</label>
           <label><input type="radio" name="flicker" value="2"> Flicker: rotate</label>
+        </fieldset>
+        <h3 class="sub">Palettes</h3>
+        <fieldset class="opts">
+          <legend>Each 16x16 block shares one of 4 palettes</legend>
+          <label><input type="checkbox" id="hw-attr"> Show the blocks and their palettes</label>
         </fieldset>
         <h3 class="sub">CPU</h3>
         <canvas id="hw-cpu" width="240" height="48" aria-label="Estimated CPU cycles of recent frames"></canvas>

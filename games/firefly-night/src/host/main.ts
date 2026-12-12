@@ -13,6 +13,7 @@ import { FireflyNight, GameEvent, SYSTEM_PALETTE, State, prepareConsole } from '
 import { SFX, SONGS } from '../content/sound.js';
 import { createPanel } from './panel.js';
 import { createSoundPanel } from './sound-panel.js';
+import { createAttributeOverlay } from './attribute-overlay.js';
 
 const KEYS = NES_PAD.bindings({
   ArrowLeft: 'Left',
@@ -151,6 +152,11 @@ const soundPanel = createSoundPanel({
   totals: $('hw-sfx-totals'),
 });
 
+const attributes = createAttributeOverlay(
+  $<HTMLCanvasElement>('attr-grid'),
+  $<HTMLInputElement>('hw-attr'),
+);
+
 let lastStatus = 0;
 screen.draw(session.output);
 runFrameLoop((now) => {
@@ -165,6 +171,7 @@ runFrameLoop((now) => {
   }
   panel.update(now, session.activeHarness.state, session.output);
   soundPanel.update(session.output.apu);
+  attributes.update(session.output.ppu, session.activeHarness.state);
   const r = session.replaying;
   watchBtn.disabled = !r && !session.canWatch;
   verifyBtn.disabled = !!r || !!verifying || session.harness.frame === 0;
