@@ -3,6 +3,31 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
+## Unreleased
+
+**Added**
+
+- `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
+  state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
+  and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget
+  could be in. Tests: `tests/synthetic/optimization.test.mjs`.
+- A fourth sample game, Firefly Night (`games/firefly-night`, NES): a catching game that
+  keeps the hardware limits on. Scanlines with more than 8 sprites drop the rest, sprites
+  take turns (flicker), OAM fills at dawn, a crowded night slows down through
+  `CycleBudget`, the jar's light grows by 16x16 palette blocks, the score line sits on a
+  scroll split, panning up the trees into the morning sky (after a night or with the
+  panel's look-up switch) shows the wrong row at one edge (the plane is 30 rows with
+  vertical mirroring; the panel switches to horizontal mirroring, where the right edge
+  goes wrong instead, or to four-screen VRAM with no errors), and sound effects take music
+  channels through the APU's one effect voice. A panel beside the screen shows the limits
+  and switches them; the switches are host commands in the tape. Golden tapes
+  (`npm run golden:firefly`), README pictures (`npm run media`, including both edge
+  errors beside four-screen VRAM) and a README section on which limits are modelled and
+  which are not.
+  Plan: `docs/PLAN-nes-limits-demo.md`.
+- `scripts/demo-media.mjs`: per-game `every` and `delay` for animations, and
+  `--only=<game>`.
+
 ## 0.15.0
 
 render2d: a general-purpose 2D renderer next to the virtual consoles. A game draws images,

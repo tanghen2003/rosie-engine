@@ -209,6 +209,28 @@ const eq = (a, b, msg) => {
   const weights = { base: 100, items: 10, moving: 5 };
   eq(estimateWorkload(weights, { items: 3, moving: true }), 135);
   eq(estimateWorkload(weights, { items: 0, moving: false }), 100);
+  // Snapshot and restore: a restored budget continues exactly like the original, and the
+  // snapshot is plain data.
+  const a = new CycleBudget(100.5, 10);
+  a.shouldLag(250);
+  const snap = JSON.parse(JSON.stringify(a.snapshot()));
+  eq(snap, { remaining: 160, fractionalPhase: 0.5, lags: 1 });
+  const c = new CycleBudget(100.5, 10);
+  c.restore(snap);
+  for (const w of [0, 0, 300, 5, 5])
+    eq(
+      [c.shouldLag(w), c.pendingCycles, c.lagCount],
+      [a.shouldLag(w), a.pendingCycles, a.lagCount],
+    );
+  eq(c.snapshot(), a.snapshot());
+  for (const bad of [
+    { remaining: -1, fractionalPhase: 0, lags: 0 },
+    { remaining: 1.5, fractionalPhase: 0, lags: 0 },
+    { remaining: null, fractionalPhase: 1, lags: 0 },
+    { remaining: null, fractionalPhase: 0, lags: -2 },
+  ])
+    assert.throws(() => c.restore(bad), RangeError);
+  checks += 4;
 }
 
 console.log(`PASS optimization modules (${checks} checks)`);

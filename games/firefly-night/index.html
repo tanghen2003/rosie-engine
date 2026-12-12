@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firefly Night</title>
+<meta name="claude:search" content="Firefly Night is an original NES-style catching game playable in the browser: run and jump through a night garden and catch fireflies in a jar before dawn. It runs on a custom TypeScript engine with a virtual NES picture processor that keeps the real hardware limits, so a crowded scanline drops sprites the way the console did.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a summer night outside; quiet text, the game is the star.
+   IDEA: the page is the night garden; the screen is a glowing jar.
+   COLOUR and TYPE: the game's own NES colours: black sky, grass green, firefly yellow. Silkscreen + Atkinson Hyperlegible. */
+:root{color-scheme:dark;--bg:#05070c;--leaf:#0b2a12;--leaf2:#123a1a;--ink:#f2f6e8;--dim:#b4c2a8;--glow:#f8d878;--grass:#58d854}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(90% 60% at 50% 0%,#14203a 0%,var(--bg) 70%) fixed,var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px)}
+h1,h2,.btn,.key{font-family:Silkscreen,ui-monospace,monospace;font-weight:400}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;max-width:1180px;margin:0 auto 18px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;color:var(--glow);text-shadow:0 0 18px #f8d87855}
+header p{margin:0;color:var(--dim);max-width:60ch}
+.stage{display:grid;grid-template-columns:minmax(0,768px) minmax(260px,340px);gap:28px;justify-content:center;max-width:1180px;margin:0 auto;align-items:start}
+.jar{padding:clamp(10px,2vw,20px);background:linear-gradient(var(--leaf2),var(--leaf));border-radius:18px;box-shadow:inset 0 2px 0 #ffffff1a,0 24px 60px #000a}
+.window{position:relative;border-radius:8px;overflow:hidden;background:#000;box-shadow:0 0 0 4px #020402,0 0 48px #f8d87822}
+canvas{display:block;width:100%;aspect-ratio:256/240;image-rendering:pixelated;image-rendering:crisp-edges}
+canvas.replaying{outline:3px solid var(--glow);outline-offset:-3px}
+#status{margin:10px 2px 0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-height:2.6em}
+aside{display:grid;gap:18px}
+.card{background:#0b1a0e99;border:1px solid #ffffff1a;border-radius:10px;padding:16px 18px}
+h2{font-size:17px;margin:0 0 10px;color:var(--glow)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;align-items:center}
+.keys dd{margin:0;color:var(--dim)}
+.key{display:inline-block;font-size:12px;padding:3px 7px;border-radius:4px;background:var(--leaf2);border-bottom:3px solid #020402;color:var(--ink);white-space:nowrap}
+.btn{display:block;width:100%;min-height:44px;margin:0 0 10px;border:0;border-radius:8px;font-size:14px;cursor:pointer;color:var(--ink);background:var(--leaf2);border-bottom:4px solid #020402}
+.btn.primary{background:var(--glow);color:#1a1400;border-bottom-color:#7a5c00}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,.pad button:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+#result{margin:4px 0 0;font-size:15px;color:var(--glow);min-height:1.5em}
+.note{font-size:14px;color:var(--dim);margin:8px 0 0}
+.pad{display:none;justify-content:space-between;gap:12px;margin-top:14px;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad div{display:flex;gap:12px}
+.pad button{width:76px;height:64px;border:0;border-radius:12px;background:var(--leaf2);border-bottom:5px solid #020402;color:var(--ink);font:16px Silkscreen,monospace;touch-action:none}
+.pad button.jump{width:96px;background:var(--glow);color:#1a1400;border-bottom-color:#7a5c00}
+@media (pointer:coarse){.pad{display:flex}}
+@media (max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.screens{display:grid;grid-template-columns:minmax(0,1fr) 15%;gap:6px;align-items:stretch}
+#lines{width:100%;height:100%;aspect-ratio:auto;border-radius:6px;background:#05070c;box-shadow:0 0 0 4px #020402}
+.lines-note{font-size:13px;color:var(--dim);margin:8px 2px 0}
+.lines-note i{display:inline-block;width:10px;height:10px;margin:0 4px 0 8px;vertical-align:-1px}
+h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
+#hw-cpu{width:100%;height:48px;aspect-ratio:auto;background:#05070c;border-radius:4px;border:1px solid #ffffff1a;margin-bottom:6px}
+#hw-channels,#hw-sfx-log{white-space:pre;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);margin:0 0 8px;overflow-x:auto}
+#hw-sfx-log{list-style:none;padding:0;min-height:calc(8 * 1.45em);color:var(--dim)}
+#hw-sfx-log li:first-child{color:var(--ink)}
+#hw-sfx-log .refused{color:#f87858}
+#hw-sfx-log .replaced{color:#f8d878}
+#attr-grid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:auto}
+#attr-grid[hidden]{display:none}
+#hw-rows{white-space:pre-line;font-size:14px;color:var(--ink);margin:0 0 8px}
+.window.overscan::before,.window.overscan::after{content:"";position:absolute;left:0;right:0;height:3.3334%;background:#000;z-index:2;pointer-events:none}
+.window.overscan::before{top:0}
+.window.overscan::after{bottom:0}
+#hw-stats,#hw-cpu-stats{white-space:pre-line;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink);margin:0 0 10px}
+.opts{display:grid;gap:6px;margin:0;border:0;padding:0}
+.opts legend{font-size:13px;color:var(--dim);padding:0;margin-bottom:4px}
+.opts label,.look{display:flex;gap:10px;align-items:center;min-height:32px;cursor:pointer}
+.opts input{width:20px;height:20px;accent-color:var(--glow)}
+.opts input:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="band">
+  <header>
+    <h1>Firefly Night</h1>
+    <p>Catch as many fireflies as you can before dawn. The garden gets busier as the night goes on, and the NES only draws eight sprites on a line.</p>
+  </header>
+  <div class="stage">
+    <div>
+      <div class="jar">
+        <div class="screens">
+          <div class="window"><canvas id="screen" width="256" height="240" aria-label="Firefly Night game screen" tabindex="0"></canvas><canvas id="attr-grid" width="768" height="720" aria-hidden="true" hidden></canvas></div>
+          <canvas id="lines" width="48" height="240" aria-label="Sprites on each scanline"></canvas>
+        </div>
+        <p class="lines-note">Right: sprites on each scanline, level with the screen.<i style="background:#58d854"></i>drawn<i style="background:#f83800"></i>past 8, not drawn</p>
+        <div class="pad" aria-label="Touch controls">
+          <div><button data-touch="left" aria-label="Move left">◀</button><button data-touch="right" aria-label="Move right">▶</button></div>
+          <button class="jump" data-touch="jump">Jump</button>
+        </div>
+      </div>
+      <p id="status" aria-live="off">Frame 0</p>
+    </div>
+    <aside>
+      <section class="card">
+        <h2>How to play</h2>
+        <dl class="keys">
+          <dt><span class="key">← →</span></dt><dd>Run (or A / D)</dd>
+          <dt><span class="key">Space</span></dt><dd>Jump; hold for higher (or Z, X, W, ↑)</dd>
+          <dt><span class="key">Enter</span></dt><dd>Start</dd>
+          <dt><span class="key">M</span></dt><dd>Sound on or off</dd>
+        </dl>
+      </section>
+      <section class="card">
+        <h2>Hardware</h2>
+        <p id="hw-stats" aria-live="off"></p>
+        <fieldset class="opts">
+          <legend>Sprite limit</legend>
+          <label><input type="checkbox" id="hw-limit" checked> 8 sprites per scanline</label>
+        </fieldset>
+        <fieldset class="opts">
+          <legend>When a line is full</legend>
+          <label><input type="radio" name="flicker" value="0"> Same sprites drop out</label>
+          <label><input type="radio" name="flicker" value="1" checked> Flicker: alternate frames</label>
+          <label><input type="radio" name="flicker" value="2"> Flicker: rotate</label>
+        </fieldset>
+        <h3 class="sub">Palettes</h3>
+        <fieldset class="opts">
+          <legend>Each 16x16 block shares one of 4 palettes</legend>
+          <label><input type="checkbox" id="hw-attr"> Show the blocks and their palettes</label>
+        </fieldset>
+        <h3 class="sub">Scrolling</h3>
+        <label class="look"><input type="checkbox" id="hw-look"> Look up at the sky (pans the view up and back)</label>
+        <p id="hw-rows" aria-live="off"></p>
+        <fieldset class="opts">
+          <legend>Nametable VRAM on the cartridge</legend>
+          <label><input type="radio" name="vram" value="two" checked> Vertical mirroring (64x30: the top or bottom edge goes wrong)</label>
+          <label><input type="radio" name="vram" value="horizontal"> Horizontal mirroring (32x60: the right edge goes wrong)</label>
+          <label><input type="radio" name="vram" value="four"> Four-screen (64x60, extra VRAM: no errors)</label>
+        </fieldset>
+        <fieldset class="opts">
+          <legend>A TV cut off the picture's edges</legend>
+          <label><input type="checkbox" id="hw-overscan"> Hide the top and bottom 8 lines (overscan)</label>
+        </fieldset>
+        <h3 class="sub">CPU</h3>
+        <canvas id="hw-cpu" width="240" height="48" aria-label="Estimated CPU cycles of recent frames"></canvas>
+        <p id="hw-cpu-stats" aria-live="off"></p>
+        <fieldset class="opts">
+          <legend>When a frame's work does not fit</legend>
+          <label><input type="checkbox" id="hw-slowdown" checked> Slow down (lag frames)</label>
+        </fieldset>
+        <h3 class="sub">Sound</h3>
+        <p id="hw-channels" class="mono" aria-live="off"></p>
+        <ol id="hw-sfx-log" class="mono" aria-live="off"></ol>
+        <p id="hw-sfx-totals" class="note"></p>
+        <p class="note">Switches go into the recorded input, so replays and Verify show them on the same frame.</p>
+      </section>
+      <section class="card">
+        <h2>Replay</h2>
+        <button class="btn primary" id="watch" disabled>Watch last night</button>
+        <button class="btn" id="verify" disabled>Verify determinism</button>
+        <button class="btn" id="mute" aria-pressed="true">Sound on</button>
+        <p id="result" aria-live="polite"></p>
+        <p class="note">Every frame's input is recorded. Verify re-runs the whole session from its seed and checks every frame's state hash.</p>
+      </section>
+    </aside>
+  </div>
+</div>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

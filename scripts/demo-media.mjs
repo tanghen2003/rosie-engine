@@ -4,6 +4,9 @@
 //   node scripts/demo-media.mjs            write docs/media/*.png (stills and animations) (after tsc -b)
 //   node scripts/demo-media.mjs --survey   write a contact sheet per game to dist-media/,
 //                                          to choose the frames below
+//   --only=<game>                          one game only, e.g. --only=firefly-night
+// Firefly Night also gets firefly-night-edge-*.png: the edge errors of a 30-row and a
+// 32-column plane beside the same frame with four-screen VRAM.
 import fs from 'node:fs';
 import { GameHarness, decodeTape } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
@@ -13,6 +16,7 @@ import { STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
 import * as lumen from '../games/lumen-spire/dist/index.js';
 import * as saltwind from '../games/saltwind-saga/dist/index.js';
 import * as glowmoth from '../games/glowmoth-hollow/dist/index.js';
+import * as firefly from '../games/firefly-night/dist/index.js';
 import { createBot as glowmothBot } from '../games/glowmoth-hollow/test/bot.mjs';
 import { createBot as saltwindBot } from '../games/saltwind-saga/test/bot.mjs';
 import { encodeApng, encodePng } from './media/encode.mjs';
@@ -27,7 +31,9 @@ const fromTape = (tape) => (_state, frame) => tape.inputs[frame] ?? { held: 0 };
 const afterIdle = (wait, bot) => (state, frame) => (frame < wait ? { held: 0 } : bot(state));
 
 // Each game: how to make its output and its input, then the stills (frame numbers) and
-// the animation (first frame, frame count; every second frame is kept).
+// the animation (first frame, frame count; every `every`-th frame is kept, default 2, and
+// shown for `delay` hundredths of a second, default 3). Firefly Night keeps every frame:
+// its sprites take turns on alternate frames, which every second frame would hide.
 const GAMES = {
   'lumen-spire': {
     game: lumen.LumenSpire,
@@ -64,6 +70,19 @@ const GAMES = {
     stills: [60, 480, 1380],
     anim: { from: 150, frames: 480 },
   },
+  'firefly-night': {
+    game: firefly.FireflyNight,
+    output: () => {
+      const c = new NesConsole(firefly.SYSTEM_PALETTE);
+      firefly.prepareConsole(c);
+      return c;
+    },
+    seed: () => decodeTape(golden('firefly-night').runs[0].tape).seed,
+    input: () => fromTape(decodeTape(golden('firefly-night').runs[0].tape)),
+    frames: 4800,
+    stills: [2880, 4560],
+    anim: { from: 4440, frames: 240, every: 1, delay: 2 },
+  },
 };
 
 // Runs a game and hands every frame's picture to `see(frame, picture)`.
@@ -99,11 +118,78 @@ function contactSheet(pics, cols = 8) {
   return { rgba, w: W, h: H };
 }
 
+// Firefly Night's edge errors. The golden tape plays with the panel's look-up switch turned
+// on at LOOK_AT: the view pans up into the morning (160 frames), then the bot runs about
+// under the sky. Each case draws the same states with a VRAM setting that has an error and
+// with four-screen VRAM, and keeps the frame where the two differ most.
+const LOOK_AT = 2900;
+const VRAM = { vertical: 0, horizontal: 1, four: 2 }; // the game's Vram values
+const EDGE_CASES = [
+  { name: 'vertical', vram: VRAM.vertical, from: LOOK_AT, to: LOOK_AT + 160 },
+  { name: 'horizontal', vram: VRAM.horizontal, from: LOOK_AT + 160, to: LOOK_AT + 600 },
+];
+
+// The picture of state `s` drawn with `vram`. Drawing only reads the state.
+function drawWith(s, vram) {
+  const c = new NesConsole(firefly.SYSTEM_PALETTE);
+  firefly.prepareConsole(c);
+  const keep = s.settings.vram;
+  s.settings.vram = vram;
+  firefly.FireflyNight.present(s, [], c);
+  s.settings.vram = keep;
+  return { rgba: c.render().slice(), w: c.width, h: c.height };
+}
+
+const pixelsApart = (a, b) => {
+  let n = 0;
+  for (let i = 0; i < a.rgba.length; i += 4)
+    if (
+      a.rgba[i] !== b.rgba[i] ||
+      a.rgba[i + 1] !== b.rgba[i + 1] ||
+      a.rgba[i + 2] !== b.rgba[i + 2]
+    )
+      n++;
+  return n;
+};
+
+function edgeComparison() {
+  const tape = decodeTape(golden('firefly-night').runs[0].tape);
+  const h = new GameHarness(
+    firefly.FireflyNight,
+    new NesConsole(firefly.SYSTEM_PALETTE),
+    tape.seed,
+  );
+  const best = EDGE_CASES.map(() => ({ apart: -1 }));
+  for (let f = 0; f < EDGE_CASES.at(-1).to; f++) {
+    const input = { ...(tape.inputs[f] ?? { held: 0 }) };
+    if (f === LOOK_AT) input.commands = [...(input.commands ?? []), 'look-up'];
+    h.advance(input);
+    EDGE_CASES.forEach((k, i) => {
+      if (f < k.from || f >= k.to) return;
+      const wrong = drawWith(h.state, k.vram),
+        right = drawWith(h.state, VRAM.four);
+      const apart = pixelsApart(wrong, right);
+      if (apart > best[i].apart) best[i] = { apart, wrong, right, frame: f };
+    });
+  }
+  EDGE_CASES.forEach((k, i) => {
+    const b = best[i];
+    fs.writeFileSync(new URL(`firefly-night-edge-${k.name}.png`, outDir), encodePng(b.wrong, 2));
+    fs.writeFileSync(
+      new URL(`firefly-night-edge-${k.name}-four.png`, outDir),
+      encodePng(b.right, 2),
+    );
+    console.log(`firefly-night-edge-${k.name}: frame ${b.frame}, ${b.apart} pixels differ`);
+  });
+}
+
 const survey = process.argv.includes('--survey');
 const outDir = new URL(survey ? 'dist-media/' : 'docs/media/', root);
 fs.mkdirSync(outDir, { recursive: true });
 
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 for (const [name, def] of Object.entries(GAMES)) {
+  if (only && name !== only) continue;
   if (survey) {
     const step = 60,
       pics = [];
@@ -117,11 +203,13 @@ for (const [name, def] of Object.entries(GAMES)) {
     const s = def.stills.indexOf(f);
     if (s >= 0) fs.writeFileSync(new URL(`${name}-${s + 1}.png`, outDir), encodePng(pic, 2));
     const g = def.anim;
-    if (g && f >= g.from && f < g.from + g.frames && (f - g.from) % 2 === 0) anim.push(pic);
+    const every = g?.every ?? 2;
+    if (g && f >= g.from && f < g.from + g.frames && (f - g.from) % every === 0) anim.push(pic);
   });
   if (anim.length) {
-    const apng = encodeApng(anim, { scale: 2, delay: 3 });
+    const apng = encodeApng(anim, { scale: 2, delay: def.anim.delay ?? 3 });
     fs.writeFileSync(new URL(`${name}-play.png`, outDir), apng);
     console.log(`${name}-play.png: ${anim.length} frames, ${(apng.length / 1024).toFixed(0)} KB`);
   }
 }
+if (!survey && (!only || only === 'firefly-night')) edgeComparison();
