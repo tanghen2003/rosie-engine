@@ -256,13 +256,53 @@ eq(
   );
 
   // Four-screen: 60 rows of VRAM, so each row on screen has its own.
-  s.settings.fourScreen = true;
+  s.settings.vram = 2;
   present(s, [], c);
   eq(c.ppu.mirroring, 'four', 'the four-screen setting switches the mirroring');
   const own = (row) =>
     Array.from({ length: 34 }, (_, i) => bg.get(first + i, ((row % 60) + 60) % 60));
   eq([own(-5), own(25)], [world(-5), world(25)], 'four-screen: both edges show their own rows');
   eq(c.ppu.scrollY, 60 * 8 - 36, 'the scroll wraps at 480 lines');
+}
+
+// 8. Horizontal mirroring: the plane is 32 columns wide, so off a tile boundary the left
+//    and right columns on screen share one. The left one wins (written last); the PPU
+//    masks 8 px on the left, so only the right edge shows the wrong tiles.
+{
+  const s = createState(4);
+  step(s, { held: 8, edges: [{ button: 8, down: true }] });
+  const differs = (v) => {
+    for (let r = 2; r < 30; r++)
+      if (columnTile(v, r, -1000) !== columnTile(v + 32, r, -1000)) return r;
+    return -1;
+  };
+  let v = 0;
+  while (differs(v) < 0) v++;
+  const row = differs(v);
+  s.camX = v * 8 + 3;
+  const shot = (vram) => {
+    const c = newConsole();
+    s.settings.vram = vram;
+    present(s, [], c);
+    return { c, pixels: Uint32Array.from(new Uint32Array(c.render().buffer)) };
+  };
+  const h = shot(1);
+  eq(h.c.ppu.mirroring, 'horizontal', 'the horizontal setting switches the mirroring');
+  const bg = new TileLayer(h.c.ppu);
+  eq(bg.get(v, row), columnTile(v, row, -1000), 'the left column on screen keeps its tiles');
+  eq(bg.get(v + 32, row), bg.get(v, row), 'the right column shares them');
+  ok(bg.get(v + 32, row) !== columnTile(v + 32, row, -1000), 'which are not its own');
+
+  const f = shot(2);
+  const edgeDiffers = (x0, x1) => {
+    for (let y = 16; y < 240; y++)
+      for (let x = x0; x < x1; x++)
+        if (h.pixels[y * 256 + x] !== f.pixels[y * 256 + x]) return true;
+    return false;
+  };
+  ok(!edgeDiffers(0, 8), 'on screen the left 8 px are masked either way');
+  ok(edgeDiffers(253, 256), 'the right edge differs from four-screen VRAM, which has no error');
+  ok(!edgeDiffers(8, 240), 'and the rest of the screen is the same');
 }
 
 console.log(

@@ -140,16 +140,23 @@ const started = (seed = 1) => {
   const s = createState(2);
   eq(
     s.settings,
-    { spriteLimit: true, flicker: 1, slowdown: true, fourScreen: false, lookUp: false },
+    { spriteLimit: true, flicker: 1, slowdown: true, vram: 0, lookUp: false },
     'defaults: hardware limit, alternate, slowdown, two nametables',
   );
   step(s, {
     held: 0,
-    commands: ['limit-off', 'flicker-rotate', 'slowdown-off', 'vram-four', 'something-else'],
+    commands: [
+      'limit-off',
+      'flicker-rotate',
+      'slowdown-off',
+      'vram-horizontal',
+      'vram-four',
+      'something-else',
+    ],
   });
   eq(
     s.settings,
-    { spriteLimit: false, flicker: 2, slowdown: false, fourScreen: true, lookUp: false },
+    { spriteLimit: false, flicker: 2, slowdown: false, vram: 2, lookUp: false },
     'commands apply',
   );
   step(s, press(Start));

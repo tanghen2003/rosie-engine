@@ -2,4 +2,4 @@
 export { FireflyNight, FireflyNightModule } from './game.js';
 export { prepareConsole } from './present/console.js';
 export { SYSTEM_PALETTE } from './content/art.js';
-export { GameEvent, Phase, Flicker, State, Player } from './sim/state.js';
+export { GameEvent, Phase, Flicker, Vram, State, Player } from './sim/state.js';

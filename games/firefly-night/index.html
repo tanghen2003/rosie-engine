@@ -122,8 +122,9 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
         <p id="hw-rows" aria-live="off"></p>
         <fieldset class="opts">
           <legend>Nametable VRAM on the cartridge</legend>
-          <label><input type="radio" name="vram" value="two" checked> Two nametables (30 rows: an edge goes wrong)</label>
-          <label><input type="radio" name="vram" value="four"> Four-screen (60 rows, extra VRAM: no errors)</label>
+          <label><input type="radio" name="vram" value="two" checked> Vertical mirroring (64x30: the top or bottom edge goes wrong)</label>
+          <label><input type="radio" name="vram" value="horizontal"> Horizontal mirroring (32x60: the right edge goes wrong)</label>
+          <label><input type="radio" name="vram" value="four"> Four-screen (64x60, extra VRAM: no errors)</label>
         </fieldset>
         <fieldset class="opts">
           <legend>A TV cut off the picture's edges</legend>

@@ -25,7 +25,10 @@ Each limit shows up on its own as the night fills:
   screen, so the top and bottom rows share one in VRAM, and the edge away from the scroll
   shows the wrong tiles and colours. A TV's overscan hid most of it (the panel can too). A
   few cartridges carried 2 KB of VRAM of their own (four-screen): switch to it in the
-  panel and the same pan has no errors.
+  panel and the same pan has no errors. The panel can also switch to horizontal mirroring:
+  the plane is then 60 rows tall but 32 columns wide, so the vertical pan is clean and the
+  horizontal scroll is not. The PPU can mask the left 8 px, so the wrong tiles show at the
+  right edge, as in many games that scroll both ways.
 - **One effect voice.** A sound effect cuts off a weaker one or is refused, and silences
   the music on the channels it takes.
 

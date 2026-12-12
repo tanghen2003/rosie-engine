@@ -1,6 +1,6 @@
 # 計劃：在 NES 硬體限制下玩的小遊戲
 
-狀態（2026-12-12）：P0–P5 完成，P5 的上線頁面（GitHub Pages 或 itch.io）未做。README 有遊戲表、黎明動畫和「有模擬／沒模擬」的限制表；`docs/media/firefly-night-*.png` 由 `npm run media` 產生。分支 `nes-limits-demo`。 之後加了：改成 vertical mirroring（plane 30 行），夜晚結束時鏡頭上搬到早晨天空，邊緣出現錯行；面板可模擬電視 overscan。 再加了：four-screen 開關（plane 60 行，同一段搬鏡不會錯）、「look up」開關（隨時上搬）、搬鏡變慢（上 1 px、下 2 px 每幀）、高樹和雲讓捲動看得出來。
+狀態（2026-12-12）：P0–P5 完成，P5 的上線頁面（GitHub Pages 或 itch.io）未做。README 有遊戲表、黎明動畫和「有模擬／沒模擬」的限制表；`docs/media/firefly-night-*.png` 由 `npm run media` 產生。分支 `nes-limits-demo`。 之後加了：改成 vertical mirroring（plane 30 行），夜晚結束時鏡頭上搬到早晨天空，邊緣出現錯行；面板可模擬電視 overscan。 再加了：four-screen 開關（plane 60 行，同一段搬鏡不會錯）、「look up」開關（隨時上搬）、搬鏡變慢（上 1 px、下 2 px 每幀）、高樹和雲讓捲動看得出來。 又加了：horizontal mirroring 選項（plane 32x60，左右捲動時右邊緣錯，左邊 8 px 被遮罩藏住）。
 
 相關計劃：`PLAN-limits.md`（把限制做成可放寬的開關）。那份是「怎麼放寬」，這份是「讓人在玩的時候看到限制」。這個遊戲只用現有的 engine 功能，盡量不改 engine。
 

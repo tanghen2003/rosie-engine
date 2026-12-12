@@ -5,6 +5,7 @@
 import { TileLayer, VirtualPpu } from '@rosie-engine/nes';
 import { SCREEN } from '../content/tuning.js';
 import { State } from '../index.js';
+import { planeRows } from '../present/world.js';
 
 const SCALE = 3; // the overlay canvas is 768x720, for thin lines and legible numbers
 const BLOCK = 16;
@@ -23,7 +24,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, ppu: VirtualPpu, s: State) {
   ctx.textBaseline = 'top';
   ctx.lineWidth = 1;
   for (let y = top - shiftY; y < SCREEN.height; y += BLOCK) {
-    const h = s.settings.fourScreen ? 480 : 240;
+    const h = planeRows(s) * 8;
     const planeY = (((s.camY + y) % h) + h) % h;
     for (let x = -shiftX; x < SCREEN.width; x += BLOCK) {
       const p = bg.paletteAt((s.camX + x) >> 3, planeY >> 3);

@@ -17,7 +17,8 @@ breaking changes are listed under **Breaking**.
   `CycleBudget`, the jar's light grows by 16x16 palette blocks, the score line sits on a
   scroll split, panning up the trees into the morning sky (after a night or with the panel's look-up
   switch) shows the wrong row at one edge (the plane is
-  30 rows with vertical mirroring; a four-screen switch gives it 60 and no errors), and
+  30 rows with vertical mirroring; the panel switches to horizontal
+  mirroring, where the right edge goes wrong instead, or to four-screen VRAM with no errors), and
   sound effects take music channels through the
   APU's one effect voice.
   A panel beside the screen shows the limits and switches them; the switches are host

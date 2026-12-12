@@ -4,24 +4,31 @@
 // only 240 px (30 tile rows) tall. World row r goes to plane row r mod 30. While the view
 // is not on a tile boundary vertically (panning into the morning sky and back), 31 rows
 // are on screen, so the rows at the top and bottom edges share one plane row, and their
-// 16x16 blocks share one attribute. With the four-screen setting (a cartridge with VRAM of
-// its own) the plane is 60 rows tall and every row on screen has one to itself. Rows are written from the far edge to the near one, as
+// 16x16 blocks share one attribute. Rows are written from the far edge to the near one, as
 // a game streams new rows in ahead of its scroll: the row coming into view wins, and the
 // other edge shows its tiles and colours. A TV hid the worst of it in overscan.
 //
-// The garden is 768 px wide, so the 34 columns that can be on screen are written every
-// frame (world column c goes to plane column c mod 64), with each block's palette: ground,
-// bushes, lit sky, the sun, or sky.
+// With horizontal mirroring the plane is 60 rows tall but only 256 px (32 columns) wide.
+// Off a tile boundary horizontally 33 columns are on screen, and the left and right ones
+// share a plane column. Columns are written right to left, so the left one wins: the
+// PPU's left-edge mask hides 8 px of it, and the right edge, which has no mask, shows the
+// wrong tiles, and up to 16 px of wrong colours. With four-screen VRAM (on the cartridge)
+// the plane is 64x60 and nothing on screen shares.
+//
+// The garden is 768 px wide, so the columns that can be on screen are written every frame
+// (world column c goes to plane column c mod 64, or mod 32), with each block's palette:
+// ground, bushes, lit sky, the sun, or sky.
 import { TileLayer, VirtualPpu, setBackdrop, setBackgroundPalette } from '@rosie-engine/nes';
 import { BG, MORNING, SUN_COLORS } from '../content/art.js';
 import { BUSHES, SCREEN, TREES } from '../content/tuning.js';
-import { State } from '../sim/state.js';
+import { State, Vram } from '../sim/state.js';
 import { panTarget } from '../sim/camera.js';
 import { GLOW_PALETTE, Glow, glowOf, glowRing } from './glow.js';
 import { Banner, bannerOf, letterAt } from './banner.js';
 
-// Tile rows in the scroll plane: 30 with two nametables, 60 with four.
-const planeRows = (s: State) => (s.settings.fourScreen ? 60 : 30);
+// The scroll plane's size in tiles.
+const planeRows = (s: State) => (s.settings.vram === Vram.Vertical ? 30 : 60);
+const planeColumns = (s: State) => (s.settings.vram === Vram.Horizontal ? 32 : 64);
 const wrapRow = (r: number, rows: number) => ((r % rows) + rows) % rows;
 const GROUND_PALETTE = 0,
   BUSH_PALETTE = 1,
@@ -136,15 +143,17 @@ function blockOf(c: number, r: number, scene: Scene): [number, number] {
 }
 
 // One world row across the columns in view: tiles, and the palettes of its blocks.
-function drawRow(bg: TileLayer, r: number, pr: number, first: number, scene: Scene) {
-  for (let c = first; c <= first + 33; c++) {
+// `columns` are in the order to write them. Every column sets its block's palette, so where
+// two columns share one, the last written sets it.
+function drawRow(bg: TileLayer, r: number, pr: number, columns: number[], scene: Scene) {
+  for (const c of columns) {
     const [palette, ring] = blockOf(c, r, scene);
     // A block with letters uses the sky palette, so its other tiles are plain sky.
     const letter = letterAt(scene.banner, c, r);
     const boxed = letter < 0 && hasLetters(scene.banner, c, r);
     const tile = letter >= 0 ? letter : boxed ? skyTile(c, r) : columnTile(c, r, scene.sunAt);
     bg.set(c, pr, ring ? litTile(tile, ring) : tile);
-    if ((c & 1) === 0) bg.setPalette(c, pr, palette);
+    bg.setPalette(c, pr, palette);
   }
 }
 
@@ -163,6 +172,17 @@ function rowsInView(s: State): number[] {
   return panTarget(s) < s.camY ? rows.reverse() : rows;
 }
 
+// The world columns to write, in order. A 64-column plane takes the 34 around the view
+// (from an even one, so whole blocks are written). A 32-column plane takes only the 33 on
+// screen, right to left, so the left column wins the plane column both edges share.
+function columnsInView(s: State): number[] {
+  const left = Math.floor(s.camX / 8);
+  const columns: number[] = [];
+  if (planeColumns(s) === 32) for (let c = left + 32; c >= left; c--) columns.push(c);
+  else for (let c = left & ~1; c <= (left & ~1) + 33; c++) columns.push(c);
+  return columns;
+}
+
 // The sky behind every tile brightens as the view rises into the morning.
 function backdropFor(camY: number): number {
   let colour: number = MORNING[0].backdrop;
@@ -173,12 +193,21 @@ function backdropFor(camY: number): number {
 function drawWorld(ppu: VirtualPpu, s: State) {
   const bg = new TileLayer(ppu);
   const glow = glowOf(s);
-  const first = Math.floor(s.camX / 8) & ~1; // even, so attribute blocks line up
   const scene: Scene = { glow, sunAt: sunColumn(s.camX), banner: bannerOf(s) };
   const rows = planeRows(s);
-  for (const r of rowsInView(s)) drawRow(bg, r, wrapRow(r, rows), first, scene);
+  const columns = columnsInView(s);
+  for (const r of rowsInView(s)) drawRow(bg, r, wrapRow(r, rows), columns, scene);
   setBackgroundPalette(ppu, GLOW_PALETTE, glow ? glow.level.colors : SUN_COLORS);
   setBackdrop(ppu, backdropFor(s.camY));
 }
 
-export { SKY_PALETTE, planeRows, wrapRow, columnTile, viewRows, rowsInView, drawWorld };
+export {
+  SKY_PALETTE,
+  planeRows,
+  planeColumns,
+  wrapRow,
+  columnTile,
+  viewRows,
+  rowsInView,
+  drawWorld,
+};

@@ -18,15 +18,24 @@ const enum Flicker {
   Rotate = 2,
 }
 
+// The cartridge's nametable VRAM, as the PPU sees it. Vertical: two nametables side by
+// side (64x30 tiles). Horizontal: two stacked (32x60). Four: four-screen, with 2 KB of VRAM
+// on the cartridge (64x60).
+const enum Vram {
+  Vertical = 0,
+  Horizontal = 1,
+  Four = 2,
+}
+
 // The settings the page can change. They are part of the state (set by host commands in
-// the input), so a replay shows the same picture. `fourScreen`: the cartridge adds 2 KB of
-// VRAM, so the scroll plane is 60 tile rows tall instead of 30. `lookUp`: the view pans up
+// the input), so a replay shows the same picture. `vram`: how big the scroll plane is
+// (see Vram). `lookUp`: the view pans up
 // into the morning sky, as after a night, to show the vertical scroll at any time.
 type Settings = {
   spriteLimit: boolean;
   flicker: Flicker;
   slowdown: boolean;
-  fourScreen: boolean;
+  vram: Vram;
   lookUp: boolean;
 };
 const COMMANDS: Record<string, Partial<Settings>> = {
@@ -37,8 +46,9 @@ const COMMANDS: Record<string, Partial<Settings>> = {
   'flicker-rotate': { flicker: Flicker.Rotate },
   'slowdown-on': { slowdown: true },
   'slowdown-off': { slowdown: false },
-  'vram-two': { fourScreen: false },
-  'vram-four': { fourScreen: true },
+  'vram-two': { vram: Vram.Vertical },
+  'vram-horizontal': { vram: Vram.Horizontal },
+  'vram-four': { vram: Vram.Four },
   'look-up': { lookUp: true },
   'look-down': { lookUp: false },
 };
@@ -177,7 +187,7 @@ function createState(seed: number): State {
       spriteLimit: true,
       flicker: Flicker.Alternate,
       slowdown: true,
-      fourScreen: false,
+      vram: Vram.Vertical,
       lookUp: false,
     },
     flies: defineObjectTable(FLIES.capacity, flySchema),
@@ -225,6 +235,7 @@ function restoreState(d: Snapshot): State {
 export {
   Phase,
   Flicker,
+  Vram,
   Settings,
   COMMANDS,
   GameEvent,

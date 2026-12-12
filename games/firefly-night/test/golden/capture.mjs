@@ -33,6 +33,7 @@ const SWITCHES = {
   1500: ['limit-off'],
   2100: ['limit-on', 'flicker-off'],
   2700: ['flicker-alternate', 'slowdown-off'],
+  3000: ['vram-horizontal'], // the garden scrolls with the right edge wrong
   3300: ['slowdown-on'],
   3900: ['vram-four'],
 };
