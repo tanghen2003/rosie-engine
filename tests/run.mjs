@@ -1,7 +1,7 @@
 // Runs test suites in parallel, one Node process each, as many at once as the machine has
 // cores. With no flags: every synthetic engine suite under tests/synthetic (no game data;
 // what `npm run coverage` measures).
-//   --games   also every *.test.mjs under games/*/test
+//   --games   also every *.test.mjs under games/*/test and demos/harbor-night/test
 //   --fast    leave out the golden suites (games/*/test/golden): for quick checks while
 //             working; `npm test` and `npm run check` run them all
 //   --jobs N  run at most N suites at once
@@ -40,6 +40,8 @@ if (games)
         (f) => f.endsWith('.test.mjs') && !(fast && f.startsWith('golden/')),
       ),
     );
+// The Harbor Night demo's bot replay runs with the games.
+if (games) suites.push(...testsIn('demos/harbor-night/test', (f) => f.endsWith('.test.mjs')));
 
 // The golden suites take longest (seconds each): start them first.
 const golden = (f) => f.includes('/golden/');

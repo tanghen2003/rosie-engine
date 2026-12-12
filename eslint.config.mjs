@@ -256,14 +256,16 @@ export default tseslint.config(
       'games/glowmoth-hollow/src/game.ts',
       'games/firefly-night/src/sim/**/*.ts',
       'games/firefly-night/src/game.ts',
+      'demos/harbor-night/src/sim/**/*.mjs',
+      'demos/harbor-night/src/game.mjs',
     ],
     ignores: ['packages/core/src/ReplaySession.ts', 'packages/nes/src/SpriteAtlas.ts'],
     rules: DETERMINISM_RULES,
   },
   // Code length: content data files are exempt.
   {
-    files: ['packages/*/src/**/*.ts', 'games/*/src/**/*.ts'],
-    ignores: ['games/*/src/content/**'],
+    files: ['packages/*/src/**/*.ts', 'games/*/src/**/*.ts', 'demos/harbor-night/src/**/*.mjs'],
+    ignores: ['games/*/src/content/**', 'demos/harbor-night/src/content/**'],
     rules: lengthRules(100, 800),
   },
 );
