@@ -1,0 +1,27 @@
+# Browsers: replays every game's golden tapes in Chromium, Firefox and WebKit and checks
+# each frame against the recording made under Node (tests/browsers/run.mjs).
+name: Browsers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  golden:
+    name: golden tapes (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx tsc -b
+      - run: node tests/browsers/run.mjs --browser ${{ matrix.browser }}

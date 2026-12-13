@@ -26,7 +26,7 @@ const allowed = {
 // Entry files (package.json "exports"); every other module is exported from index.ts.
 const entries = {
   core: ['index.ts', 'retro.ts', 'lint.ts'],
-  nes: ['index.ts', 'render2d.ts'],
+  nes: ['index.ts', 'render2d.ts', 'apu.ts'],
   snes: ['index.ts', 'render2d.ts'],
   web: ['index.ts'],
   render2d: ['index.ts'],

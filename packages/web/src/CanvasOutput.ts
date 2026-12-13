@@ -24,10 +24,34 @@ class ConsoleCanvas {
   }
 }
 
-// Sets a canvas's pixel size to the output's picture size.
-function fitCanvas(canvas: { width: number; height: number }, output: RasterOutput): void {
+// Sets a canvas's pixel size to the output's picture size. When the output's pixels are
+// not square (`pixelAspect`), also sets the canvas's CSS aspect ratio so CSS scaling shows
+// them at their shape; back to square pixels, it clears the ratio it set. A square-pixel
+// output never touches a ratio set by the page.
+function fitCanvas(
+  canvas: { width: number; height: number; style?: { aspectRatio: string } },
+  output: RasterOutput,
+): void {
   canvas.width = output.width;
   canvas.height = output.height;
+  const style = canvas.style;
+  if (!style) return;
+  const aspect = output.pixelAspect ?? 1;
+  if (aspect !== 1) {
+    style.aspectRatio = `${output.width * aspect} / ${output.height}`;
+    fittedAspect.set(style, style.aspectRatio);
+  } else if (fittedAspect.has(style)) {
+    // Back to square pixels: clear the ratio fitCanvas set, unless the page changed it.
+    if (style.aspectRatio === fittedAspect.get(style)) style.aspectRatio = '';
+    fittedAspect.delete(style);
+  }
+}
+// The aspect ratio fitCanvas last set on each canvas style.
+const fittedAspect = new WeakMap<object, string>();
+
+// The size a picture shows at, in square units: width * pixelAspect by height.
+function displaySize(output: RasterOutput): { width: number; height: number } {
+  return { width: output.width * (output.pixelAspect ?? 1), height: output.height };
 }
 
 // Picture width that matches a display's aspect ratio at a fixed picture height, for
@@ -109,6 +133,7 @@ export {
   Canvas2D,
   ConsoleCanvas,
   fitCanvas,
+  displaySize,
   pictureWidthFor,
   PictureWidthOptions,
   pictureSizeFor,
