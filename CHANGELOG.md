@@ -7,6 +7,10 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
+  in Chromium, Firefox and WebKit through Playwright and compares each frame with the
+  Node recording, so determinism is checked across JavaScript engines. A CI workflow
+  runs it on each push to `main` and each pull request.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

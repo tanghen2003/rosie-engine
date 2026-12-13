@@ -233,6 +233,7 @@ real waveforms and timing (the browser plays a light chip-sound approximation).
 npm test           # tsc -b, every engine and game suite in parallel, API check
 npm run check      # lint + test + format check
 npm run check:fast # the same without the golden tapes, for quick checks while working
+npm run test:browsers # the golden tapes in Chromium, Firefox and WebKit (Playwright)
 npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run media      # re-render the README's screenshots and animations into docs/media
@@ -321,7 +322,9 @@ const MyGame: GameModule<State, GameEvent, NesConsole, FrameInput> = {
 ## Determinism rules
 
 A run must replay identically on any machine and in any browser (replays, Verify, golden
-tapes, and later networking all depend on it). In `init`, `step`, `snapshot`, `restore` and
+tapes, and later networking all depend on it). `npm run test:browsers` replays every
+game's golden tapes in Chromium, Firefox and WebKit and checks each frame against the
+recording made under Node. In `init`, `step`, `snapshot`, `restore` and
 everything they call:
 
 - No `Math.random`: keep a generator in the state, seeded from the run's start. Core's
