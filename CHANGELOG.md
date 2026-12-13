@@ -7,6 +7,13 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
+  16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
+  `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
+- web: `PcmStreamSink` (experimental), an `AudioSink` that streams a `PcmSource` through
+  Web Audio in chunks (`fps`, `volume`, `chunkSeconds`, `pauseWhenHidden`, injectable
+  context and timers; `unlock()`, `close()`, `volume`). `fitCanvas` sets the CSS aspect
+  ratio for outputs with non-square pixels; `displaySize(output)`.
 - poly hardware check (`docs/PLAN-poly-fidelity.md`, F1): `HardwareCheck` puts a
   `PolyMeter` on a `Framebuffer15` (`fb.meter`) for a frame; the rasterizer, `sprite`,
   `transformSprite`, `line`, `rect`, `dim`, the fonts and the renderer record into it, and
