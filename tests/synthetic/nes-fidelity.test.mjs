@@ -216,8 +216,12 @@ function lineScene(c) {
 
   // Without the lineWrites option a PPU refuses them (so the code is not bundled).
   const plain = new NesConsole(system);
+  plain.ppu.write(0x3f00, [0x21, 0x22]);
+  plain.ppu.setScroll(40, 8);
+  const before = JSON.stringify(plain.snapshot());
   throws(() => plain.ppu.setLineWrites(s.ppu.lineWrites), /lineWrites: NES_LINE_WRITES/);
   throws(() => plain.restore(s), /lineWrites: NES_LINE_WRITES/, 'nor a snapshot with some');
+  eq(JSON.stringify(plain.snapshot()), before, 'the refused restore changed nothing');
   plain.ppu.setLineWrites([]);
   eq(plain.ppu.lineWrites, [], 'clearing needs no option');
   eq(plain.ppu.newLineCursor(), null);
