@@ -1,0 +1,46 @@
+// The in-page side of the browser golden check. run.mjs bundles this file with esbuild and
+// loads it into each browser. It replays every game's golden tapes through the same
+// observe() the Node golden suites use (rendered pixels, events, music, sound) and compares
+// each frame with the recording made under Node. It needs no canvas: the pixels come from
+// the engine's software renderers, so this checks the browser's JavaScript engine.
+import { decodeTape, firstBehaviorDifference } from '@rosie-engine/core';
+import * as lumen from '../../games/lumen-spire/test/golden/capture.mjs';
+import * as saltwind from '../../games/saltwind-saga/test/golden/capture.mjs';
+import * as glowmoth from '../../games/glowmoth-hollow/test/golden/capture.mjs';
+import * as firefly from '../../games/firefly-night/test/golden/capture.mjs';
+import lumenGolden from '../../games/lumen-spire/test/golden/golden.json';
+import saltwindGolden from '../../games/saltwind-saga/test/golden/golden.json';
+import glowmothGolden from '../../games/glowmoth-hollow/test/golden/golden.json';
+import fireflyGolden from '../../games/firefly-night/test/golden/golden.json';
+
+// One check per game and drawing path, as the Node golden suites run them.
+const CHECKS = [
+  { name: 'lumen-spire', observe: lumen.observe, golden: lumenGolden, path: 'ppu' },
+  { name: 'lumen-spire render2d', observe: lumen.observe, golden: lumenGolden, path: 'render2d' },
+  { name: 'saltwind-saga', observe: saltwind.observe, golden: saltwindGolden, path: 'ppu' },
+  {
+    name: 'saltwind-saga render2d',
+    observe: saltwind.observe,
+    golden: saltwindGolden,
+    path: 'render2d',
+  },
+  { name: 'glowmoth-hollow', observe: glowmoth.observe, golden: glowmothGolden },
+  { name: 'firefly-night', observe: firefly.observe, golden: fireflyGolden },
+];
+
+// Replays one check's tapes. Returns its frame count, time and first difference (or null).
+function runCheck(name) {
+  const check = CHECKS.find((c) => c.name === name);
+  const start = performance.now();
+  let frames = 0;
+  for (const run of check.golden.runs) {
+    const tape = decodeTape(run.tape);
+    const diff = firstBehaviorDifference(run.frames, check.observe(tape, check.path));
+    if (diff)
+      return { name, frames, ms: performance.now() - start, diff: { seed: tape.seed, ...diff } };
+    frames += run.frames.length;
+  }
+  return { name, frames, ms: performance.now() - start, diff: null };
+}
+
+globalThis.rosieGolden = { names: CHECKS.map((c) => c.name), runCheck };
