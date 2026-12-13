@@ -25,8 +25,11 @@ breaking changes are listed under **Breaking**.
 - poly video memory layout (F3): `VramLayout` (`framebuffers`, `place`, `report`,
   `picture`, `areas`) and `packVram` place pictures, textures and color tables in 1024 x
   512 units by the era's rules, with no pixel memory; `PolyTexture.vram` holds a
-  texture's place (drawing ignores it). The hardware check gains a `vram` rule (in
-  `POLY_LIMITS_STRICT`) and `PolyMeter.textures`. Tests:
+  texture's place (drawing ignores it); a texture that already has one keeps it, checked
+  for page crossings and overlaps. The hardware check gains a `vram` rule (in
+  `POLY_LIMITS_STRICT`: two pictures up to 256 rows, one for interlaced ones, unless
+  `double` says otherwise) and `PolyMeter.textures`; a `PixelFont`'s glyph sheet counts
+  too. Tests:
   `tests/synthetic/poly-vram.test.mjs`.
 
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style

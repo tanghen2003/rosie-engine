@@ -40,8 +40,10 @@ type PolyLimits = {
   // A frame drawn over the last one instead of cleared: nothing stores that picture, so a
   // rewind or a restored snapshot cannot bring it back.
   keptPicture?: CheckRule;
-  // The frame's textures and color tables, with its picture (two when double), packed into
-  // video memory by the hardware's rules (see VramLayout).
+  // The frame's textures and color tables, with its picture, packed into video memory by
+  // the hardware's rules (see VramLayout). `double` says whether there are two pictures;
+  // left out, there are two for pictures up to 256 rows (double buffering was the norm
+  // there) and one for taller, interlaced ones (where a single buffer was).
   vram?: CheckRule & { double?: boolean };
 };
 
@@ -78,7 +80,7 @@ const POLY_LIMITS_STRICT: PolyLimits = {
   textureSize: { mode: 'check', max: 256 },
   extensions: { mode: 'check' },
   keptPicture: { mode: 'check' },
-  vram: { mode: 'check', double: true },
+  vram: { mode: 'check' },
 };
 
 const POLY_LIMITS_HARDWARE: PolyLimits = {

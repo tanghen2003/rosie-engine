@@ -302,7 +302,7 @@ declare class PolyMeter {
     covered: Uint8Array<ArrayBuffer>;
     readonly found: Map<keyof PolyLimits, Found>;
     readonly extensions: Map<string, number>;
-    readonly textures: Map<Uint8Array<ArrayBufferLike> | Uint16Array<ArrayBufferLike>, Map<Uint16Array<ArrayBufferLike>, PolyTexture>>;
+    readonly textures: Map<Uint16Array<ArrayBufferLike> | Uint8Array<ArrayBufferLike>, Map<Uint16Array<ArrayBufferLike>, PolyTexture>>;
     constructor(limits: PolyLimits);
     reset(): void;
     cover(start: number, end: number): void;
@@ -435,6 +435,7 @@ declare class PixelFont {
     readonly width: number;
     readonly height: number;
     constructor(glyphs?: Readonly<Record<string, string>>);
+    get sheet(): PolyTexture;
     textWidth(text: string, scale?: number): number;
     draw(fb: Framebuffer15, text: string, x: number | 'center', y: number, o?: TextOptions): void;
 }
