@@ -57,9 +57,9 @@ class Framebuffer15 {
 
   // Fills the picture with one BGR555 color and resets the counts.
   clear(color: number): void {
+    if (this.meter && !this.meter.allow()) return; // past an enforced budget: not drawn
     this.pixels.fill(color);
     if (this.meter) {
-      this.meter.primitives++;
       this.meter.fill(0, this.pixels.length);
       this.meter.cover(0, this.pixels.length);
     }
@@ -95,7 +95,7 @@ class Framebuffer15 {
   rect(x: number, y: number, w: number, h: number, color: number): void {
     const x0 = Math.max(this.cx0, x),
       x1 = Math.min(this.cx1, x + w);
-    if (this.meter) this.meter.primitives++;
+    if (this.meter && !this.meter.allow()) return;
     if (x0 >= x1) return;
     const y0 = Math.max(this.cy0, y),
       y1 = Math.min(this.cy1, y + h);
@@ -114,13 +114,13 @@ class Framebuffer15 {
       x1 = Math.min(this.cx1, x + w),
       y0 = Math.max(this.cy0, y),
       y1 = Math.min(this.cy1, y + h);
+    if (this.meter) {
+      if (!this.meter.allow()) return;
+      if (x1 > x0 && y1 > y0) this.meter.fill(FILL_SEMI, (x1 - x0) * (y1 - y0));
+    }
     for (let yy = y0; yy < y1; yy++)
       for (let i = yy * this.width + x0; i < yy * this.width + x1; i++)
         p[i] = (p[i]! >> 1) & 0x3def;
-    if (this.meter) {
-      this.meter.primitives++;
-      if (x1 > x0 && y1 > y0) this.meter.fill(FILL_SEMI, (x1 - x0) * (y1 - y0));
-    }
   }
 }
 

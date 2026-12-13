@@ -16,6 +16,12 @@ breaking changes are listed under **Breaking**.
   `Framebuffer15.clippedArea`. Reports only: no pixel changes, and nothing is recorded
   without a meter. `scripts/poly-hardware-report.mjs` runs the demos' bots under the strict
   check. Tests: `tests/synthetic/poly-limits.test.mjs`.
+- poly hardware behaviours, opt-in (F2): the `primitives`, `polygonSize` and `screenRange`
+  rules take `mode: 'enforce'` (primitives past the budget are not drawn, triangles larger
+  than the limit are not drawn, corners are clamped into the range), with
+  `PolyMeter.allow` and `dropped`; preset `POLY_LIMITS_HARDWARE` (strict, with the size
+  and range the hardware's own behaviour); `RendererOptions.quadSplit: 'fan' | 'hardware'`
+  (the default `'fan'` keeps every picture).
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`

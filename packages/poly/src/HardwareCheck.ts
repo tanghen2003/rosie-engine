@@ -25,6 +25,8 @@ type Found = { count: number; message: string; x: number; y: number };
 // What one frame drew, as counts per primitive or per row, never per pixel.
 class PolyMeter {
   primitives = 0;
+  // Primitives not drawn because an enforced primitives budget was spent.
+  dropped = 0;
   // Pixels by fill kind: plain, textured, semi-transparent, textured and semi-transparent.
   readonly pixels = [0, 0, 0, 0];
   // Pixels written over whatever was there (clears, opaque rectangles and opaque untextured
@@ -38,7 +40,7 @@ class PolyMeter {
   constructor(readonly limits: PolyLimits) {}
 
   reset(): void {
-    this.primitives = 0;
+    this.primitives = this.dropped = 0;
     this.covered.fill(0);
     this.pixels.fill(0);
     this.found.clear();
@@ -72,39 +74,66 @@ class PolyMeter {
     );
   }
 
-  // A triangle's corners: its size on the picture and its coordinate range.
-  corners(a: PolyVertex, b: PolyVertex, c: PolyVertex): void {
+  // Counts a primitive; false when the primitives budget is enforced and spent (the
+  // primitive is then not drawn).
+  allow(): boolean {
+    this.primitives++;
+    const p = this.limits.primitives;
+    if (!p || p.mode !== 'enforce' || this.primitives <= p.limit) return true;
+    this.dropped++;
+    return false;
+  }
+
+  // A triangle's corners: clamped into screenRange when that is enforced, then checked for
+  // size. The corners to draw (the same objects when nothing changed), or null when an
+  // enforced polygonSize leaves the triangle out.
+  corners(a: PolyVertex, b: PolyVertex, c: PolyVertex): PolyVertex[] | null {
     const L = this.limits,
-      x0 = Math.min(a.x, b.x, c.x),
+      r = L.screenRange;
+    let x0 = Math.min(a.x, b.x, c.x),
       x1 = Math.max(a.x, b.x, c.x),
       y0 = Math.min(a.y, b.y, c.y),
       y1 = Math.max(a.y, b.y, c.y);
-    const size = L.polygonSize;
-    if (size && (x1 - x0 > size.width || y1 - y0 > size.height))
-      this.note(
-        'polygonSize',
-        `triangle ${x1 - x0}x${y1 - y0} (at most ${size.width}x${size.height})`,
-        x0,
-        y0,
-      );
-    const r = L.screenRange;
-    if (r && (x0 < r.min || y0 < r.min || x1 > r.max || y1 > r.max))
+    let out = [a, b, c];
+    if (r && (x0 < r.min || y0 < r.min || x1 > r.max || y1 > r.max)) {
       this.note(
         'screenRange',
-        `corner outside ${r.min}..${r.max} (x ${x0}..${x1}, y ${y0}..${y1})`,
+        `corner outside ${r.min}..${r.max} (x ${x0}..${x1}, y ${y0}..${y1})` +
+          (r.mode === 'enforce' ? ', clamped' : ''),
         x0,
         y0,
       );
+      if (r.mode === 'enforce') {
+        const k = (n: number) => (n < r.min ? r.min : n > r.max ? r.max : n);
+        out = out.map((q) => ({ ...q, x: k(q.x), y: k(q.y) }));
+        [x0, x1, y0, y1] = [k(x0), k(x1), k(y0), k(y1)];
+      }
+    }
+    const size = L.polygonSize;
+    if (size && (x1 - x0 > size.width || y1 - y0 > size.height)) {
+      const drop = size.mode === 'enforce';
+      this.note(
+        'polygonSize',
+        `triangle ${x1 - x0}x${y1 - y0} (at most ${size.width}x${size.height})` +
+          (drop ? ', not drawn' : ''),
+        x0,
+        y0,
+      );
+      if (drop) return null;
+    }
+    return out;
   }
 
   // A rectangle drawn as one primitive (a sprite, a glyph, a line's box) at (x, y), w x h,
   // filling `area` pixels of a fill kind: counts it and checks its corners' range.
-  sprite(x: number, y: number, w: number, h: number, kind: number, area: number): void {
-    this.primitives++;
+  // False when the primitives budget is enforced and spent: the rectangle is not drawn.
+  sprite(x: number, y: number, w: number, h: number, kind: number, area: number): boolean {
+    if (!this.allow()) return false;
     this.fill(kind, area);
     const r = this.limits.screenRange;
     if (r && (x < r.min || y < r.min || x + w - 1 > r.max || y + h - 1 > r.max))
       this.note('screenRange', `rectangle at ${x},${y} reaches outside ${r.min}..${r.max}`, x, y);
+    return true;
   }
 
   // A texture used with coordinates u0..u1, v0..v1 (the last texel drawn).
@@ -168,7 +197,12 @@ class HardwareCheck {
     if (L.resolution && !L.resolution.sizes.some(([w, h]) => w === fb.width && h === fb.height))
       add('resolution', 1, `picture ${fb.width}x${fb.height} is not a display mode`);
     if (L.primitives && m.primitives > L.primitives.limit)
-      add('primitives', m.primitives, `${m.primitives} primitives (budget ${L.primitives.limit})`);
+      add(
+        'primitives',
+        m.primitives,
+        `${m.primitives} primitives (budget ${L.primitives.limit})` +
+          (m.dropped ? `, ${m.dropped} not drawn` : ''),
+      );
     const fill = L.fill && m.weightedFill(L.fill.weights ?? DEFAULT_WEIGHTS);
     if (L.fill && fill! > L.fill.limit) add('fill', fill!, `fill ${fill} (budget ${L.fill.limit})`);
     for (const rule of ['polygonSize', 'screenRange', 'textureSize'] as const) {
