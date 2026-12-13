@@ -42,4 +42,22 @@ const STYLE_SNES_STRICT: Style = {
   backgroundLayers: { mode: 'enforce', limit: 4 },
 };
 
-export { STYLE_SNES, STYLE_SNES_STRICT };
+// STYLE_SNES for a hi-res picture (SnesConsole `hires`, and `interlace` for 448 / 478
+// rows): 512 half-pixels wide, at most 4bpp art (16 colors per tile) and two backgrounds,
+// as modes 5 and 6 have.
+const STYLE_SNES_HIRES: Style = {
+  ...STYLE_SNES,
+  resolution: {
+    mode: 'enforce',
+    sizes: [
+      [SNES_WIDTH * 2, SNES_HEIGHT],
+      [SNES_WIDTH * 2, 239],
+      [SNES_WIDTH * 2, SNES_HEIGHT * 2],
+      [SNES_WIDTH * 2, 478],
+    ],
+  },
+  colorsPerTile: { mode: 'enforce', limit: 16 },
+  backgroundLayers: { mode: 'enforce', limit: 2 },
+};
+
+export { STYLE_SNES, STYLE_SNES_STRICT, STYLE_SNES_HIRES };

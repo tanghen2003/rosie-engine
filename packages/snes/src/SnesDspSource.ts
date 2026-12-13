@@ -8,6 +8,7 @@
 // kept per track in host memory, never in game state) and plays forward without output.
 // That is how restore, rewind and rollback (AudioSync restarts the music at the new
 // position) stay in step with the picture.
+import type { PcmSource } from '@rosie-engine/core';
 import { SnesDsp, dspSamplesForFrame, SNES_DSP_RATE } from './SnesDsp.js';
 import { SnesSequencer } from './SnesSequencer.js';
 import { SnesSong, SnesSongNote, snesAramLayout, songFrame } from './SnesSong.js';
@@ -23,7 +24,8 @@ type SnesDspSourceOptions = {
 
 type Checkpoint = { dsp: SnesDsp; notes: (SnesSongNote | null)[] };
 
-class SnesDspSource {
+// Implements core's PcmSource, so web's PcmStreamSink plays it.
+class SnesDspSource implements PcmSource {
   readonly sampleRate = SNES_DSP_RATE;
   private dsp = new SnesDsp();
   private seq: SnesSequencer | null = null;

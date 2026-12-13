@@ -272,7 +272,7 @@ declare function renderSnesSong(song: SnesSong, frames: number, o?: Omit<SnesDsp
 ### SnesDspSource (experimental)
 
 ```ts
-declare class SnesDspSource {
+declare class SnesDspSource implements PcmSource {
     readonly sampleRate = 32000;
     constructor(o: SnesDspSourceOptions);
     seekMusic(track: string | null, frame: number): void;
