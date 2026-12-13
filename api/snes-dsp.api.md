@@ -275,7 +275,9 @@ declare function renderSnesSong(song: SnesSong, frames: number, o?: Omit<SnesDsp
 declare class SnesDspSource {
     readonly sampleRate = 32000;
     constructor(o: SnesDspSourceOptions);
+    get seekFrames(): number;
     seekMusic(track: string | null, frame: number): void;
+    prepare(track: string, frames: number, budget?: number): boolean;
     startSfx(id: string | null, framesLeft: number): void;
     setMutedChannels(mask: number): void;
     render(left: Int16Array, right: Int16Array, count: number): void;
@@ -304,7 +306,7 @@ declare class SnesDspVoice {
     readonly envelope: SnesEnvelope;
     on: boolean;
     out: number;
-    keyOn(aram: Uint8Array, start: number): void;
+    keyOn(aram: Uint8Array, start: number): boolean;
     keyOff(): void;
     interpolated(): number;
     advance(aram: Uint8Array, pitch: number, loopAddr: number): boolean;
