@@ -69,6 +69,14 @@ const EXPERIMENTAL = new Set([
   'SnesTiles',
   'VirtualSnesAudio',
   'VirtualSnesPpu',
+  'SnesRegisters', // split out of VirtualSnesPpu
+  'SnesOam',
+  'SnesSpriteLine', // split out of SnesRenderer
+  'SnesBgLine',
+  'SnesLineRegs',
+  'SnesColorMath',
+  'SnesStageRows', // split out of SnesStage
+  'SnesStageTiles',
   // web (new in 0.14.0)
   'BroadcastLink',
   'DebugOverlay',

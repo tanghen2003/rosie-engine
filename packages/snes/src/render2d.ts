@@ -47,3 +47,5 @@ function useSnesRender2d(snes: SnesConsole, on = true): void {
 export { snesStageDraw, drawSnesTo, useSnesRender2d };
 export { STYLE_SNES, STYLE_SNES_STRICT } from './SnesStyle.js';
 export { SnesStageDraw, SnesStageOptions } from './SnesStage.js';
+export { Rows as SnesStageRows, stageRows as snesStageRows } from './SnesStageRows.js';
+export { SnesStageTiles } from './SnesStageTiles.js';

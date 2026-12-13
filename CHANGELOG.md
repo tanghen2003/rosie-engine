@@ -157,6 +157,14 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
 
 **Changed**
 
+- snes: `SnesRenderer`, `VirtualSnesPpu` and `SnesStage` are split by step so the SNES
+  fidelity work (`docs/PLAN-snes-fidelity.md`) fits the file-length limits. No behaviour
+  change. New experimental modules: `SnesRegisters` (register types), `SnesOam`
+  (`packSnesSprites`), `SnesSpriteLine`, `SnesBgLine` (`snesBgLine`, `snesTileLine`,
+  `snesMode7Line`), `SnesLineRegs` (`snesLineRegs`, `applySnesHdma`), `SnesColorMath`
+  (`snesWindowLine`), and in `@rosie-engine/snes/render2d` `SnesStageRows` and
+  `SnesStageTiles`. Existing names keep their declarations; the API report lists some
+  under their new module.
 - Stable now (were experimental): `ReplaySession`, `BehaviorRecorder` (`recordBehavior`,
   `firstBehaviorDifference`, `fnv32`) and `SeededRandom`. Every game host and the poly demos
   run on `ReplaySession`, every golden suite on `BehaviorRecorder`, and neither has had a breaking
