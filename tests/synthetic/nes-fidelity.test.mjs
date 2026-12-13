@@ -38,6 +38,8 @@ const snapshotHash = (c) => fnv32(new TextEncoder().encode(JSON.stringify(c.snap
   a.ppu.mask.greyscale = false;
   a.ppu.mask.emphasis = 0;
   eq(snapshotHash(a), 'e2df7e25', 'greyscale false, emphasis 0');
+  a.ppu.mask.emphasis = 8; // only bits 0..2 are emphasis
+  eq(snapshotHash(a), 'e2df7e25', 'emphasis 8 is 0');
 }
 
 // ---- Greyscale and emphasis: the colour rules ----
@@ -51,7 +53,10 @@ const snapshotHash = (c) => fnv32(new TextEncoder().encode(JSON.stringify(c.snap
   eq(maskedColor(system, 0x21, { emphasis: 1 }), [r, (g * a) >> 8, (b * a) >> 8], 'red');
   eq(maskedColor(system, 0x21, { emphasis: 2 }), [(r * a) >> 8, g, (b * a) >> 8], 'green');
   eq(maskedColor(system, 0x21, { emphasis: 4 }), [(r * a) >> 8, (g * a) >> 8, b], 'blue');
-  eq(maskedColor(system, 0x21, { emphasis: 7 }), [r, g, b], 'all three: none dimmed');
+  const all = [(r * a) >> 8, (g * a) >> 8, (b * a) >> 8];
+  eq(maskedColor(system, 0x21, { emphasis: 7 }), all, 'all three: every channel dimmed');
+  eq(maskedColor(system, 0x21, { emphasis: 3 }), all, 'red and green dim each other, and blue');
+  eq(maskedColor(system, 0x21, { emphasis: 5 }), all, 'red and blue');
   eq(maskedColor(system, 0x21, { emphasis: 9 }), maskedColor(system, 0x21, { emphasis: 1 }));
   // A 512-colour palette is looked up, not derived.
   const full = Array.from({ length: 512 }, (_, i) => [i >> 6, i & 63, 7]);
