@@ -11,6 +11,19 @@ function mapEntries(size: MapSize): [number, number] {
   return [size & 1 ? 64 : 32, size & 2 ? 64 : 32];
 }
 
+// VRAM word address of a tilemap cell (column/row in entries, wrapping in the map's size).
+function layerMapAddress(
+  l: { tilemap: number; mapSize: MapSize },
+  column: number,
+  row: number,
+): number {
+  const [columns, rows] = mapEntries(l.mapSize);
+  const cx = column & (columns - 1),
+    cy = row & (rows - 1);
+  const screen = (cy >> 5) * (columns >> 5) + (cx >> 5);
+  return (l.tilemap + screen * 0x400 + (cy & 31) * 32 + (cx & 31)) & 0x7fff;
+}
+
 type BgLayer = {
   // Word address of the tilemap (a multiple of 0x400) and of the tile data (of 0x1000).
   tilemap: number;
@@ -145,7 +158,12 @@ type HdmaWrite =
   | { line: number; target: 'mode7'; a: number; b: number; c: number; d: number }
   | { line: number; target: 'cgram'; index: number; color: number }
   | { line: number; target: 'mainScreen'; mask: number }
-  | { line: number; target: 'subScreen'; mask: number };
+  | { line: number; target: 'subScreen'; mask: number }
+  // BG mode (and mode 1's BG3 priority) from this line on: a Mode 7 floor above a mode 1
+  // status bar, for example.
+  | { line: number; target: 'mode'; mode: BgMode; bg3Priority?: boolean }
+  // A layer's tilemap and/or tile address (word addresses) from this line on.
+  | { line: number; target: 'bgRegs'; bg: 0 | 1 | 2 | 3; tilemap?: number; chars?: number };
 
 function newLayer(): BgLayer {
   return {
@@ -163,6 +181,7 @@ export {
   BgMode,
   MapSize,
   mapEntries,
+  layerMapAddress,
   BgLayer,
   newLayer,
   OBJ_SIZES,

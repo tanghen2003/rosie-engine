@@ -23,8 +23,14 @@
 // the main or sub screen (`window.main` / `window.sub`) and limit color math
 // (`window.color`): see WindowRegs. This is how SNES games did spotlights, iris wipes and
 // split-screen masks.
-// Not modelled: hi-res modes 5/6, offset-per-tile mode 2/4/6, interlace,
-// direct color, EXTBG, sprite range/time-over flags beyond counting.
+// HDMA can also switch the BG mode ('mode') and a layer's tilemap / tile address
+// ('bgRegs') from a line on, e.g. a Mode 7 floor above a mode 1 status bar.
+// Direct color (`directColor`): 8bpp layers (mode 3 BG1, Mode 7) give BGR555 straight
+// from the pixel value (bbgggrrr) and the tilemap entry's palette bits, not from CGRAM.
+// EXTBG (`extBg`): in Mode 7, BG2 shows the same plane with pixel bit 7 as its priority
+// and the low seven bits as its color.
+// Not modelled: hi-res modes 5/6, offset-per-tile mode 2/4/6, interlace, sprite
+// range/time-over flags beyond counting.
 //
 // Bigger picture (a ROSIE extension, not SNES hardware): `width` may be any integer from
 // 256 (default) to 640 and `height` from 224 (default) to 360, e.g. 398x224 or 640x360 for
@@ -40,7 +46,7 @@
 
 import {
   BgMode,
-  mapEntries,
+  layerMapAddress,
   BgLayer,
   newLayer,
   OBJ_SIZES,
@@ -86,6 +92,9 @@ type SnesPpuSnapshot = {
   hdma: HdmaWrite[];
   // Only present when windows are set up (missing means all off).
   window?: WindowRegs;
+  // Only present when on (missing means off).
+  directColor?: boolean;
+  extBg?: boolean;
   // Only present for a bigger picture; missing means 256x224 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
@@ -122,6 +131,10 @@ class VirtualSnesPpu {
   // Master brightness 0 (black) .. 15 (full).
   brightness = 15;
   forceBlank = false;
+  // Direct color for 8bpp layers (CGWSEL bit 0); off as on power-up.
+  directColor = false;
+  // EXTBG (SETINI bit 6): Mode 7's BG2 with per-pixel priority.
+  extBg = false;
   // Block size 1..16 for layers with `mosaic` set.
   mosaicSize = 1;
   readonly mode7: Mode7Regs = {
@@ -203,12 +216,7 @@ class VirtualSnesPpu {
 
   // Tilemap cell of a layer (tile column/row in entries, wrapping in the map's size).
   mapAddress(layer: number, column: number, row: number): number {
-    const l = this.bg[layer]!;
-    const [columns, rows] = mapEntries(l.mapSize);
-    const cx = column & (columns - 1),
-      cy = row & (rows - 1);
-    const screen = (cy >> 5) * (columns >> 5) + (cx >> 5);
-    return (l.tilemap + screen * 0x400 + (cy & 31) * 32 + (cx & 31)) & 0x7fff;
+    return layerMapAddress(this.bg[layer]!, column, row);
   }
 
   setMapEntry(layer: number, column: number, row: number, word: number): void {
@@ -268,6 +276,13 @@ class VirtualSnesPpu {
       last = w.line;
       if (w.target === 'cgram') checkInt(w.index, 0, 255, 'CGRAM index');
       if (w.target === 'brightness') checkInt(w.value, 0, 15, 'brightness');
+      if (w.target === 'mode' && ![0, 1, 3, 7].includes(w.mode))
+        throw new RangeError(`BG mode ${String(w.mode)}`);
+      if (w.target === 'bgRegs') {
+        checkInt(w.bg, 0, 3, 'BG');
+        if (w.tilemap !== undefined) checkInt(w.tilemap, 0, VRAM_WORDS - 1, 'tilemap address');
+        if (w.chars !== undefined) checkInt(w.chars, 0, VRAM_WORDS - 1, 'tile address');
+      }
       if (w.target === 'window' && w.window !== 0 && w.window !== 1)
         throw new RangeError(`window ${String(w.window)}`);
       return { ...w };
@@ -296,6 +311,8 @@ class VirtualSnesPpu {
     };
     // Left out when unused so default snapshots (and their hashes) stay as they were.
     if (JSON.stringify(this.window) !== DEFAULT_WINDOW) s.window = structuredClone(this.window);
+    if (this.directColor) s.directColor = true;
+    if (this.extBg) s.extBg = true;
     // Left out at 256x224 for the same reason.
     if (this.wide) {
       s.width = this.width;
@@ -336,6 +353,8 @@ class VirtualSnesPpu {
     this.fixedColor = s.fixedColor;
     this.brightness = s.brightness;
     this.forceBlank = s.forceBlank;
+    this.directColor = s.directColor ?? false;
+    this.extBg = s.extBg ?? false;
     this.mosaicSize = s.mosaicSize;
     Object.assign(this.mode7, s.mode7);
     const win = structuredClone(s.window ?? newWindowRegs());
@@ -372,6 +391,7 @@ export {
   BgMode,
   MapSize,
   mapEntries,
+  layerMapAddress,
   BgLayer,
   OBJ_SIZES,
   ObjSizeSelect,

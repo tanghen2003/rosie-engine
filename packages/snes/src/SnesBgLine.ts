@@ -1,14 +1,24 @@
 // One scanline of the backgrounds, as CGRAM indices (0 = transparent) and tile priority
 // bits in per-layer line buffers. Used by SnesRenderer; the render2d translation can use
 // the same functions for modes it draws line by line.
-import { VirtualSnesPpu, SNES_MAX_WIDTH, mapEntries, Mode7Regs } from './VirtualSnesPpu.js';
+import {
+  VirtualSnesPpu,
+  SNES_MAX_WIDTH,
+  mapEntries,
+  layerMapAddress,
+  Mode7Regs,
+  BgLayer,
+  BgMode,
+} from './VirtualSnesPpu.js';
 import { LineRegs } from './SnesLineRegs.js';
 
-// Per BG (0..3): CGRAM index (0 = transparent) and the tile priority bit, per pixel.
-type BgLineBuffers = { index: Uint8Array[]; prio: Uint8Array[] };
+// Per BG (0..3): CGRAM index (0 = transparent) and the tile priority bit, per pixel; for
+// BG1 also the tilemap entry's palette bits, which direct color needs on 8bpp tiles.
+type BgLineBuffers = { index: Uint8Array[]; prio: Uint8Array[]; pal: Uint8Array };
 const newBgLineBuffers = (width = SNES_MAX_WIDTH): BgLineBuffers => ({
   index: [0, 1, 2, 3].map(() => new Uint8Array(width)),
   prio: [0, 1, 2, 3].map(() => new Uint8Array(width)),
+  pal: new Uint8Array(width),
 });
 
 // Mode 7 coordinates are 13-bit signed; the scroll minus center term is 10-bit signed.
@@ -32,21 +42,30 @@ function drawBgLine(
     const my = layer.mosaic && mosaic > 1 ? y - (y % mosaic) : y;
     const ix = out.index[l]!,
       pr = out.prio[l]!;
-    if (ppu.mode === 7) drawMode7Line(ppu, regs.m7, my, width, ix, pr);
-    else drawTileLine(ppu, l, bpp[l]!, regs.scroll[l]![0], regs.scroll[l]![1], my, width, ix, pr);
+    // Palette bits only matter on BG1's 8bpp tiles (direct color).
+    const pal = l === 0 && bpp[0] === 8 && regs.mode !== 7 ? out.pal : null;
+    if (regs.mode === 7) drawMode7Line(ppu, regs.m7, my, width, ix, pr, l === 1);
+    else {
+      const [sx, sy] = regs.scroll[l]!;
+      drawTileLine(ppu.vram, regs.mode, regs.bg[l]!, l, bpp[l]!, sx, sy, my, width, ix, pr, pal);
+    }
     if (layer.mosaic && mosaic > 1) {
       for (let x = 0; x < width; x++) {
         const sx = x - (x % mosaic);
         ix[x] = ix[sx]!;
         pr[x] = pr[sx]!;
+        if (pal) pal[x] = pal[sx]!;
       }
     }
   }
 }
 
-// One line of a tiled background into ix / pr.
+// One line of a tiled background (layer registers `layer`, BG number `l`) into ix / pr,
+// and the entries' palette bits into `pal` when given.
 function drawTileLine(
-  ppu: VirtualSnesPpu,
+  vram: Uint16Array,
+  mode: BgMode,
+  layer: BgLayer,
   l: number,
   bpp: number,
   sx: number,
@@ -55,9 +74,8 @@ function drawTileLine(
   width: number,
   ix: Uint8Array,
   pr: Uint8Array,
+  pal: Uint8Array | null = null,
 ): void {
-  const layer = ppu.bg[l]!;
-  const vram = ppu.vram;
   const tileSize = layer.bigTiles ? 16 : 8;
   const [columns, rows] = mapEntries(layer.mapSize);
   const mapW = columns * tileSize,
@@ -67,18 +85,19 @@ function drawTileLine(
   const fineY = wy % tileSize;
   const words = bpp * 4;
   // Mode 0 gives each BG its own 32 colors; other 2bpp/4bpp layers share 0-127.
-  const palBase = ppu.mode === 0 ? l * 32 : 0;
+  const palBase = mode === 0 ? l * 32 : 0;
   const palStride = bpp === 2 ? 4 : bpp === 4 ? 16 : 0;
   let x = 0;
   while (x < width) {
     const wx = (((sx + x) % mapW) + mapW) % mapW;
     const col = Math.floor(wx / tileSize);
-    const entry = vram[ppu.mapAddress(l, col, row)]!;
+    const entry = vram[layerMapAddress(layer, col, row)]!;
     let tile = entry & 0x3ff;
     const hflip = entry & 0x4000,
       vflip = entry & 0x8000;
     const prio = entry & 0x2000 ? 1 : 0;
-    const pal = palBase + ((entry >> 10) & 7) * palStride;
+    const palBits = (entry >> 10) & 7;
+    const base0 = palBase + palBits * palStride;
     let ty = vflip ? tileSize - 1 - fineY : fineY;
     const fx0 = wx % tileSize;
     if (tileSize === 16) {
@@ -100,13 +119,15 @@ function drawTileLine(
         c |= ((w >> bit) & 1) << (pair * 2);
         c |= ((w >> (bit + 8)) & 1) << (pair * 2 + 1);
       }
-      ix[x] = c ? pal + c : 0;
+      ix[x] = c ? base0 + c : 0;
       pr[x] = prio;
+      if (pal) pal[x] = palBits;
     }
   }
 }
 
-// One line of the Mode 7 plane (128x128 tiles of 8x8, 8bpp) into ix / pr.
+// One line of the Mode 7 plane (128x128 tiles of 8x8, 8bpp) into ix / pr. `ext`: as
+// EXTBG's BG2, the low seven bits as the color and bit 7 as the priority.
 // VRAM word i holds map byte i (low) and pixel byte i (high): the map is 128x128 bytes,
 // tile t's pixel (x, y) is the high byte of word t * 64 + y * 8 + x.
 function drawMode7Line(
@@ -116,6 +137,7 @@ function drawMode7Line(
   width: number,
   ix: Uint8Array,
   pr: Uint8Array,
+  ext = false,
 ): void {
   const vram = ppu.vram;
   pr.fill(0);
@@ -144,7 +166,11 @@ function drawMode7Line(
     const tx = px & 1023,
       ty = py & 1023;
     const tile = outside && m.wrap === 'tile0' ? 0 : vram[(ty >> 3) * 128 + (tx >> 3)]! & 0xff;
-    ix[x] = vram[tile * 64 + (ty & 7) * 8 + (tx & 7)]! >> 8;
+    const v = vram[tile * 64 + (ty & 7) * 8 + (tx & 7)]! >> 8;
+    if (ext) {
+      ix[x] = v & 0x7f;
+      pr[x] = v >> 7;
+    } else ix[x] = v;
   }
 }
 

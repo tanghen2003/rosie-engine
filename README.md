@@ -399,9 +399,15 @@ color window (`clip` to black, `prevent` math). Debug views: `drawSnesCgram`,
 `drawSnesTiles`, `drawSnesBgMap` (the Mode 7 plane too), `snesSpriteBoxes`,
 `snesSpritesPerLine`; `observeSnesConsole` makes golden observations like the NES one.
 
-Not modelled: hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace,
-direct color, EXTBG. HDMA writes are plain data that apply from their line onward. Like
-the NES APU, the sound unit holds commands, not waveforms.
+Direct color (`ppu.directColor`: 8bpp layers take BGR555 from the pixel and the map
+entry's palette bits) and EXTBG (`ppu.extBg`: Mode 7's BG2 with per-pixel priority) are
+off by default. HDMA can switch the BG mode (`target: 'mode'`) and a layer's tilemap or
+tile address (`target: 'bgRegs'`) from a line on, e.g. a Mode 7 floor above a mode 1
+status bar. Plan: `docs/PLAN-snes-fidelity.md`.
+
+Not modelled: hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace. HDMA writes
+are plain data that apply from their line onward. Like the NES APU, the sound unit holds
+commands, not waveforms.
 
 ### `@rosie-engine/web`: browser host pieces
 
@@ -514,7 +520,7 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 | `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                                                       |
 | `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                                                     |
 | `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                                         |
-| `snes-video`, `snes-wide`, `snes-debug`, `hardware-features`                                                                                                                               | SNES video, wide pictures, debug views, windows; NES sprite-0 hit                                                       |
+| `snes-video`, `snes-wide`, `snes-debug`, `snes-modes`, `hardware-features`                                                                                                                 | SNES video, wide pictures, debug views, direct color / EXTBG / HDMA mode switches, windows; NES sprite-0 hit            |
 | `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                                              |
 | `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                                                      |
 | `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load                            |

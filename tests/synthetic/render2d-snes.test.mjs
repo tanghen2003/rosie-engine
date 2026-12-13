@@ -119,6 +119,21 @@ function randomize(snes, o = {}) {
       else if (kind === 7)
         writes.push({ line, target: 'window', window: rnd(2), left: rnd(256), right: rnd(256) });
     }
+  // Fidelity P1 (only with o.p1, so the cases above keep their random sequence): direct
+  // color, EXTBG and HDMA mode / layer-address switches.
+  if (o.p1) {
+    ppu.directColor = !!rnd(2);
+    ppu.extBg = !!rnd(2);
+    for (let line = rnd(60); line < H; line += 1 + rnd(70)) {
+      const at = writes.findIndex((w) => w.line > line);
+      const w = rnd(2)
+        ? { line, target: 'mode', mode: pick([0, 1, 3, 7]), bg3Priority: !!rnd(2) }
+        : { line, target: 'bgRegs', bg: rnd(4), tilemap: rnd(32) * 0x400, chars: rnd(8) * 0x1000 };
+      // Mode switches inside a mosaic block can differ (see SnesStage.ts): keep mosaic off.
+      writes.splice(at < 0 ? writes.length : at, 0, w);
+    }
+    ppu.mosaicSize = 1;
+  }
   ppu.setHdma(writes);
 }
 
@@ -157,12 +172,12 @@ const NEW_RULES = [
   'backgroundLayers',
   'effects',
 ];
-function strict(con, name) {
+function strict(con, name, skip = []) {
   const stage = new Stage(con.width, con.height, checkOnly(STYLE_SNES_STRICT));
   stage.begin();
   drawSnesTo(con, stage);
   eq(
-    stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
+    stage.violations.filter((v) => NEW_RULES.includes(v.rule) && !skip.includes(v.rule)),
     [],
     `${name}: STYLE_SNES_STRICT`,
   );
@@ -187,6 +202,15 @@ for (const [w, h] of [
     snes.spriteLimit = 60;
     compare(snes, `${w}x${h} case ${k}`);
   }
+}
+
+for (let k = 0; k < 16; k++) {
+  const snes = k < 12 ? new SnesConsole() : new SnesConsole({ width: 398, height: 240 });
+  randomize(snes, { mode: [0, 1, 3, 7][k & 3], p1: true });
+  snes.spriteLimit = [true, false, 7][k % 3];
+  compare(snes, `P1 case ${k}`);
+  // Direct color parts and HDMA layer switches use more maps (see SnesStage.ts).
+  strict(snes, `P1 ${k}`, ['backgroundLayers']);
 }
 
 // ---- hidden layers, caching, options, errors ----

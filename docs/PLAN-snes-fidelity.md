@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/snes` 更接近 SNES
 
-狀態（2026-12-13）：P0 完成（分支 `snes/p0-split`）。
+狀態（2026-12-13）：P0、P1 完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`）。
 
 相關計劃：
 

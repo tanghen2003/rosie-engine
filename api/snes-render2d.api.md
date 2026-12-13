@@ -58,6 +58,7 @@ declare function stageRows(ppu: VirtualSnesPpu): Rows;
 
 ```ts
 type Rows = {
+    segments: RowSegment[];
     scrollX: Int32Array[];
     scrollY: Int32Array[];
     fixed: number[];
@@ -97,8 +98,8 @@ type Rows = {
 declare class SnesStageTiles {
     constructor(palette: Palette);
     bgTiles(ppu: VirtualSnesPpu, chars: number, bpp: number): Tileset;
-    bgMap(ppu: VirtualSnesPpu, l: number, bpp: number): TileMap;
-    mode7Plane(ppu: VirtualSnesPpu): {
+    bgMap(ppu: VirtualSnesPpu, l: number, bpp: number, tilemap: number, part?: number): TileMap | null;
+    mode7Plane(ppu: VirtualSnesPpu, ext?: 0 | 1 | 2): {
         tiles: Tileset;
         map: TileMap;
     };
