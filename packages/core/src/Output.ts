@@ -7,12 +7,17 @@
 //   snapshots include it (needed when `present` writes only changes).
 // - AudioSink: the playback side of a music + sound-effect command model. A host adapter
 //   (Web Audio, a test fake) implements it; the console's audio state drives it.
+// - PcmSource: a console's sample-accurate sound as PCM (a DSP or synth model), which a
+//   host sink (web's PcmStreamSink) streams. Consoles implement it without importing web.
 
 interface RasterOutput {
   readonly width: number;
   readonly height: number;
   // RGBA, row by row, width * height * 4 bytes. May reuse one buffer between calls.
   render(): Uint8ClampedArray;
+  // Width / height of one pixel when shown (default 1, square): 0.5 for a picture whose
+  // pixels are half as wide as tall (hi-res), 2 for twice as wide (interlace).
+  readonly pixelAspect?: number;
 }
 
 type SnapshottableOutput = { snapshot(): unknown; restore(data: unknown): void };
@@ -27,4 +32,17 @@ interface AudioSink {
   setMutedChannels(mask: number): void;
 }
 
-export { RasterOutput, SnapshottableOutput, AudioSink };
+// Sound as 16-bit stereo PCM at `sampleRate`, as a pure function of the music position:
+// after seekMusic(track, frame) the samples are those that playing `track` from frame 0
+// gives from video frame `frame` on (null stops the music). startSfx starts a sound effect
+// with `framesLeft` video frames to go (null stops it); setMutedChannels as AudioSink's.
+// render writes the next `count` samples into left[0..count) and right[0..count).
+interface PcmSource {
+  readonly sampleRate: number;
+  seekMusic(track: string | null, frame: number): void;
+  startSfx(id: string | null, framesLeft: number): void;
+  setMutedChannels(mask: number): void;
+  render(left: Int16Array, right: Int16Array, count: number): void;
+}
+
+export { RasterOutput, SnapshottableOutput, AudioSink, PcmSource };
