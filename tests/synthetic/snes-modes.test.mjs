@@ -228,6 +228,14 @@ const rowsOf = (c, y0, y1) => Array.from(c.subarray(y0 * 256, y1 * 256));
     /tilemap address/,
   );
   throws(() => p.setHdma([{ line: 0, target: 'bgRegs', bg: 4 }]), /BG 4/);
+  throws(
+    () => p.setHdma([{ line: 0, target: 'bgRegs', bg: 0, tilemap: 0x7a00 }]),
+    /tilemap address 31232 is not a multiple of 1024/,
+  );
+  throws(
+    () => p.setHdma([{ line: 0, target: 'bgRegs', bg: 0, chars: 0x800 }]),
+    /tile address 2048 is not a multiple of 4096/,
+  );
 }
 
 // ---- snapshots ----
