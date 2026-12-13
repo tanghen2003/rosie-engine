@@ -9,11 +9,13 @@ import {
   mapEntry,
   rgb15,
 } from '@rosie-engine/snes';
-import { VirtualPpu, PpuRenderer } from '@rosie-engine/nes';
+import { VirtualPpu, PpuRenderer, NesConsole, nesSpriteOverflow } from '@rosie-engine/nes';
+import { useNesRender2d } from '@rosie-engine/nes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
 const ok = (c, m) => (assert.ok(c, m), checks++);
+const throws = (f, re, m) => (assert.throws(f, re, m), checks++);
 
 const RED = rgb15(248, 0, 0),
   BLUE = rgb15(0, 0, 248),
@@ -181,6 +183,84 @@ function nesScene() {
   ppu.mask.backgroundLeft = false;
   r.render(ppu, system, out);
   eq(r.sprite0Hit, null, 'left edge clipped');
+}
+
+// ---- NES sprite overflow flag (with the hardware's evaluation bug) ----
+{
+  const at = (y, n, extra = []) => [
+    ...Array.from({ length: n }, (_, i) => ({ x: i * 8, y, tile: 1, attr: 0, slot: i })),
+    ...extra.map((e, i) => ({ x: 0, tile: 1, attr: 0, ...e, slot: n + i })),
+  ];
+  const both = (ppu) => [nesSpriteOverflow(ppu), nesSpriteOverflow(ppu, 'ideal')];
+  const ppu = new VirtualPpu('vertical');
+  ppu.setOamEntries(at(50, 8));
+  eq(both(ppu), [null, null], '8 on a line: no overflow');
+  ppu.setOamEntries(at(50, 9));
+  eq(both(ppu), [51, 51], 'a 9th sprite on the line (OAM Y 50 covers lines 51-58)');
+  // False negative: after 8 found, sprite 8 is off the line, so the bug reads sprite 9's
+  // tile byte (0, off the line) as its Y and misses sprite 9, which is on it.
+  ppu.setOamEntries(
+    at(50, 8, [
+      { y: 200, tile: 0 },
+      { y: 50, tile: 0 },
+    ]),
+  );
+  eq(both(ppu), [null, 51], 'hardware misses the 10th sprite');
+  // False positive: only 8 on the line, but the byte read as sprite 9's Y is its tile, 50.
+  ppu.setOamEntries(
+    at(50, 8, [
+      { y: 200, tile: 0 },
+      { y: 200, tile: 50 },
+    ]),
+  );
+  eq(both(ppu), [51, null], 'hardware reads a tile byte as Y');
+  // Then sprite 10's attribute byte (m = 2) and sprite 11's X (m = 3).
+  ppu.setOamEntries(at(50, 8, [{ y: 200 }, { y: 200 }, { y: 200 }, { y: 200, x: 52 }]));
+  eq(both(ppu), [53, null], 'and an X byte (52: lines 53-60)');
+  // 8x16: a 9th sprite 8 lines lower overlaps only in tall sprites.
+  ppu.setOamEntries(at(50, 8, [{ y: 58, tile: 0 }]));
+  eq(both(ppu), [null, null], '8x8: no shared line');
+  ppu.control.spriteHeight = 16;
+  eq(both(ppu), [59, 59], '8x16: lines 59-66 have 9');
+  ppu.control.spriteHeight = 8;
+  // The line after the picture is evaluated too.
+  ppu.setOamEntries(at(239, 9));
+  eq(both(ppu), [240, 240], 'line 240 counts');
+  ppu.setOamEntries(at(50, 9));
+  ppu.mask.showBackground = false;
+  eq(nesSpriteOverflow(ppu), 51, 'background off: still evaluated');
+  ppu.mask.showSprites = false;
+  eq(both(ppu), [null, null], 'rendering off: no evaluation');
+  throws(() => nesSpriteOverflow(ppu, 'buggy'), /overflow model/);
+
+  // A tall picture: unused sprites at Y 511 stay off every line.
+  const tall = new VirtualPpu('vertical', { height: 360 });
+  tall.setOamEntries(at(300, 8));
+  eq(both(tall), [null, null], 'tall: 8 on a line');
+  tall.setOamEntries(at(300, 9));
+  eq(both(tall), [301, 301], 'tall: 9 on a line');
+
+  // The renderers report the same line, with any spriteLimit.
+  const system = Array.from({ length: 64 }, (_, i) => [i * 4, i * 2, 255 - i * 4]);
+  const own = new NesConsole(system),
+    staged = new NesConsole(system);
+  useNesRender2d(staged);
+  let seed = 7;
+  const rnd = (n) => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) % n;
+  let set = 0;
+  for (let k = 0; k < 120; k++) {
+    const bytes = Array.from({ length: 256 }, (_, i) => (i % 4 === 0 ? 40 + rnd(120) : rnd(256)));
+    for (const c of [own, staged]) {
+      c.ppu.setOamBytes(bytes);
+      c.spriteLimit = k % 2 === 0;
+      c.render();
+    }
+    eq(own.spriteOverflow, nesSpriteOverflow(own.ppu), 'console = nesSpriteOverflow');
+    eq(staged.spriteOverflow, own.spriteOverflow, 'render2d = PpuRenderer');
+    eq(own.renderer.spriteOverflow, own.spriteOverflow, 'renderer = console');
+    if (own.spriteOverflow !== null) set++;
+  }
+  ok(set > 10 && set < 120, `some frames overflow, some do not (${set})`);
 }
 
 console.log(`PASS hardware features 0.14.0 (${checks} checks)`);

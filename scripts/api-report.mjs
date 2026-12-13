@@ -47,6 +47,7 @@ const EXPERIMENTAL = new Set([
   'SpriteAtlas',
   'ChrTileAtlas',
   'NesSpriteRaster',
+  'NesSpriteEval', // sprite overflow flag
   'NesAssets',
   // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
   'SnesColor',

@@ -7,6 +7,12 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
+model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`
+  (the default) reproduces the evaluation bug that reads tile, attribute and X bytes as Y
+  after 8 sprites are found, `'ideal'` the first line with more than 8. `PpuRenderer`,
+  `NesConsole` and `drawNesTo` report it after each render as `spriteOverflow`, always
+  against the hardware's 8 per line whatever `spriteLimit` is. Not part of snapshots.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

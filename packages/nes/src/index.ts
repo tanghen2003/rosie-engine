@@ -11,6 +11,7 @@ export * from './NesNametableLayout.js';
 export * from './NesOamBuilder.js';
 export * from './NesObservation.js';
 export * from './NesPaletteRam.js';
+export * from './NesSpriteEval.js';
 export * from './NesSpriteRaster.js';
 export * from './NesVramQueue.js';
 export * from './OamMemory.js';
