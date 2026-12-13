@@ -179,6 +179,15 @@ function meter0(fb) {
   });
   eq(uv.report[0].message, 'texture coordinates 0..299, 0..29 outside 0..255');
   eq(uv.report[0].count, 1);
+  // Sprites wrap their coordinates inside the texture (as the hardware's 8-bit u and v
+  // do), so a sprite wider than its texture, or starting past it, reads only its texels.
+  const wrap = frame(POLY_LIMITS_STRICT, new Framebuffer15(320, 240), (fb) => {
+    fb.clear(0);
+    sprite(fb, tex, 0, 0, { w: 320, h: 20 });
+    sprite(fb, tex, 0, 40, { u: 300, v: 260, w: 8, h: 8 });
+    transformSprite(fb, tex, 100, 100, { u: 500, w: 300, h: 4, angle: 100 });
+  });
+  eq(wrap.report, []);
 }
 
 // --- extensions: fog mixed into a texture, near-plane clipping ---
