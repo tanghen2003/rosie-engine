@@ -20,6 +20,15 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   (`EMPHASIS_ATTENUATION`). New: `maskedIndex`, `maskedColor`, `withEmphasis`. Snapshots
   hold the two fields only when on, so existing snapshots and their hashes do not change;
   `tests/synthetic/nes-fidelity.test.mjs` pins them.
+- nes: line writes (`docs/PLAN-nes-fidelity.md` F3). `VirtualPpu.setLineWrites` takes
+  `PpuLineWrite`s, plain data like the SNES's HDMA: `mask` (any mask field), `control`
+  (background or sprite pattern table) and `palette` (one palette RAM cell), each from the
+  start of its line to the end of the frame. `PpuRenderer` draws them; `drawNesTo` picks a
+  frame with line writes line by line (colour changes as `paletteLines`, which
+  `STYLE_NES_STRICT` reports). The overflow flag follows each line's mask. Snapshots hold
+  `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
+  `PpuLineCursor`, and `nesSpriteLine` takes the line's registers. Changes in the middle of
+  a line stay out of scope.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

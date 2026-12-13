@@ -53,6 +53,27 @@ function randomize(nes, { sprites16 = !!rnd(2) } = {}) {
   ppu.setScrollSplits(splits);
   ppu.mask.greyscale = rnd(4) === 0;
   ppu.mask.emphasis = rnd(3) === 0 ? rnd(8) : 0;
+  const writes = [];
+  for (let line = 1 + rnd(60), n = rnd(3) ? 0 : rnd(7); n > 0 && line < ppu.height; n--) {
+    const k = rnd(3);
+    if (k === 0)
+      writes.push({
+        line,
+        target: 'mask',
+        mask: [
+          { showBackground: !!rnd(2) },
+          { showSprites: !!rnd(2) },
+          { backgroundLeft: !!rnd(2), spritesLeft: !!rnd(2) },
+          { greyscale: !!rnd(2) },
+          { emphasis: rnd(8) },
+        ][rnd(5)],
+      });
+    else if (k === 1)
+      writes.push({ line, target: 'control', backgroundTable: rnd(2), spriteTable: rnd(2) });
+    else writes.push({ line, target: 'palette', index: rnd(32), value: rnd(64) });
+    line += rnd(40);
+  }
+  ppu.setLineWrites(writes);
   ppu.revisions.chr++;
   ppu.revisions.vram++;
 }
@@ -66,12 +87,15 @@ function compare(nes, name, opts = {}) {
   eq(got, fnv32(nes.render()), name);
   eq(hit, nes.renderer.sprite0Hit, `${name}: sprite-0 hit`);
   if (hit) hits++;
+  if (nes.ppu.lineWrites.length) withWrites++;
   return stage;
 }
-let hits = 0;
+let hits = 0,
+  withWrites = 0;
 
 // The translation keeps to the hardware rules of STYLE_NES_STRICT (the ones past the look):
-// what the console draws, the strict style allows.
+// what the console draws, the strict style allows. Except colour changes by line writes
+// (palette, greyscale, emphasis), which are paletteLines: the strict style reports them.
 const NEW_RULES = [
   'spritesPerFrame',
   'spriteSizes',
@@ -84,8 +108,15 @@ function strict(con, name) {
   const stage = new Stage(con.width, con.height, checkOnly(STYLE_NES_STRICT));
   stage.begin();
   drawNesTo(con, stage);
+  const colourLines = con.ppu.lineWrites.some(
+    (w) =>
+      w.target === 'palette' ||
+      (w.target === 'mask' && ('greyscale' in w.mask || 'emphasis' in w.mask)),
+  );
   eq(
-    stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
+    stage.violations.filter(
+      (v) => NEW_RULES.includes(v.rule) && !(colourLines && /paletteLines/.test(v.message)),
+    ),
     [],
     `${name}: STYLE_NES_STRICT`,
   );
@@ -113,6 +144,7 @@ for (const [w, h] of [
 }
 
 ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
+ok(withWrites >= 8, `random states with line writes (${withWrites})`);
 
 // ---- sprite-0 hit, by hand: the hardware-features cases, through drawTo ----
 {

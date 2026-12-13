@@ -23,6 +23,8 @@
 // - Sprite-0 hit: found while picking sprites, against the background's own pixels (the
 //   same tiles and scroll the tilemap draws), with PpuRenderer's rules; in sprite0Hit.
 // - Sprite overflow flag: nesSpriteOverflow, as PpuRenderer; in spriteOverflow.
+// - Line writes (mask, pattern table or palette from a line on): the whole frame is picked
+//   line by line instead (NesLineDraw, in NesStageLines).
 //
 // The Stage must be the PPU's size. drawTo sets the Stage's view to (0, 0) and its clip
 // to the whole picture; commands go at layers base - 2 .. base + 1 (base 0 by default).
@@ -40,6 +42,7 @@ import { VirtualPpu } from './VirtualPpu.js';
 import { chrTileset, tileFrame } from './NesAssets.js';
 import { nesSpriteOverflow } from './NesSpriteEval.js';
 import { maskedColor } from './NesEmphasis.js';
+import { NesLineDraw } from './NesStageLines.js';
 import {
   PpuRenderOptions,
   newSpriteLine,
@@ -87,6 +90,8 @@ class NesStageDraw {
   decodedPages = 0;
   // How the last drawTo drew sprites: one image each, picked line by line, or none.
   spritePath: 'images' | 'lines' | 'none' = 'none';
+  // The translator for frames with line writes, made when first needed.
+  private lines: NesLineDraw | null = null;
 
   draw(ppu: VirtualPpu, system: readonly Rgb[], stage: Stage, o: NesStageOptions = {}): void {
     const W = ppu.width,
@@ -96,6 +101,11 @@ class NesStageDraw {
     const base = o.layer ?? 0;
     stage.view();
     stage.clip();
+    this.spriteOverflow = nesSpriteOverflow(ppu);
+    if (ppu.lineWrites.length) {
+      this.drawLines(ppu, system, stage, o, base);
+      return;
+    }
     for (let i = 0; i < 32; i++) {
       const c = maskedColor(system, ppu.palette[i]!, ppu.mask),
         v = rgba(c[0]!, c[1]!, c[2]!);
@@ -115,7 +125,6 @@ class NesStageDraw {
     }
     this.droppedSprites = 0;
     this.sprite0Hit = null;
-    this.spriteOverflow = nesSpriteOverflow(ppu);
     this.spritePath = 'none';
     if (!ppu.mask.showSprites) return;
     // Whether the background has an opaque pixel at screen (x, y).
@@ -126,6 +135,21 @@ class NesStageDraw {
     if (this.spriteCommands(ppu, stage, perLine, base, bgOpaque)) return;
     this.spritePath = 'lines';
     this.spriteImages(ppu, stage, perLine, base, bgOpaque);
+  }
+
+  // A frame with line writes: everything picked line by line (NesLineDraw).
+  private drawLines(
+    ppu: VirtualPpu,
+    system: readonly Rgb[],
+    stage: Stage,
+    o: NesStageOptions,
+    base: number,
+  ): void {
+    this.lines ??= new NesLineDraw();
+    this.lines.draw(ppu, system, stage, spritesPerLineLimit(o.spriteLimit ?? true), base, o);
+    this.droppedSprites = this.lines.droppedSprites;
+    this.sprite0Hit = this.lines.sprite0Hit;
+    this.spritePath = 'lines';
   }
 
   // The background: pages per scroll band, or one tilemap for a per-line effect.

@@ -49,6 +49,8 @@ const EXPERIMENTAL = new Set([
   'NesSpriteRaster',
   'NesSpriteEval', // sprite overflow flag
   'NesEmphasis', // greyscale and colour emphasis
+  'PpuLineWrites', // register writes from the start of a line
+  'NesStageLines', // render2d translation of frames with line writes
   'NesAssets',
   // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
   'SnesColor',

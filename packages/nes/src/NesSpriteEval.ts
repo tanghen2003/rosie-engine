@@ -11,13 +11,15 @@
 // - The test always uses the hardware's 8, whatever `spriteLimit` a renderer draws with, so
 //   a game that lifts the limit still learns where a real NES would overflow.
 // - Lines 1..height are evaluated (the hardware also evaluates for the line after the
-//   picture, so 240 at the default size). Nothing is evaluated when both background and
-//   sprites are off.
+//   picture, so 240 at the default size). Nothing is evaluated on a line where both
+//   background and sprites are off (with line writes, the mask of that line; the line
+//   after the picture uses the last line's).
 // - On a tall picture (a ROSIE extension) a sprite's Y has nine bits (oamYHigh); a byte the
 //   bug reads in place of Y gets that sprite's ninth bit too, so unused sprites (moved to
 //   511) stay off every line.
 // The flag is a result of the frame, like sprite-0 hit, not state: it is not in snapshots.
 import { VirtualPpu } from './VirtualPpu.js';
+import { PpuLineCursor } from './PpuLineWrites.js';
 
 type SpriteOverflowModel = 'hardware' | 'ideal';
 
@@ -29,10 +31,13 @@ function nesSpriteOverflow(
   model: SpriteOverflowModel = 'hardware',
 ): number | null {
   if (model !== 'hardware' && model !== 'ideal') throw new RangeError(`overflow model ${model}`);
-  const { mask, oam, oamYHigh } = ppu;
-  if (!mask.showBackground && !mask.showSprites) return null;
+  const { oam, oamYHigh } = ppu;
+  const regs = new PpuLineCursor().start(ppu),
+    mask = regs.mask;
   const h = ppu.control.spriteHeight;
   for (let y = 1; y <= ppu.height; y++) {
+    regs.advance(y);
+    if (!mask.showBackground && !mask.showSprites) continue;
     // A sprite whose OAM Y is `v` covers lines v + 1 .. v + h.
     const on = (v: number) => y - 1 - v >= 0 && y - 1 - v < h;
     let n = 0,

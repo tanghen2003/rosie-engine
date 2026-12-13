@@ -12,10 +12,12 @@ import {
   EMPHASIS_ATTENUATION,
 } from '@rosie-engine/nes';
 import { useNesRender2d } from '@rosie-engine/nes/render2d';
+import { nesSpriteOverflow } from '@rosie-engine/nes';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
 const throws = (f, re, m) => (assert.throws(f, re, m), checks++);
+const ok = (c, m) => (assert.ok(c, m), checks++);
 
 const system = Array.from({ length: 64 }, (_, i) => [i * 4, i * 2, 255 - i * 4]);
 const snapshotHash = (c) => fnv32(new TextEncoder().encode(JSON.stringify(c.snapshot())));
@@ -123,6 +125,115 @@ const snapshotHash = (c) => fnv32(new TextEncoder().encode(JSON.stringify(c.snap
     }
     eq(fnv32(b.render()), fnv32(a.render()), `render2d, mask ${e}`);
   }
+}
+
+// ---- Line writes: registers from the start of a line ----
+function lineScene(c) {
+  const ppu = c.ppu;
+  ppu.write(0x3f00, [0x0f, 0x16, 0x27, 0x30, 0x0f, 0x01, 0x02, 0x03]);
+  ppu.write(0x3f10, [0x0f, 0x2a, 0x2b, 0x2c]);
+  // Tile 1 in table 0: colour 1; tile 1 in table 1: colour 2. Every cell is tile 1.
+  ppu.write(0x0010, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+  ppu.write(0x1018, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+  ppu.write(0x2000, new Array(960).fill(1));
+  ppu.write(0x0020, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+  ppu.setOamEntries([{ x: 100, y: 99, tile: 2, attr: 0, slot: 0 }]); // lines 100-107
+}
+{
+  const c = new NesConsole(system);
+  lineScene(c);
+  const indices = new Uint8Array(256 * 240);
+  const at = (x, y) => indices[y * 256 + x];
+  const draw = () =>
+    c.renderer.render(c.ppu, system, new Uint8ClampedArray(256 * 240 * 4), { indices });
+  draw();
+  eq([at(0, 50), at(0, 150), at(100, 103)], [0x16, 0x16, 0x2a], 'no writes');
+  c.ppu.setLineWrites([
+    { line: 60, target: 'control', backgroundTable: 1 },
+    { line: 100, target: 'mask', mask: { greyscale: true } },
+    { line: 104, target: 'palette', index: 0x11, value: 0x05 },
+    { line: 120, target: 'mask', mask: { showBackground: false } },
+    { line: 140, target: 'palette', index: 0x10, value: 0x21 }, // 0x10 is the backdrop
+    { line: 140, target: 'mask', mask: { greyscale: false } },
+  ]);
+  draw();
+  eq([at(0, 59), at(0, 60)], [0x16, 0x27], 'pattern table 1 from line 60');
+  eq([at(0, 99), at(0, 100)], [0x27, 0x20], 'greyscale from line 100');
+  eq([at(100, 103), at(100, 104)], [0x20, 0x00], 'sprite palette write from 104');
+  eq([at(0, 119), at(0, 120), at(0, 139), at(0, 140)], [0x20, 0x00, 0x00, 0x21]);
+  eq(c.ppu.mask.greyscale, undefined, "the PPU's own mask is the top of the frame");
+  eq(c.ppu.palette[0], 0x0f);
+  // Sprite pattern table and the left 8 pixels.
+  c.ppu.setLineWrites([
+    { line: 104, target: 'control', spriteTable: 1 },
+    { line: 200, target: 'mask', mask: { backgroundLeft: false } },
+  ]);
+  draw();
+  eq([at(100, 103), at(100, 104)], [0x2a, 0x16], 'sprite tile 2 of table 1 is empty');
+  eq([at(7, 199), at(7, 200), at(8, 200)], [0x16, 0x0f, 0x16], 'left 8 hidden from 200');
+
+  // Checks.
+  const bad = (w, re) => throws(() => c.ppu.setLineWrites(w), re);
+  bad([{ line: 0, target: 'mask', mask: {} }], /lines must not decrease within 1\.\.239/);
+  bad([{ line: 240, target: 'mask', mask: {} }], /within/);
+  bad(
+    [
+      { line: 9, target: 'mask', mask: {} },
+      { line: 8, target: 'mask', mask: {} },
+    ],
+    /not decrease/,
+  );
+  bad([{ line: 9, target: 'mask', mask: { emphasis: 8 } }], /emphasis/);
+  bad([{ line: 9, target: 'mask', mask: { showSprites: 1 } }], /mask field showSprites/);
+  bad([{ line: 9, target: 'mask', mask: { spriteHeight: 16 } }], /mask field spriteHeight/);
+  bad([{ line: 9, target: 'control', backgroundTable: 2 }], /backgroundTable/);
+  bad([{ line: 9, target: 'palette', index: 32, value: 1 }], /index/);
+  bad([{ line: 9, target: 'palette', index: 1, value: 64 }], /value/);
+  bad([{ line: 9, target: 'scroll', x: 1 }], /target scroll/);
+  eq(c.ppu.lineWrites.length, 2, 'a refused list leaves the old one');
+
+  // Snapshots: only when there are writes; old snapshots have none.
+  const s = JSON.parse(JSON.stringify(c.snapshot()));
+  eq(s.ppu.lineWrites.length, 2);
+  const d = new NesConsole(system);
+  d.restore(s);
+  eq(fnv32(d.render()), fnv32(c.render()), 'restored picture');
+  eq(d.ppu.lineWrites, c.ppu.lineWrites);
+  d.restore(new NesConsole(system).snapshot());
+  eq(d.ppu.lineWrites, [], 'an old snapshot clears them');
+  c.ppu.setLineWrites([]);
+  eq('lineWrites' in c.snapshot().ppu, false, 'no writes, no field');
+}
+
+// Line writes in render2d, and the overflow flag follows each line's mask.
+{
+  const a = new NesConsole(system),
+    b = new NesConsole(system);
+  useNesRender2d(b);
+  for (const c of [a, b]) {
+    lineScene(c);
+    c.ppu.setLineWrites([
+      { line: 30, target: 'mask', mask: { emphasis: 2 } },
+      { line: 60, target: 'control', backgroundTable: 1 },
+      { line: 104, target: 'palette', index: 0x12, value: 0x05 },
+      { line: 120, target: 'mask', mask: { showBackground: false, spritesLeft: false } },
+    ]);
+  }
+  eq(fnv32(b.render()), fnv32(a.render()), 'render2d = PpuRenderer');
+  eq(b.sprite0Hit, a.sprite0Hit);
+  ok(a.sprite0Hit !== null, 'sprite 0 hits');
+  const ppu = new VirtualPpu();
+  ppu.setOamEntries(
+    Array.from({ length: 9 }, (_, i) => ({ x: i, y: 50, tile: 0, attr: 0, slot: i })),
+  );
+  ppu.setLineWrites([
+    { line: 40, target: 'mask', mask: { showBackground: false, showSprites: false } },
+  ]);
+  eq(nesSpriteOverflow(ppu), null, 'rendering off from line 40');
+  ppu.setLineWrites([
+    { line: 55, target: 'mask', mask: { showBackground: false, showSprites: false } },
+  ]);
+  eq(nesSpriteOverflow(ppu), 51, 'still on at line 51');
 }
 
 console.log(`PASS NES fidelity (${checks} checks)`);
