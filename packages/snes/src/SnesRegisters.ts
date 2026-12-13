@@ -53,6 +53,9 @@ type ObjRegs = {
   chars: number;
   gap: number;
   size: ObjSizeSelect;
+  // Priority rotation: the sprite evaluation starts at (0..127) and wraps, so it is the
+  // front-most. Absent (0) by default, and left out of snapshots then.
+  firstSprite?: number;
 };
 
 // Screen-layer bits for mainScreen, subScreen and colorMath.layers.

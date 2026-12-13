@@ -15,11 +15,12 @@
 //   mode 1  OBJ3 BG1H BG2H OBJ2 BG1L BG2L OBJ1 BG3H OBJ0 BG3L   (BG3H first with bg3Priority)
 //   mode 3  OBJ3 BG1H OBJ2 BG2H OBJ1 BG1L OBJ0 BG2L
 //   mode 7  OBJ3 OBJ2 OBJ1 BG1 OBJ0
-// Sprites: lower OAM index wins over higher where they overlap, then the winner sits at
-// its own priority. At most 32 sprites and 34 8-pixel slivers per line when
-// `spriteLimit` is true (the rest are counted in droppedSprites); false lifts the limits; a
-// number n allows n sprites and ceil(n * 34 / 32) slivers per line, e.g. more for a wide
-// picture.
+// Sprites: evaluated from ppu.obj.firstSprite (default 0) through all 128; earlier ones win
+// where they overlap, then the winner sits at its own priority. At most 32 sprites and 34
+// 8-pixel slivers per line when `spriteLimit` is true (the rest are counted in
+// droppedSprites); false lifts the limits; a number n allows n sprites and
+// ceil(n * 34 / 32) slivers per line, e.g. more for a wide picture. spriteDropOrder picks
+// which slivers go; spriteFlags reports the hardware's range / time over per line.
 // Windows: per line, each pixel gets a bit per layer (BG1..BG4, OBJ, color window) that
 // says whether the layer's window combination covers it. Layers in window.main / sub are
 // not drawn there on that screen; the color window clips the main color to black and/or
@@ -43,9 +44,14 @@ import { newBgLineBuffers, drawBgLine } from './SnesBgLine.js';
 import {
   SnesSpriteLimit,
   snesLineLimits,
+  SnesSpriteDropOrder,
   SnesSpriteLine,
   newSnesSpriteLine,
   snesSpriteLine,
+  SnesSpriteFlags,
+  newSnesSpriteFlags,
+  resetSnesSpriteFlags,
+  setSnesSpriteFlags,
 } from './SnesSpriteLine.js';
 import {
   OBJ,
@@ -59,6 +65,8 @@ import {
 
 type SnesRenderOptions = {
   spriteLimit?: SnesSpriteLimit;
+  // Which slivers a line over its sliver limit loses (default 'rosie', see SnesSpriteLine).
+  spriteDropOrder?: SnesSpriteDropOrder;
   // Layer bits (LAYER) to leave out, for debug views.
   hideLayers?: number;
   // Receives the final BGR555 color of every pixel, for tests and hashing.
@@ -87,6 +95,10 @@ class SnesRenderer {
   private w = SNES_WIDTH;
   // Sprites (or slivers) dropped by the per-line limits in the last frame.
   droppedSprites = 0;
+  // The hardware's range over / time over flags for the last frame, per line and for the
+  // whole frame, on lines where sprites are on the main or sub screen. A renderer output
+  // (as on the console, STAT77), not game state.
+  readonly spriteFlags: SnesSpriteFlags = newSnesSpriteFlags();
 
   render(ppu: VirtualSnesPpu, out: Uint8ClampedArray, options: SnesRenderOptions = {}): void {
     const width = ppu.width,
@@ -95,7 +107,9 @@ class SnesRenderer {
     if (out.length < width * height * 4) throw new RangeError('output too small');
     const limits = snesLineLimits(options.spriteLimit ?? true);
     const hide = options.hideLayers ?? 0;
+    const order = options.spriteDropOrder ?? 'rosie';
     this.droppedSprites = 0;
+    resetSnesSpriteFlags(this.spriteFlags, height);
     const cgram = this.cgram;
     cgram.set(ppu.cgram);
     const regs = lineRegs(ppu);
@@ -125,7 +139,11 @@ class SnesRenderer {
       // Direct color applies to BG1 when it has 8bpp tiles (mode 3, Mode 7).
       const direct = ppu.directColor && bpp[0] === 8;
       const objShown = (shown & 16) !== 0;
-      if (objShown) this.droppedSprites += snesSpriteLine(ppu, y, limits, width, this.obj);
+      if ((main | sub) & 16) {
+        const dropped = snesSpriteLine(ppu, y, limits, width, this.obj, order);
+        if (objShown) this.droppedSprites += dropped;
+        setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
+      }
       if (windowsUsed) windowLine(winRegs, regs.spans, width, line.win);
       else line.win.fill(0);
 
@@ -241,6 +259,8 @@ export {
   snesLineLimits,
   depthTable as snesDepthTable,
   LAYER_BPP as SNES_LAYER_BPP,
+  SnesSpriteDropOrder,
+  SnesSpriteFlags,
   SnesSpriteLine,
   newSnesSpriteLine,
   snesSpriteLine,

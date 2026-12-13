@@ -24,6 +24,7 @@ function drawSnesTo(snes: SnesConsole, stage: Stage, o: { layer?: number } = {})
   snesStageDraw(snes).draw(snes.ppu, stage, {
     hideLayers: snes.renderOptions.hideLayers,
     spriteLimit: snes.spriteLimit,
+    spriteDropOrder: snes.spriteDropOrder,
     ...o,
   });
 }
