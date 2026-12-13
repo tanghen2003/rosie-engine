@@ -118,7 +118,8 @@ class SnesRenderer {
   // Sprites (or slivers) dropped by the per-line limits in the last frame.
   droppedSprites = 0;
   // The hardware's range over / time over flags for the last frame, per line and for the
-  // whole frame, on lines where sprites are on the main or sub screen. A renderer output
+  // whole frame, on every line out of force blank (as the hardware evaluates sprites
+  // whether or not they are shown). A renderer output
   // (as on the console, STAT77), not game state.
   readonly spriteFlags: SnesSpriteFlags = newSnesSpriteFlags();
 
@@ -149,14 +150,21 @@ class SnesRenderer {
     };
     for (let y = 0; y < height; y++) {
       applyHdma(ppu, y, f.regs, this.cgram);
-      if (ppu.forceBlank || f.regs.bright === 0)
+      if (ppu.forceBlank) {
         emitSolidLine(out, f.words, y * outW, outW, 0, f.colors);
-      else this.drawLine(f, y);
+        continue;
+      }
+      // Sprites are evaluated on every line out of force blank, shown or not (the flags).
+      const dropped = snesSpriteLine(ppu, y, f.limits, ppu.width, this.obj, f.order);
+      setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
+      if (f.regs.bright === 0) emitSolidLine(out, f.words, y * outW, outW, 0, f.colors);
+      else this.drawLine(f, y, dropped);
     }
   }
 
   // One visible line: backgrounds, sprites, windows, both screens, then output.
-  private drawLine(f: FrameState, y: number): void {
+  // Line y, its sprites already evaluated into this.obj (`dropped` of them cut).
+  private drawLine(f: FrameState, y: number, dropped: number): void {
     const { ppu, regs, hide } = f;
     const width = ppu.width,
       math = ppu.colorMath,
@@ -175,11 +183,7 @@ class SnesRenderer {
     // Direct color applies to BG1 when it has 8bpp tiles (mode 3, Mode 7).
     const direct = ppu.directColor && bpp[0] === 8;
     const objShown = (shown & 16) !== 0;
-    if ((main | sub) & 16) {
-      const dropped = snesSpriteLine(ppu, y, f.limits, width, this.obj, f.order);
-      if (objShown) this.droppedSprites += dropped;
-      setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
-    }
+    if (objShown) this.droppedSprites += dropped;
     if (f.windowsUsed) windowLine(winRegs, regs.spans, width, line.win);
     else line.win.fill(0);
     const s = hiMode ? 1 : 0;

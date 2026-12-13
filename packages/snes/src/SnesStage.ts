@@ -397,12 +397,13 @@ class SnesStageDraw {
     const used = new Array<boolean>(8).fill(false);
     for (const p of this.planes) p.indices.fill(0);
     const sp = this.line;
-    for (let y = 0; y < H; y++) {
+    // As SnesRenderer: sprites are evaluated on every line out of force blank, shown or
+    // not (the flags); drawn and counted only where shown at a brightness above 0.
+    for (let y = 0; y < H && !ppu.forceBlank; y++) {
       const on = rows.main[y]! | rows.sub[y]!;
-      if (!(on & 16)) continue;
       const dropped = snesSpriteLine(ppu, y, limits, W, sp, o.spriteDropOrder);
       setSnesSpriteFlags(this.spriteFlags, y, sp.flags);
-      if (on & hide & 16) continue;
+      if (!(on & 16) || on & hide & 16 || rows.bright[y] === 0) continue;
       this.droppedSprites += dropped;
       for (let x = 0; x < W; x++) {
         const c = sp.index[x]!;

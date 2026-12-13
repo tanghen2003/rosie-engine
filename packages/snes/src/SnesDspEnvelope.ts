@@ -6,7 +6,7 @@
 // so steps can land a few samples earlier or later than on hardware.
 //
 // ADSR (ADSR1 bit 7 set): attack adds 32 at rate 2a + 1 (1024 at once for a = 15) until
-// 0x7e0; decay subtracts ((level - 1) >> 8) + 1 at rate 2d + 16 until the level's top three
+// the level passes 0x7ff (clamped there); decay subtracts ((level - 1) >> 8) + 1 at rate 2d + 16 until the level's top three
 // bits reach the sustain level; sustain does the same at the sustain rate. Release (key
 // off) subtracts 8 every sample. GAIN (ADSR1 bit 7 clear): bit 7 clear sets the level to
 // (gain & 0x7f) << 4; otherwise bits 5-6 pick linear down (32), exponential down, linear
@@ -73,7 +73,7 @@ class SnesEnvelope {
       const a = adsr1 & 15;
       if (!rateFires(a * 2 + 1, tick)) return;
       v += a === 15 ? 1024 : 32;
-      if (v >= 0x7e0) this.mode = 'decay';
+      if (v > 0x7ff) this.mode = 'decay';
     } else if (this.mode === 'decay') {
       if (!rateFires(((adsr1 >> 4) & 7) * 2 + 16, tick)) return;
       v = expDown(v);

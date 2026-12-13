@@ -44,7 +44,8 @@ class SnesStageOpt {
     return [...used];
   }
 
-  // Copies line y of BG l from the line buffers into its planes.
+  // Copies line y of BG l from the line buffers into its planes. The plane is looked up
+  // once per span of pixels with the same priority (and direct-color part), not per pixel.
   private copyLine(
     l: number,
     y: number,
@@ -55,13 +56,22 @@ class SnesStageOpt {
     const ix = this.bufs.index[l]!,
       pr = this.bufs.prio[l]!,
       pal = this.bufs.pal,
-      W = this.w;
+      W = this.w,
+      row = y * W;
+    let key = -1,
+      out: Uint8Array | null = null;
     for (let x = 0; x < W; x++) {
       const c = ix[x]!;
       if (!c) continue;
-      const p = this.plane(l, pr[x]!, direct ? pal[x]! : -1, palette);
-      used.add(p);
-      p.image.indices[y * W + x] = c;
+      const part = direct ? pal[x]! : -1,
+        k = pr[x]! * 16 + part + 1;
+      if (k !== key) {
+        const p = this.plane(l, pr[x]!, part, palette);
+        used.add(p);
+        out = p.image.indices;
+        key = k;
+      }
+      out![row + x] = c;
     }
   }
 
