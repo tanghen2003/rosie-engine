@@ -34,6 +34,16 @@ breaking changes are listed under **Breaking**.
   (`TILE2D_FLIP_X`, `TILE2D_FLIP_Y`, `TILE2D_INDEX`: a tile background drawn as one sprite
   per visible tile), and `PolyRenderer.drawAt(z, draw)` (2D drawing sorted in the ordering
   table among the faces). `line` keeps its pixels. Tests: `tests/synthetic/poly-2d.test.mjs`.
+- poly sound (F6), new entry point `@rosie-engine/poly/audio`: `VirtualSpu` (24 voices
+  playing block ADPCM samples from a 512 KiB sound memory, pitch, stereo volume, an
+  envelope, a reverb send, priority voice stealing, music, `audioState()` for core's
+  `AudioSync`, plain-data snapshots counted in frames), `encodeAdpcm` / `decodeAdpcm` /
+  `decodeBlock` (16-byte blocks of 28 samples, five integer prediction filters, loop
+  flags), `envelopeAt` (attack, decay, sustain, release as a pure function of time, linear
+  or square curve), `SpuReverb` (integer combs and allpasses) and `SpuMixer` (735 or 882
+  interleaved 16-bit stereo samples a frame, integers only, rendered from the state alone;
+  nearest or linear interpolation). `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
+  Tests: `tests/synthetic/poly-spu.test.mjs`.
 
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph

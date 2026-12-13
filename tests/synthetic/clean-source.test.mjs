@@ -30,7 +30,7 @@ const entries = {
   snes: ['index.ts', 'render2d.ts'],
   web: ['index.ts'],
   render2d: ['index.ts'],
-  poly: ['index.ts'],
+  poly: ['index.ts', 'audio.ts'],
 };
 const problems = [];
 let count = 0;

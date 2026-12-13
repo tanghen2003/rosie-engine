@@ -7,6 +7,7 @@
 - F3 完成（分支 `poly/f3-vram`）：`VramLayout`、`packVram`（放在 `VramLayout.ts`，不放 `PolyImport`：它不需要解碼圖片，執行期和 build 時都能用）、`PolyTexture.vram`、硬體檢查的 `vram` 規則。四個 demo 的貼圖都放得進 VRAM。
 - F4 的決策關卡在 F3 之後量過，**及格**：直接路徑 3.5–5.7 ms，指令清單加解碼快取 3.6–5.7 ms，慢 0.3–3.9%（關卡 15%），像素相同，每幀 1,080 個 primitive；64×64 區塊 copy-on-write，每幀換 CLUT 時 snapshot 8 KiB、不到 0.01 ms（關卡 1 ms、64 KiB）。把畫好的 320×240 畫面也存進去會變成 200 KiB、0.09 ms，所以畫面區域預設不進 snapshot，只有保留畫面的遊戲才存。F4 照優先順序在 F5、F6 之後做。
 - F5 完成（分支 `poly/f5-2d`）：`polyline`、`quad2d`、`rect` 的 `semi`、`fill`、`TileLayer2d`、`renderer.drawAt`（計劃裡的 `ot2d`，改名讓用途更清楚）。
+- F6 完成 command model 和 mixer（分支 `poly/f6-audio`）：`@rosie-engine/poly/audio` 的 `VirtualSpu`、`BlockAdpcm`（五組濾波器）、`envelopeAt`（ADSR 是時間的純函式，不存階段和值，所以 restore 和跳轉不必重建）、`SpuReverb`、`SpuMixer`（內插先做最近樣本和線性，4 點內插留到需要時）、`scripts/poly-adpcm.mjs`。音效記憶體滿了 `load` 直接丟錯（跟硬體一樣放不下），不另做 `soundRam` 報告規則。PCM 路徑（core 的 `PcmSink`、web 的 `PcmAudioSink`）要改 core 和 web，等主 session 決定 API，之後另外補。
 
 相關計劃：
 
