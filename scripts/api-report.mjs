@@ -147,6 +147,7 @@ const EXPERIMENTAL = new Set([
   'PolyConsole',
   'VramPicture',
   'PolyDivide',
+  'SpuPcmSource',
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',

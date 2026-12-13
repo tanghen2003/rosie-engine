@@ -7,6 +7,15 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
+  16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
+  `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
+- web: `PcmStreamSink` (experimental), an `AudioSink` that streams a `PcmSource` through
+  Web Audio in chunks (`fps`, required and equal to AudioSync's; `volume`, `chunkSeconds`,
+  `pauseWhenHidden`, injectable context, timers and clock; `unlock()`, `close()`,
+  `volume`). It follows the music on a wall clock: a late unlock or audio-clock drift
+  re-seeks the source, and seeks keep the queued chunks, so effects do not skip. `fitCanvas` sets the CSS aspect
+  ratio for outputs with non-square pixels; `displaySize(output)`.
 - poly hardware check (`docs/PLAN-poly-fidelity.md`, F1): `HardwareCheck` puts a
   `PolyMeter` on a `Framebuffer15` (`fb.meter`) for a frame; the rasterizer, `sprite`,
   `transformSprite`, `line`, `rect`, `dim`, the fonts and the renderer record into it, and
@@ -74,6 +83,14 @@ breaking changes are listed under **Breaking**.
   within two units of the exact 1.16 quotient and saturating just under 2.0 when a point
   is nearer than half the focal length. Harbor Night's panel has the switch. Tests:
   `tests/synthetic/poly-divide.test.mjs`.
+- poly `SpuPcmSource` (F6's host path): a `VirtualSpu` as core's `PcmSource`, so web's
+  `PcmStreamSink` plays it. It mixes a playback copy of the game's unit a frame at a time
+  (never the unit itself, and nothing of it goes in snapshots), counting its own frames:
+  whenever the game's unit changes, the copy takes it again with each voice moved to the
+  frame being mixed, so notes keyed on while the sink renders ahead play whole, held
+  voices carry on, and the reverb never breaks (a seek places the voices again and keeps
+  the tail). Muted voices come back as soon as they are unmuted. Harbor Night's sound card
+  now plays through `PcmStreamSink` and `AudioSync`.
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`

@@ -8,3 +8,4 @@ export * from './audio/SpuEnvelope.js';
 export * from './audio/VirtualSpu.js';
 export * from './audio/SpuReverb.js';
 export * from './audio/SpuMixer.js';
+export * from './audio/SpuPcmSource.js';

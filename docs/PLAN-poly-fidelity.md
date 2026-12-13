@@ -11,6 +11,7 @@
 - F4 完成（分支 `poly/f4-console`）：`@rosie-engine/poly/console` 的 `VirtualGpu`、`GpuVram`、`GpuTextures`（解碼快取）、`GpuMask`、`PolyConsole`、`vramPicture`。跟計劃不同的地方：沒有另外記錄 `GpuCommandList`，`begin()` 直接回傳代表 draw area 的 `Framebuffer15`，畫圖還是那些函式，`end()` 時寫回 VRAM；present 本來就不能回頭讀，記錄一份指令再執行看不出差別，還要多複製每個頂點。貼圖和遮罩透過 `Framebuffer15.gpu` 的 hook（直接路徑是 null，像素不變），所以 `PolyRenderer` 不必拆出 `PolyEmit.ts`。mask bit 用「先標記、下一個 primitive 再結算」的方式，不改 span 迴圈；只有用到 mask 時才有成本。Moonlit Gallery 整趟 bot 走 console 路徑，畫面 hash 跟 `expected.json` 一樣。
 - F7 完成（分支 `poly/f7-showcase`）：Harbor Night 的硬體面板（strict 報告、每幀 primitive 和加權填充、VRAM 檢視、quad 對角線 / 近平面 / 霧 / dither 開關，只改畫面的 `view`，不進 tape）和音效卡（`VirtualSpu` + `SpuMixer` 經 Web Audio 播放，不靠 core 的 `PcmSink`：demo 的 host 自己排 AudioBuffer）；README 的「poly 模擬了什麼／沒模擬什麼」表；`docs/media/harbor-night-vram.png`。跨瀏覽器：測試曲的 hash 在 Node 和 Chromium（內建瀏覽器）都是 `d620b517`；Firefox、Safari 這台機器上沒辦法自動開，還沒比對，留給人工。
 - F8 完成（分支 `poly/f8-divide`）：`RendererOptions.divide: 'exact' | 'table'`、`divideTable`。倒數表不抄硬體資料，用公式在載入時算出 257 項，查表後用牛頓法修正兩次；跟精確值最多差 2 個單位（1.16），比焦距一半還近時飽和在 `DIVIDE_MAX`（略小於 2.0）。預設 `'exact'`，所有畫面不變；Harbor Night 面板多一個開關。
+- F6 的 PCM 路徑完成（分支 `poly/f9-pcm`，依賴共用的 PR #32）：用主 session 定的 core `PcmSource` 和 web `PcmStreamSink`，沒有另加 `PcmSink`。`SpuPcmSource` 拿遊戲的 `VirtualSpu` 做一份播放用的複本（不進 state、不進 snapshot），複本自己數幀。遊戲的 SPU 一有變動（`VirtualSpu.changes`），複本就重取狀態，並把每個 voice 平移到正要混的那一幀：sink 會先算好約六幀，所以這時按下的音符從頭完整播出，按住的聲音繼續，reverb 也不會中斷。seek（AudioSync 每次換音樂、restore、sink 修正漂移）只重新平移 voice，保留 reverb 的殘響。Harbor Night 的音效卡改走 `PcmStreamSink` 和 `AudioSync`。
 
 相關計劃：
 

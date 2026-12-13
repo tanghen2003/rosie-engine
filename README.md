@@ -591,7 +591,7 @@ notes and a test tune through the sound unit; the tune's hash is the same in eve
 | Quad split           | `quadSplit: 'hardware'`: the GPU's own diagonal                                                                                                               |
 | Video memory         | `VramLayout` places pictures, textures and color tables by the era's rules; `PolyConsole` draws through 1 MiB of it                                           |
 | Color tables in VRAM | Written between primitives, seen by the next (color cycling); the mask bit; fill and copy                                                                     |
-| Sound unit           | 24 voices, block ADPCM in 512 KiB, pitch, envelope, integer reverb and mixer, 735 samples a frame                                                             |
+| Sound unit           | 24 voices, block ADPCM in 512 KiB, pitch, envelope, integer reverb and mixer, 735 samples a frame, streamed by web's `PcmStreamSink` (`SpuPcmSource`)         |
 
 Not modelled: the CPU and its timing (a frame that draws too much is reported or cut, not
 slowed), the geometry coprocessor's other registers and flags, the GPU's command FIFO and
