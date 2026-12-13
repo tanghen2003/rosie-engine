@@ -1,0 +1,22 @@
+// Public API of @rosie-engine/poly (experimental): 3D in the style of the 32-bit consoles.
+// Import from the package name, not from internal files.
+export * from './PolyMath.js';
+export * from './Framebuffer15.js';
+export * from './PolyTypes.js';
+export * from './PolySpans.js';
+export * from './PolyRaster.js';
+export * from './OrderingTable.js';
+export * from './Object3D.js';
+export * from './Geometry.js';
+export * from './Scene.js';
+export * from './PolyLighting.js';
+export * from './PolyClip.js';
+export * from './PolyRenderer.js';
+export * from './GridMesh.js';
+export * from './GridMap.js';
+export * from './PixelFont.js';
+export * from './PolyScreen.js';
+export * from './Draw2d.js';
+export * from './Animation.js';
+export * from './RenderTarget.js';
+export * from './PolyImport.js';

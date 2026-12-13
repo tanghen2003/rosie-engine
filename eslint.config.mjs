@@ -45,6 +45,7 @@ export default tseslint.config(
           paths: [
             { name: '@rosie-engine/nes', message: 'core must not depend on nes.' },
             { name: '@rosie-engine/snes', message: 'core must not depend on snes.' },
+            { name: '@rosie-engine/poly', message: 'core must not depend on poly.' },
           ],
           patterns: [
             gameCode,
@@ -248,6 +249,7 @@ export default tseslint.config(
       'packages/nes/src/**/*.ts',
       'packages/snes/src/**/*.ts',
       'packages/render2d/src/**/*.ts',
+      'packages/poly/src/**/*.ts',
       'games/lumen-spire/src/sim/**/*.ts',
       'games/lumen-spire/src/game.ts',
       'games/saltwind-saga/src/sim/**/*.ts',
@@ -256,14 +258,16 @@ export default tseslint.config(
       'games/glowmoth-hollow/src/game.ts',
       'games/firefly-night/src/sim/**/*.ts',
       'games/firefly-night/src/game.ts',
+      'demos/*/src/sim/**/*.mjs',
+      'demos/*/src/game.mjs',
     ],
     ignores: ['packages/core/src/ReplaySession.ts', 'packages/nes/src/SpriteAtlas.ts'],
     rules: DETERMINISM_RULES,
   },
   // Code length: content data files are exempt.
   {
-    files: ['packages/*/src/**/*.ts', 'games/*/src/**/*.ts'],
-    ignores: ['games/*/src/content/**'],
+    files: ['packages/*/src/**/*.ts', 'games/*/src/**/*.ts', 'demos/*/src/**/*.mjs'],
+    ignores: ['games/*/src/content/**', 'demos/*/src/content/**'],
     rules: lengthRules(100, 800),
   },
 );

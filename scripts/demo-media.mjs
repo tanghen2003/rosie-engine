@@ -1,4 +1,5 @@
-// Records the README's screenshots and animations from the example games. Each game runs
+// Records the README's screenshots and animations from the example games and the poly
+// demos. Each game runs
 // headless in a GameHarness from a fixed input (a bot or a golden tape), so the pictures are
 // the same on every run and every machine.
 //   node scripts/demo-media.mjs            write docs/media/*.png (stills and animations) (after tsc -b)
@@ -19,6 +20,14 @@ import * as glowmoth from '../games/glowmoth-hollow/dist/index.js';
 import * as firefly from '../games/firefly-night/dist/index.js';
 import { createBot as glowmothBot } from '../games/glowmoth-hollow/test/bot.mjs';
 import { createBot as saltwindBot } from '../games/saltwind-saga/test/bot.mjs';
+import * as harbor from '../demos/harbor-night/src/game.mjs';
+import * as lantern from '../demos/lantern-duel/src/game.mjs';
+import * as cinder from '../demos/cinder-tide/src/game.mjs';
+import * as moonlit from '../demos/moonlit-gallery/src/game.mjs';
+import { createBot as harborBot } from '../demos/harbor-night/test/bot.mjs';
+import { createBot as lanternBot } from '../demos/lantern-duel/test/bot.mjs';
+import { createBot as cinderBot } from '../demos/cinder-tide/test/bot.mjs';
+import { botInputs as moonlitInputs } from '../demos/moonlit-gallery/test/bot.mjs';
 import { encodeApng, encodePng } from './media/encode.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -27,13 +36,17 @@ const golden = (game) =>
 
 // Input from a decoded tape, frame by frame.
 const fromTape = (tape) => (_state, frame) => tape.inputs[frame] ?? { held: 0 };
+// A demo's bot, idle once it has nothing more to press.
+const fromBot = (bot) => (state) => bot(state) ?? { held: 0 };
 // Idle for `wait` frames, then the bot.
 const afterIdle = (wait, bot) => (state, frame) => (frame < wait ? { held: 0 } : bot(state));
 
 // Each game: how to make its output and its input, then the stills (frame numbers) and
 // the animation (first frame, frame count; every `every`-th frame is kept, default 2, and
 // shown for `delay` hundredths of a second, default 3). Firefly Night keeps every frame:
-// its sprites take turns on alternate frames, which every second frame would hide.
+// its sprites take turns on alternate frames, which every second frame would hide. The
+// poly demos draw 320x240 with noisy textures: their animations stay at that size (`scale`
+// 1) and most keep every third frame, to keep the files near 2 MB.
 const GAMES = {
   'lumen-spire': {
     game: lumen.LumenSpire,
@@ -82,6 +95,45 @@ const GAMES = {
     frames: 4800,
     stills: [2880, 4560],
     anim: { from: 4440, frames: 240, every: 1, delay: 2 },
+  },
+  'harbor-night': {
+    game: harbor.HarborNight,
+    output: () => new harbor.Screen(),
+    seed: () => 1,
+    input: () => fromBot(harborBot()),
+    frames: 4954,
+    stills: [300, 3180],
+    anim: { from: 3000, frames: 180, every: 3, delay: 5, scale: 1 },
+  },
+  'lantern-duel': {
+    game: lantern.LanternDuel,
+    output: () => new lantern.Screen(),
+    seed: () => 1,
+    input: () => fromBot(lanternBot()),
+    frames: 3094,
+    stills: [180, 1740],
+    anim: { from: 360, frames: 240, every: 3, delay: 5, scale: 1 },
+  },
+  'cinder-tide': {
+    game: cinder.CinderTide,
+    output: () => new cinder.Screen(),
+    seed: () => 1,
+    input: () => fromBot(cinderBot()),
+    frames: 6841,
+    stills: [2040, 6120],
+    anim: { from: 5880, frames: 240, every: 3, delay: 5, scale: 1 },
+  },
+  'moonlit-gallery': {
+    game: moonlit.MoonlitGallery,
+    output: () => new moonlit.Screen(),
+    seed: () => 1,
+    input: () => {
+      const inputs = moonlitInputs();
+      return (_state, frame) => inputs[frame] ?? { held: 0 };
+    },
+    frames: 966,
+    stills: [180, 480, 720],
+    anim: { from: 120, frames: 360, scale: 1 },
   },
 };
 
@@ -207,7 +259,7 @@ for (const [name, def] of Object.entries(GAMES)) {
     if (g && f >= g.from && f < g.from + g.frames && (f - g.from) % every === 0) anim.push(pic);
   });
   if (anim.length) {
-    const apng = encodeApng(anim, { scale: 2, delay: def.anim.delay ?? 3 });
+    const apng = encodeApng(anim, { scale: def.anim.scale ?? 2, delay: def.anim.delay ?? 3 });
     fs.writeFileSync(new URL(`${name}-play.png`, outDir), apng);
     console.log(`${name}-play.png: ${anim.length} frames, ${(apng.length / 1024).toFixed(0)} KB`);
   }

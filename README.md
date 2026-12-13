@@ -255,7 +255,7 @@ every change and migration note.
 ## Repository layout
 
 ```
-package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, games/*
+package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, packages/poly, games/*
 tsconfig.base.json      shared strict compiler options
 tsconfig.json           solution file: project references (tsc -b)
 packages/
@@ -264,11 +264,16 @@ packages/
   snes/                 @rosie-engine/snes — depends on core (experimental)
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
   render2d/             @rosie-engine/render2d — general 2D software renderer; depends on core (experimental)
+  poly/                 @rosie-engine/poly — 3D in the 32-bit console style; depends on core (experimental)
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
 games/firefly-night/    NES limits demo: sprite flicker, slowdown, palette blocks (see its README)
 demos/wide-picture/     wide and tall pictures on NES and SNES
+demos/harbor-night/     a 32-bit style 3D stealth demo on poly (plain JS, docs/PLAN-harbor-demo.md)
+demos/lantern-duel/     a 32-bit style 3D fighting game on poly (docs/PLAN-lantern-duel.md)
+demos/cinder-tide/      a 32-bit style 2D shoot-'em-up on poly's sprites (docs/PLAN-cinder-tide.md)
+demos/moonlit-gallery/  the 32-bit 3D limits, one exhibit each, switchable (docs/PLAN-moonlit-gallery.md)
 examples/               the smallest game, run headless (hello-stage.mjs)
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
 spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)
@@ -284,13 +289,13 @@ line like the source. Published sizes (packed, 0.15.0): core 39 kB, nes 48 kB, s
 
 Rules, each enforced by a check:
 
-| Rule                                                                            | Enforced by                                                              |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `core` imports no package; `nes`, `snes`, `web` and `render2d` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
-| Relative imports stay inside their package                                      | `clean-source.test.mjs`, ESLint                                          |
-| Every source file is exported from its `index.ts`                               | `clean-source.test.mjs`                                                  |
-| No ROM address annotations (`$XXXX`)                                            | `clean-source.test.mjs`                                                  |
-| Tests and benchmark use the public API only                                     | all imports are by package name                                          |
+| Rule                                                                                    | Enforced by                                                              |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; `nes`, `snes`, `web`, `render2d` and `poly` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                                              | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is exported from its `index.ts`                                       | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                                    | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                                             | all imports are by package name                                          |
 
 ## The game interface
 
@@ -319,7 +324,8 @@ A run must replay identically on any machine and in any browser (replays, Verify
 tapes, and later networking all depend on it). In `init`, `step`, `snapshot`, `restore` and
 everything they call:
 
-- No `Math.random`: keep a generator in the state, seeded from the run's start.
+- No `Math.random`: keep a generator in the state, seeded from the run's start. Core's
+  `seedRandom`, `nextRandom` and `randomBelow` (xorshift32) keep it as one integer.
 - No clocks, timers, DOM, storage or network (`Date`, `performance`, `setTimeout`, ...).
 - No `Math.sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow`, `**`, `cbrt` or `hypot`: the
   language lets each engine approximate them, so results can differ between browsers.
@@ -441,6 +447,53 @@ hashes across engines. A Stage keeps nothing between frames and needs no snapsho
 `ReplaySession` (rewind, `loadState`) and `RollbackSession` present again after going back.
 Retro looks are optional style rules on a Stage (above); the build step checks assets'
 colours per sprite and tile sizes.
+
+### `@rosie-engine/poly`: 3D in the 32-bit console style (experimental)
+
+3D with the look of the 32-bit consoles, written like three.js: build a scene once, move
+its objects from the game state each frame, and `renderer.render(scene, camera, fb)`. All
+maths is integer, so every engine draws the same pixels. Harbor Night
+(`demos/harbor-night`, stealth), Lantern Duel (`demos/lantern-duel`, a fighting game),
+Cinder Tide (`demos/cinder-tide`, 2D only) and Moonlit Gallery (`demos/moonlit-gallery`,
+the era's limits side by side) are built on it.
+
+| Harbor Night (stealth)                                                                                            | Lantern Duel (fighting)                                                                              | Cinder Tide (2D)                                                                                                 | Moonlit Gallery (limits)                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| <img src="docs/media/harbor-night-play.png" alt="Harbor Night being played: guards and searchlights" width="256"> | <img src="docs/media/lantern-duel-play.png" alt="Lantern Duel being played" width="256">             | <img src="docs/media/cinder-tide-play.png" alt="Cinder Tide being played: the Tidewarden's laser" width="256">   | <img src="docs/media/moonlit-gallery-play.png" alt="Moonlit Gallery: walking through the first exhibits" width="256">                |
+| <img src="docs/media/harbor-night-1.png" alt="Harbor Night: lamps on the quay" width="256">                       | <img src="docs/media/lantern-duel-1.png" alt="Lantern Duel: a fireball and a hit spark" width="256"> | <img src="docs/media/cinder-tide-1.png" alt="Cinder Tide: the Spindle, a turned 256-color sprite" width="256">   | <img src="docs/media/moonlit-gallery-1.png" alt="Moonlit Gallery: no depth buffer, crossed slabs drawn in bucket order" width="256"> |
+| <img src="docs/media/harbor-night-2.png" alt="Harbor Night: searchlight cones" width="256">                       | <img src="docs/media/lantern-duel-2.png" alt="Lantern Duel: K.O." width="256">                       | <img src="docs/media/cinder-tide-2.png" alt="Cinder Tide: the Tidewarden, its laser and its shadow" width="256"> | <img src="docs/media/moonlit-gallery-2.png" alt="Moonlit Gallery: the four semi-transparent mixes" width="256">                      |
+|                                                                                                                   |                                                                                                      |                                                                                                                  | <img src="docs/media/moonlit-gallery-3.png" alt="Moonlit Gallery: a monitor and a mirror drawn through render targets" width="256">  |
+
+```js
+const scene = new Scene();
+scene.lights = [{ direction: [0, -3, -1], color: [64, 64, 72] }];
+const crate = new Mesh(boxGeometry(48, 48, 48), { map: crateTexture });
+scene.add(gridMesh(level, 64, lookOfCell), crate);
+const camera = new Camera();
+const renderer = new PolyRenderer();
+
+function present(state, _events, screen) {
+  crate.position.set(state.crate.x, 0, state.crate.z);
+  camera.orbit(state.player.x, 0, state.player.z, 500, 660);
+  renderer.render(scene, camera, screen.fb);
+}
+```
+
+| Module                                                                                                    | Purpose                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Object3D`, `Group`, `Mesh`, `Billboard`, `Vector3`                                                       | The scene graph: position, rotation (`ANGLE_UNITS`) and scale (4.12) per object, children that follow their parent, `getObjectByName`; a mesh is a geometry with a material (color, texture, lit, fog, vertex colors, `blend` / `add` / `subtract` / `quarter`, ground, double-sided); a negative scale mirrors; a billboard always faces the camera                                              |
+| `Geometry`, `boxGeometry`, `planeGeometry`, `cylinderGeometry`, `sphereGeometry`, `computeVertexNormals`  | Corners and faces (three or four corners, a normal, uv, corner colors), optional corner normals for smooth light; boxes, planes, fans, discs, cylinders and spheres                                                                                                                                                                                                                               |
+| `Scene`, `Camera`                                                                                         | Background, ambient light, up to three directional lights, depth fog (darken or mix); a camera with `lookAt` and `orbit`, whose focal length and near plane may change between renders                                                                                                                                                                                                            |
+| `PolyRenderer`                                                                                            | Turns and projects in 4.12 integers to whole pixels, drops faces that point away or are off the picture, drops, clips or subdivides faces at the near plane, lights faces or corners, fogs each corner, and sorts with an ordering table; viewports; `project` for things drawn over it; counts faces drawn and left out (facing away, near, off the picture); options changeable between renders |
+| `gridMesh`, `GridMap`                                                                                     | A grid level as a few meshes (hidden sides left out); `slide`, `lineClear`, `rayLength` and `sightFan` for the sim                                                                                                                                                                                                                                                                                |
+| `triangle`, `polyTexture`, `directTexture`, `subTexture`, `semiTexture`, `OrderingTable`, `Framebuffer15` | The layer below: triangles flat, dithered gouraud or affine-textured (16, 256 or direct colors, texture windows), opaque or mixed four ways, semi-transparent texels (or all of them); a 15-bit picture with a clip rectangle, `dim` for a rectangle, `resetCounts`                                                                                                                               |
+| `sprite`, `transformSprite`, `line`, `PixelFont`, `PolyScreen`                                            | 2D over the 3D: sprites (flip, tint, one-color silhouette, semi-transparent), turned and scaled sprites, gouraud lines, pixel text with the common punctuation; the `RasterOutput` hosts draw                                                                                                                                                                                                     |
+| `AnimationClip`, `RenderTarget`, `parseObj`, `quantizeTexture`                                            | Keyframe clips posed from a frame number (each remembers its objects); drawing into a texture; OBJ models and RGBA pictures turned into integer geometry and color-table textures                                                                                                                                                                                                                 |
+
+Vertices snap to whole pixels and textures are not perspective-corrected, so faces wobble
+and textures swim as on the hardware; there is no depth buffer, so the ordering table's
+buckets decide what is in front. A scene graph lives in the presenter, never in the game
+state, so snapshots and replays stay plain data. It emulates no console.
 
 ## Where the line is
 

@@ -7,6 +7,61 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
+  of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
+  (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,
+  `planeGeometry`, `fanGeometry`, `discGeometry`), `Scene` (ambient and directional light,
+  depth fog), `Camera` (`lookAt`, `orbit`) and `PolyRenderer` (4.12 transforms, whole-pixel
+  projection, culling, face lighting, fog, an ordering table instead of a depth buffer).
+  Below it: `triangle` in six modes on a 15-bit `Framebuffer15`, CLUT textures,
+  `OrderingTable`. For grid games: `GridMap` (`slide`, `lineClear`, `rayLength`,
+  `sightFan`) and `gridMesh`. Also `PixelFont` and `PolyScreen`. Harbor Night
+  (`demos/harbor-night`) now draws and collides through it instead of its own copy.
+  Tests: `tests/synthetic/poly.test.mjs`.
+- poly effects (`docs/PLAN-poly-effects.md`, P1 to P7): four semi-transparent mixes
+  (`blend`, `add`, `subtract`, `quarter`) for one-color, gouraud and textured faces, with
+  semi-transparent texels marked per color (`polyTexture(..., { semi })`); 256-color and
+  direct-color textures (`directTexture`) and texture windows (`subTexture`); `sprite` and
+  `line` for 2D; `Billboard`; corner normals (`Geometry.normals`, `computeVertexNormals`,
+  `cylinderGeometry`, `sphereGeometry`) and up to three lights (`Scene.lights`, which
+  replaces `Scene.light`); fog `mode: 'mix'` for textured faces; the renderer's
+  `near: 'drop' | 'clip' | 'subdivide'` and `render(..., { viewport })`; a clip rectangle
+  and a dither switch on `Framebuffer15`; `AnimationClip` keyframe tracks and
+  `Object3D.getObjectByName`; `RenderTarget`; `parseObj` and `quantizeTexture`. The
+  rasterizer's inner loops moved to `PolySpans`, lighting to `PolyLighting`, near-plane
+  cutting to `PolyClip`. Harbor Night draws the same pictures. Tests:
+  `tests/synthetic/poly-effects.test.mjs`.
+- Three poly demos, each with a bot replay test and rules tests: Lantern Duel
+  (`demos/lantern-duel`, an original 3D fighting game: lit round figures posed by
+  `AnimationClip`, sparks, a fireball, best of three against a CPU), Cinder Tide
+  (`demos/cinder-tide`, a 2D shoot-'em-up: 256-color sprites, per-line scroll, additive
+  and subtractive effects, turned and scaled sprites) and Moonlit Gallery
+  (`demos/moonlit-gallery`, the 32-bit 3D limits demo: affine warping, vertex snapping,
+  ordering-table errors, the near plane, 15-bit banding, the four mixes, texture depths,
+  lighting and fog, render targets). `npm run build:lantern`, `build:cinder`,
+  `build:moonlit`.
+- poly tools the demos asked for: `transformSprite` (turned and scaled about a pivot) and
+  `sprite(..., { fill })` for one-color silhouettes; `semiTexture` (every color mixes, for
+  textured `add` glows); `Material.fog: false` for meshes and billboards; the renderer's
+  `backFaces`, `nearFaces` and `offPicture` counts; `nearMode`, `subdivideSize`,
+  `subdivideLevels`, `Camera.focal` and `Camera.near` may change between renders (checked
+  at render); `Framebuffer15.dim(x, y, w, h)` and `resetCounts()`; the common
+  punctuation (`?`, `,`, `/`, `+`, `=`, brackets and more) in `FONT_3X5`;
+  `AnimationClip.apply` remembers the objects it moves. A negative scale mirrors a figure
+  (documented). Tests: `tests/synthetic/poly-tools.test.mjs`.
+- `seedRandom`, `nextRandom` and `randomBelow` (core, experimental): a seeded xorshift32
+  generator kept in the game state as one integer. Lantern Duel and Cinder Tide use it in
+  place of their own copies (the same numbers, so their states are unchanged).
+- The poly demos use the new tools: Cinder Tide draws its turned sprites with
+  `transformSprite`, its shadows flattened from the sprites with `fill` and its hit flashes
+  as white silhouettes; Lantern Duel's glows and sparks use `semiTexture` and its lanterns,
+  shot glows and sparks `fog: false`; Moonlit Gallery shows the renderer's three skip
+  counts, dims its panels with `dim(x, y, w, h)`, uses the built-in font and one renderer
+  per ordering-table size. Their pictures changed (re-recorded `expected.json`); their
+  states did not.
+- README pictures of the poly demos: `npm run media` now also renders Harbor Night,
+  Lantern Duel, Cinder Tide and Moonlit Gallery from their bots (stills, and animations at
+  320x240), shown under the poly section.
 - `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
   state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
   and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget

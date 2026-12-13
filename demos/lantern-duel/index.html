@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Duel</title>
+<style>
+/* VOICE: a lantern-lit courtyard at night; the game is the light source.
+   COLOUR and TYPE: the court's violet night, lantern amber for actions. System fonts only. */
+:root{color-scheme:dark;--bg:#0a0714;--panel:#140f22;--line:#ffffff1a;--ink:#f0ece4;--dim:#a8a0b8;--gold:#fac850}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(80% 50% at 50% 0%,#2a1838 0%,var(--bg) 70%) fixed,var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,14px)}
+header{margin:0 0 18px}
+h1{font:700 clamp(30px,5vw,46px)/1.05 ui-monospace,monospace;letter-spacing:.04em;margin:0;color:var(--gold)}
+header p{margin:6px 0 0;color:var(--dim);max-width:62ch}
+.stage{display:grid;grid-template-columns:minmax(0,800px) minmax(240px,320px);gap:28px;justify-content:center;align-items:start}
+.frame{padding:clamp(8px,1.6vw,16px);background:linear-gradient(#24183a,#120c20);border-radius:14px;box-shadow:inset 0 1px 0 #ffffff14,0 24px 60px #000a}
+canvas{display:block;width:100%;aspect-ratio:4/3;image-rendering:pixelated;image-rendering:crisp-edges;background:#000;border-radius:6px}
+canvas.replaying{outline:3px solid var(--gold);outline-offset:-3px}
+#status{margin:10px 2px 0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;min-height:1.6em}
+aside{display:grid;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+h2{font:700 15px ui-monospace,monospace;letter-spacing:.06em;margin:0 0 10px;color:var(--gold)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
+dd{margin:0;color:var(--dim)}
+kbd{font:12px ui-monospace,monospace;padding:2px 6px;border-radius:4px;background:#2a2040;border-bottom:2px solid #000}
+.btn{display:block;width:100%;min-height:44px;margin:0 0 10px;border:0;border-radius:8px;font:600 14px system-ui;cursor:pointer;color:var(--ink);background:#2a2040;border-bottom:3px solid #000}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#result{margin:4px 0 0;font-size:14px;color:var(--gold);min-height:1.5em}
+.note{font-size:14px;color:var(--dim);margin:8px 0 0}
+@media (max-width:900px){.stage{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>LANTERN DUEL</h1>
+    <p>An original 3D fighting demo in the style of the 32-bit consoles: lit, keyframed figures in integer geometry, affine textures and an ordering table instead of a depth buffer, on the ROSIE engine. You are Kesh; the CPU plays Vora. Every frame's input is recorded, so a match replays exactly.</p>
+  </header>
+  <div class="stage">
+    <div class="frame">
+      <canvas id="screen" width="320" height="240" aria-label="Lantern Duel game screen"></canvas>
+      <p id="status" aria-live="off"></p>
+    </div>
+    <aside>
+      <section class="card">
+        <h2>CONTROLS</h2>
+        <dl>
+          <dt><kbd>Enter</kbd></dt><dd>Start</dd>
+          <dt><kbd>Arrows</kbd> <kbd>WASD</kbd></dt><dd>Walk, jump (up), crouch (down)</dd>
+          <dt><kbd>Z</kbd> <kbd>J</kbd></dt><dd>Punch (low when crouching)</dd>
+          <dt><kbd>X</kbd> <kbd>K</kbd></dt><dd>Kick (a sweep when crouching, a jump kick in the air)</dd>
+          <dt>Hold away</dt><dd>Block; crouch to block a sweep, stand to block a jump kick</dd>
+          <dt><kbd>↓</kbd> <kbd>↘</kbd> <kbd>→</kbd> + <kbd>Z</kbd></dt><dd>Throw a fireball (toward the CPU)</dd>
+        </dl>
+        <p class="note">A gamepad works too: X / Y punch, A / B kick.</p>
+      </section>
+      <section class="card">
+        <h2>REPLAY</h2>
+        <button class="btn" id="watch" disabled>Watch last match</button>
+        <button class="btn" id="verify" disabled>Verify determinism</button>
+        <p id="result" aria-live="polite"></p>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>/*BUNDLE*/</script>
+</body>
+</html>
