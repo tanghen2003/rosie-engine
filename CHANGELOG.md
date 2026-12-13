@@ -22,6 +22,15 @@ breaking changes are listed under **Breaking**.
   `PolyMeter.allow` and `dropped`; preset `POLY_LIMITS_HARDWARE` (strict, with the size
   and range the hardware's own behaviour); `RendererOptions.quadSplit: 'fan' | 'hardware'`
   (the default `'fan'` keeps every picture).
+- poly video memory layout (F3): `VramLayout` (`framebuffers`, `place`, `report`,
+  `picture`, `areas`) and `packVram` place pictures, textures and color tables in 1024 x
+  512 units by the era's rules, with no pixel memory; `PolyTexture.vram` holds a
+  texture's place (drawing ignores it); a texture that already has one keeps it, checked
+  for page crossings and overlaps. The hardware check gains a `vram` rule (in
+  `POLY_LIMITS_STRICT`: two pictures up to 256 rows, one for interlaced ones, unless
+  `double` says otherwise) and `PolyMeter.textures`; a `PixelFont`'s glyph sheet counts
+  too. Tests:
+  `tests/synthetic/poly-vram.test.mjs`.
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`

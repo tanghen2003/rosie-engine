@@ -131,6 +131,7 @@ const EXPERIMENTAL = new Set([
   'RenderTarget',
   'PolyLimits',
   'HardwareCheck',
+  'VramLayout',
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',

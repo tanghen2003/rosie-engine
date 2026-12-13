@@ -178,12 +178,15 @@ let semiIdentity: Uint16Array | null = null;
 
 // The same texture with every color marked semi-transparent (sharing its texels): a
 // textured 'add' or 'blend' material then mixes all of it, not only the marked texels.
+// Its new color table has no place in video memory yet, so the copy has no `vram`.
 function semiTexture(tex: PolyTexture): PolyTexture {
+  const out = { ...tex };
+  delete out.vram;
   if (tex.clut === IDENTITY) {
     semiIdentity ??= IDENTITY.map((c) => (c ? c | 0x8000 : 0));
-    return { ...tex, clut: semiIdentity };
+    return { ...out, clut: semiIdentity };
   }
-  return { ...tex, clut: tex.clut.map((c) => (c ? c | 0x8000 : 0)) };
+  return { ...out, clut: tex.clut.map((c) => (c ? c | 0x8000 : 0)) };
 }
 
 export { triangle, polyTexture, directTexture, subTexture, semiTexture, TextureOptions };

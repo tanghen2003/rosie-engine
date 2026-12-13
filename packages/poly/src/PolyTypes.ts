@@ -29,6 +29,9 @@ type PolyTexture = {
   depth?: 4 | 8 | 15;
   texels: Uint8Array | Uint16Array;
   clut: Uint16Array;
+  // Where VramLayout placed the texels and the color table, in 16-bit units. Drawing into
+  // a Framebuffer15 does not use it.
+  vram?: { x: number; y: number; clutX: number; clutY: number };
 };
 
 // 'flat': one color. 'gouraud': colors blended and dithered. 'texture': texels as they are.
