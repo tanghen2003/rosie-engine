@@ -138,10 +138,11 @@ h3.sub{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--
           <label><input type="checkbox" id="hw-slowdown" checked> Slow down (lag frames)</label>
         </fieldset>
         <h3 class="sub">Sound</h3>
+        <label><input type="checkbox" id="hw-synth"> Synthesize the sound chip (pulse, triangle and noise waveforms, as the NES makes them)</label>
         <p id="hw-channels" class="mono" aria-live="off"></p>
         <ol id="hw-sfx-log" class="mono" aria-live="off"></ol>
         <p id="hw-sfx-totals" class="note"></p>
-        <p class="note">Switches go into the recorded input, so replays and Verify show them on the same frame.</p>
+        <p class="note">Switches go into the recorded input, so replays and Verify show them on the same frame. The synth switch is the page's only: sound is not part of the game's state.</p>
       </section>
       <section class="card">
         <h2>Replay</h2>

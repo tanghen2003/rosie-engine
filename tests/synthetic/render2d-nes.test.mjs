@@ -4,7 +4,7 @@
 // clips, layers off, a wide and tall picture; then caching, options and errors.
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
-import { NesConsole } from '@rosie-engine/nes';
+import { NesConsole, NES_LINE_WRITES } from '@rosie-engine/nes';
 import {
   drawNesTo,
   nesStageDraw,
@@ -12,6 +12,9 @@ import {
   STYLE_NES_STRICT,
 } from '@rosie-engine/nes/render2d';
 import { Stage, StageGl, rgba, checkOnly } from '@rosie-engine/render2d';
+
+// The PPU option that turns line writes on (randomize sets some).
+const LW = { lineWrites: NES_LINE_WRITES };
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
@@ -51,6 +54,29 @@ function randomize(nes, { sprites16 = !!rnd(2) } = {}) {
   for (let line = 1 + rnd(40); line < ppu.height; line += 1 + rnd(70))
     splits.push({ line, x: rnd(1024) - 300, y: rnd(480) });
   ppu.setScrollSplits(splits);
+  ppu.mask.greyscale = rnd(4) === 0;
+  ppu.mask.emphasis = rnd(3) === 0 ? rnd(8) : 0;
+  const writes = [];
+  for (let line = 1 + rnd(60), n = rnd(3) ? 0 : rnd(7); n > 0 && line < ppu.height; n--) {
+    const k = rnd(3);
+    if (k === 0)
+      writes.push({
+        line,
+        target: 'mask',
+        mask: [
+          { showBackground: !!rnd(2) },
+          { showSprites: !!rnd(2) },
+          { backgroundLeft: !!rnd(2), spritesLeft: !!rnd(2) },
+          { greyscale: !!rnd(2) },
+          { emphasis: rnd(8) },
+        ][rnd(5)],
+      });
+    else if (k === 1)
+      writes.push({ line, target: 'control', backgroundTable: rnd(2), spriteTable: rnd(2) });
+    else writes.push({ line, target: 'palette', index: rnd(32), value: rnd(64) });
+    line += rnd(40);
+  }
+  ppu.setLineWrites(writes);
   ppu.revisions.chr++;
   ppu.revisions.vram++;
 }
@@ -64,12 +90,15 @@ function compare(nes, name, opts = {}) {
   eq(got, fnv32(nes.render()), name);
   eq(hit, nes.renderer.sprite0Hit, `${name}: sprite-0 hit`);
   if (hit) hits++;
+  if (nes.ppu.lineWrites.length) withWrites++;
   return stage;
 }
-let hits = 0;
+let hits = 0,
+  withWrites = 0;
 
 // The translation keeps to the hardware rules of STYLE_NES_STRICT (the ones past the look):
-// what the console draws, the strict style allows.
+// what the console draws, the strict style allows. Except colour changes by line writes
+// (palette, greyscale, emphasis), which are paletteLines: the strict style reports them.
 const NEW_RULES = [
   'spritesPerFrame',
   'spriteSizes',
@@ -82,8 +111,15 @@ function strict(con, name) {
   const stage = new Stage(con.width, con.height, checkOnly(STYLE_NES_STRICT));
   stage.begin();
   drawNesTo(con, stage);
+  const colourLines = con.ppu.lineWrites.some(
+    (w) =>
+      w.target === 'palette' ||
+      (w.target === 'mask' && ('greyscale' in w.mask || 'emphasis' in w.mask)),
+  );
   eq(
-    stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
+    stage.violations.filter(
+      (v) => NEW_RULES.includes(v.rule) && !(colourLines && /paletteLines/.test(v.message)),
+    ),
     [],
     `${name}: STYLE_NES_STRICT`,
   );
@@ -92,7 +128,7 @@ function strict(con, name) {
 // ---- random states ----
 for (const mirroring of ['horizontal', 'vertical', 'single0', 'single1', 'four'])
   for (let k = 0; k < 6; k++) {
-    const nes = new NesConsole(system, mirroring);
+    const nes = new NesConsole(system, mirroring, LW);
     randomize(nes);
     nes.spriteLimit = [true, false, 3][k % 3];
     compare(nes, `${mirroring} ${k}`);
@@ -102,7 +138,11 @@ for (const [w, h] of [
   [432, 240],
   [640, 360],
 ]) {
-  const nes = new NesConsole(system, 'vertical', { width: w, height: h });
+  const nes = new NesConsole(system, 'vertical', {
+    width: w,
+    height: h,
+    ...LW,
+  });
   for (let k = 0; k < 3; k++) {
     randomize(nes);
     nes.spriteLimit = 20;
@@ -111,10 +151,11 @@ for (const [w, h] of [
 }
 
 ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
+ok(withWrites >= 8, `random states with line writes (${withWrites})`);
 
 // ---- sprite-0 hit, by hand: the hardware-features cases, through drawTo ----
 {
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   const ppu = nes.ppu;
   ppu.write(0x0010 + 2, [0b00010000]); // tile 1: one opaque pixel at (3, 2)
   ppu.write(0x0020, [0xff, 0xff]); // tile 2: opaque rows 0 and 1
@@ -170,7 +211,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
 
 // ---- the sprite rules, by hand ----
 {
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   const ppu = nes.ppu;
   ppu.chr.fill(0xff, 0, 32); // tiles 0 and 1: colour 3 everywhere
   ppu.vram.fill(0);
@@ -201,7 +242,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   // line instead); the rest must draw one image per sprite.
   const paths = { images: 0, lines: 0, none: 0 };
   for (let n = 0; n < 160; n++) {
-    const nes = new NesConsole(system, ['horizontal', 'vertical', 'single0', 'four'][n % 4]);
+    const nes = new NesConsole(system, ['horizontal', 'vertical', 'single0', 'four'][n % 4], LW);
     randomize(nes, { sprites16: n % 3 === 0 });
     const ppu = nes.ppu;
     const oam = Array.from({ length: 256 }, () => 0xff);
@@ -224,7 +265,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
   ok(paths.images > 100, `most sparse states draw one image per sprite (${paths.images})`);
   ok(paths.lines > 0, 'some fall back to line by line');
   // The one case the layers cannot express: the lower OAM index behind the background.
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   randomize(nes);
   nes.ppu.mask.showSprites = true;
   nes.ppu.setOamEntries([
@@ -267,7 +308,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
       },
     },
   );
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   randomize(nes);
   nes.ppu.setOamEntries([
     { slot: 0, x: 40, y: 40, tile: 1, attr: 0 },
@@ -301,7 +342,7 @@ ok(hits >= 10, `random states hit sprite 0 (${hits} times)`);
 
 // ---- caching and the GPU ----
 {
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   randomize(nes);
   nes.ppu.mask.showBackground = true;
   const stage = new Stage(256, 240);
