@@ -553,12 +553,30 @@ and low-end devices.
 
 ## Stability
 
-`api/core.api.md`, `api/core-retro.api.md`, `api/core-lint.api.md`, `api/nes.api.md` and `api/web.api.md` list every export with its
-declaration and one of three labels:
+The packages are in two tiers:
+
+| Package                  | Tier      | Status                                                                                                                          |
+| ------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `@rosie-engine/core`     | Primary   | Mostly stable. Experimental: `RollbackSession`, `Animation`, `LruCache`, `MusicLoop`, `SoundArbiter`, `MaskedTileLookup`        |
+| `@rosie-engine/nes`      | Primary   | Mostly stable. Experimental: debug views, observations, sprite and CHR atlases, `SheetRenderer`, `NesSpriteRaster`, `NesAssets` |
+| `@rosie-engine/web`      | Primary   | Mostly stable. Experimental: `BroadcastLink`, `DebugOverlay`, `SaveSlots`                                                       |
+| `@rosie-engine/snes`     | Extension | Experimental as a whole: one game (Saltwind Saga) so far                                                                        |
+| `@rosie-engine/render2d` | Extension | Experimental as a whole: one game (Glowmoth Hollow) so far                                                                      |
+| `@rosie-engine/poly`     | Extension | Experimental as a whole: demos only                                                                                             |
+
+The primary tier is what the engine promises: the deterministic loop, replay and
+verification, and the virtual NES, all checked by golden tapes. The extensions are tested
+too, but their APIs may still change.
+
+The reports in `api/` (one per entry point) list every export with its declaration and one
+of three labels:
 
 - **stable**: kept compatible within a major version.
 - **experimental**: may change in a minor version; the CHANGELOG says how.
 - **deprecated**: kept for existing games, marked `@deprecated` with what to use instead.
+
+A module becomes stable when games or demos use it in more than one place, its tests cover
+it, and its API has not had a breaking change for at least one minor version.
 
 The reports are generated (`npm run api`) and checked by `npm test`, so an API change is
 always a reviewed diff. Snapshots carry a `version`; older ones keep restoring and newer

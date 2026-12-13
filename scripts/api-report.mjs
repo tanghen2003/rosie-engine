@@ -30,16 +30,13 @@ const ENTRIES = [
 ];
 
 const EXPERIMENTAL = new Set([
-  // core
-  'ReplaySession',
-  'BehaviorRecorder',
+  // core (ReplaySession, BehaviorRecorder and SeededRandom became stable after 0.15.0)
   'Animation',
   'LruCache',
   'MusicLoop',
   'SoundArbiter',
   'MaskedTileLookup',
   'RollbackSession', // 0.14.0
-  'SeededRandom',
   // nes
   'PpuDebugViews',
   'NesObservation',
@@ -48,7 +45,7 @@ const EXPERIMENTAL = new Set([
   'ChrTileAtlas',
   'NesSpriteRaster',
   'NesAssets',
-  // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
+  // snes (new in 0.14.0; the whole package is experimental: one game so far)
   'SnesColor',
   'SnesConsole',
   'SnesController',
@@ -63,7 +60,7 @@ const EXPERIMENTAL = new Set([
   'BroadcastLink',
   'DebugOverlay',
   'SaveSlots',
-  // render2d (new; the whole package is experimental until a game ships on it)
+  // render2d (the whole package is experimental: one game so far)
   'Image2d',
   'BitmapFont',
   'Stage',
