@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/snes` 更接近 SNES
 
-狀態（2026-12-13）：P0、P1、A1 完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`、`snes/a1-dsp-voices`）。
+狀態（2026-12-13）：P0、P1、A1、A2 完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`、`snes/a1-dsp-voices`、`snes/a2-dsp-echo`）。
 
 相關計劃：
 
