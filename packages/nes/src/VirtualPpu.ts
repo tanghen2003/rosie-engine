@@ -110,7 +110,7 @@ function snapshotMask(m: PpuMask): PpuMask {
     spritesLeft: m.spritesLeft,
   };
   if (m.greyscale) s.greyscale = true;
-  if (m.emphasis) s.emphasis = m.emphasis & 7;
+  if (m.emphasis! & 7) s.emphasis = m.emphasis! & 7;
   return s;
 }
 function restoreMask(m: PpuMask, s: PpuMask): void {
@@ -120,7 +120,7 @@ function restoreMask(m: PpuMask, s: PpuMask): void {
   m.spritesLeft = s.spritesLeft;
   if (s.greyscale) m.greyscale = true;
   else delete m.greyscale;
-  if (s.emphasis) m.emphasis = s.emphasis & 7;
+  if (s.emphasis! & 7) m.emphasis = s.emphasis! & 7;
   else delete m.emphasis;
 }
 

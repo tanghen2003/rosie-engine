@@ -3,11 +3,12 @@
 // - Greyscale keeps only the brightness column of a colour index (index & 0x30), backdrop
 //   included, as the hardware does.
 // - Emphasis is three bits (bit 0 red, bit 1 green, bit 2 blue, in the NTSC order; PAL
-//   swaps red and green): each set bit darkens the colours it does not name.
+//   swaps red and green): each set bit darkens the channels it does not name, so with two
+//   or three bits set every channel is darkened.
 // - A system palette of 512 colours (eight emphasis sets of 64, the layout of measured
 //   .pal files) is used as is. With 64 colours, the other sets are derived: each channel
-//   that is not emphasised is multiplied by EMPHASIS_ATTENUATION / 256 (about 0.816). That
-//   is an approximation, not a measurement.
+//   another set bit darkens is multiplied (once) by EMPHASIS_ATTENUATION / 256 (about
+//   0.816). That is an approximation, not a measurement.
 type Rgb = readonly number[];
 type ColorMask = { greyscale?: boolean; emphasis?: number };
 
@@ -22,7 +23,8 @@ function maskedIndex(value: number, greyscale = false): number {
 function emphasise(rgb: Rgb, emphasis: number): Rgb {
   const e = emphasis & 7;
   if (!e) return rgb;
-  const dim = (c: number, bit: number) => (e & bit ? c : (c * EMPHASIS_ATTENUATION) >> 8);
+  // A channel is dimmed when any bit but its own is set (once, however many).
+  const dim = (c: number, bit: number) => (e & ~bit ? (c * EMPHASIS_ATTENUATION) >> 8 : c);
   return [dim(rgb[0]!, 1), dim(rgb[1]!, 2), dim(rgb[2]!, 4)];
 }
 
