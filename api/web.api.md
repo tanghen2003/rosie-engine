@@ -423,7 +423,7 @@ type TouchButton = Listenable & {
 
 ```ts
 type PcmStreamOptions = {
-    fps?: number;
+    fps: number;
     volume?: number;
     chunkSeconds?: number;
     pauseWhenHidden?: boolean;
@@ -431,6 +431,7 @@ type PcmStreamOptions = {
     createContext?: () => AudioContext | null;
     setInterval?: (fn: () => void, ms: number) => unknown;
     clearInterval?: (id: unknown) => void;
+    now?: () => number;
 };
 ```
 
@@ -438,7 +439,7 @@ type PcmStreamOptions = {
 
 ```ts
 declare class PcmStreamSink implements AudioSink {
-    constructor(source: PcmSource, o?: PcmStreamOptions);
+    constructor(source: PcmSource, o: PcmStreamOptions);
     get context(): AudioContext | null;
     get volume(): number;
     set volume(v: number);
