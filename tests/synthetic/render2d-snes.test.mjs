@@ -2,7 +2,8 @@
 // for pixel, over random PPU states: modes 0, 1, 3 and 7, 16x16 tiles, every map size,
 // priorities and bg3Priority, sprites of every size and the line limits, main and sub
 // screens, colour math, the fixed colour, brightness and force blank, mosaic, windows and
-// the colour window, HDMA of every kind, a wide and tall picture; then options and errors.
+// the colour window, HDMA of every kind, a wide and tall picture, the sprite priority
+// rotation and drop order; then options and errors.
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { SnesConsole } from '@rosie-engine/snes';
@@ -211,6 +212,18 @@ for (let k = 0; k < 16; k++) {
   compare(snes, `P1 case ${k}`);
   // Direct color parts and HDMA layer switches use more maps (see SnesStage.ts).
   strict(snes, `P1 ${k}`, ['backgroundLayers']);
+}
+
+// Fidelity P2: the priority rotation (obj.firstSprite) and the hardware drop order, with
+// the per-line flags equal in both.
+for (let k = 0; k < 8; k++) {
+  const snes = new SnesConsole();
+  randomize(snes, { mode: [0, 1, 3, 7][k & 3], noHdma: true });
+  snes.ppu.obj.firstSprite = rnd(128);
+  snes.spriteDropOrder = k & 1 ? 'hardware' : 'rosie';
+  snes.spriteLimit = [true, 9][k >> 2];
+  compare(snes, `P2 case ${k}`);
+  eq(snesStageDraw(snes).spriteFlags, snes.renderer.spriteFlags, `P2 case ${k}: flags`);
 }
 
 // ---- hidden layers, caching, options, errors ----

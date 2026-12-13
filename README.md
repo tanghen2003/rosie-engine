@@ -428,7 +428,15 @@ Windows: `ppu.window` holds two spans (moved per line through HDMA `target: 'win
 per-layer settings (enable, invert, or/and/xor/xnor), main and sub screen masks, and the
 color window (`clip` to black, `prevent` math). Debug views: `drawSnesCgram`,
 `drawSnesTiles`, `drawSnesBgMap` (the Mode 7 plane too), `snesSpriteBoxes`,
-`snesSpritesPerLine`; `observeSnesConsole` makes golden observations like the NES one.
+`snesSpritesPerLine`, `snesSpriteLoad` / `drawSnesSpriteLoad` (sprites and slivers per
+line against the hardware limits); `observeSnesConsole` makes golden observations like the
+NES one.
+
+Sprite limits as the hardware has them: `renderer.spriteFlags` reports range over (more
+than 32 sprites on a line) and time over (more than 34 slivers) per line, whatever
+`spriteLimit` draws. `ppu.obj.firstSprite` rotates sprite priority (evaluation starts
+there), and `SnesConsole.spriteDropOrder = 'hardware'` drops the front sprites' slivers on
+a time over, as the PPU does, instead of the back ones (`'rosie'`, the default).
 
 Direct color (`ppu.directColor`: 8bpp layers take BGR555 from the pixel and the map
 entry's palette bits) and EXTBG (`ppu.extBg`: Mode 7's BG2 with per-pixel priority) are

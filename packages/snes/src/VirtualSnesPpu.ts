@@ -107,6 +107,13 @@ function checkInt(v: number, lo: number, hi: number, what: string) {
   if (!Number.isInteger(v) || v < lo || v > hi) throw new RangeError(`${what} ${v}`);
 }
 
+// OBJ registers for a snapshot: firstSprite only when set, so default snapshots keep
+// their hashes.
+function objSnapshot(o: ObjRegs): ObjRegs {
+  const { firstSprite, ...rest } = o;
+  return firstSprite ? { ...rest, firstSprite } : rest;
+}
+
 // A VRAM word address that is a multiple of `step`.
 function checkStep(v: number, step: number, what: string): void {
   checkInt(v, 0, VRAM_WORDS - 1, what);
@@ -305,7 +312,7 @@ class VirtualSnesPpu {
       mode: this.mode,
       bg3Priority: this.bg3Priority,
       bg: this.bg.map((l) => ({ ...l })),
-      obj: { ...this.obj },
+      obj: objSnapshot(this.obj),
       mainScreen: this.mainScreen,
       subScreen: this.subScreen,
       colorMath: { ...this.colorMath },
@@ -353,7 +360,10 @@ class VirtualSnesPpu {
     this.mode = s.mode;
     this.bg3Priority = s.bg3Priority;
     s.bg.forEach((l, i) => Object.assign(this.bg[i]!, l));
-    Object.assign(this.obj, s.obj);
+    const { firstSprite, ...obj } = s.obj;
+    Object.assign(this.obj, obj);
+    if (firstSprite) this.obj.firstSprite = firstSprite & 127;
+    else delete this.obj.firstSprite;
     this.mainScreen = s.mainScreen;
     this.subScreen = s.subScreen;
     Object.assign(this.colorMath, s.colorMath);

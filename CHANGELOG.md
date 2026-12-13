@@ -193,6 +193,14 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   `snesAramReport` (how the 64 KiB are shared, without throwing when they do not fit).
   New command `rosie-brr in.wav out.brr [--rate N] [--loop SAMPLE]` in `packages/snes/bin`.
   Tests: `tests/synthetic/snes-brr-encode.test.mjs`.
+- snes (fidelity P2): `SnesRenderer.spriteFlags` / `SnesStageDraw.spriteFlags` (range over
+  and time over per line and per frame, as STAT77 reports them: every line out of force
+  blank is evaluated, shown or not, and a sprite at X = -256 counts toward the 32),
+  `ppu.obj.firstSprite`
+  (priority rotation; in snapshots only when set), `SnesConsole.spriteDropOrder`
+  (`'rosie'` default, `'hardware'` drops the front sprites' slivers on a time over; in
+  console snapshots only when not the default), `snesSpriteLoad` / `drawSnesSpriteLoad`
+  debug views. Defaults draw exactly as before. Tests: `tests/synthetic/snes-sprites.test.mjs`.
 
 **Changed**
 

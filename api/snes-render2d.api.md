@@ -34,6 +34,7 @@ declare function useSnesRender2d(snes: SnesConsole, on?: boolean): void;
 ```ts
 declare class SnesStageDraw {
     droppedSprites: number;
+    readonly spriteFlags: import("./SnesSpriteLine.js").SnesSpriteFlags;
     draw(ppu: VirtualSnesPpu, stage: Stage, o?: SnesStageOptions): void;
 }
 ```

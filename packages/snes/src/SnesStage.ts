@@ -44,6 +44,7 @@ import {
   snesSpriteLine,
   newSnesSpriteLine,
 } from './SnesRenderer.js';
+import { newSnesSpriteFlags, resetSnesSpriteFlags, setSnesSpriteFlags } from './SnesSpriteLine.js';
 
 type SnesStageOptions = Omit<SnesRenderOptions, 'colors'> & { layer?: number };
 
@@ -82,6 +83,8 @@ type DrawState = {
 class SnesStageDraw {
   // Sprites and slivers dropped by the per-line limits in the last drawTo.
   droppedSprites = 0;
+  // The hardware's range over / time over flags for the last draw (as SnesRenderer's).
+  readonly spriteFlags = newSnesSpriteFlags();
   private readonly palette = new Palette(new Array<number>(256).fill(0));
   private readonly vramTiles = new SnesStageTiles(this.palette);
   private planes: IndexedImage[] = [];
@@ -318,6 +321,7 @@ class SnesStageDraw {
     const W = ppu.width,
       H = ppu.height;
     this.droppedSprites = 0;
+    resetSnesSpriteFlags(this.spriteFlags, H);
     const limits = snesLineLimits(o.spriteLimit ?? true);
     if (this.planes.length === 0 || this.planes[0]!.width !== W || this.planes[0]!.height !== H)
       this.planes = Array.from(
@@ -327,9 +331,14 @@ class SnesStageDraw {
     const used = new Array<boolean>(8).fill(false);
     for (const p of this.planes) p.indices.fill(0);
     const sp = this.line;
-    for (let y = 0; y < H; y++) {
-      if (!((rows.main[y]! | rows.sub[y]!) & ~hide & 16)) continue;
-      this.droppedSprites += snesSpriteLine(ppu, y, limits, W, sp);
+    // As SnesRenderer: sprites are evaluated on every line out of force blank, shown or
+    // not (the flags); drawn and counted only where shown at a brightness above 0.
+    for (let y = 0; y < H && !ppu.forceBlank; y++) {
+      const on = rows.main[y]! | rows.sub[y]!;
+      const dropped = snesSpriteLine(ppu, y, limits, W, sp, o.spriteDropOrder);
+      setSnesSpriteFlags(this.spriteFlags, y, sp.flags);
+      if (!(on & 16) || on & hide & 16 || rows.bright[y] === 0) continue;
+      this.droppedSprites += dropped;
       for (let x = 0; x < W; x++) {
         const c = sp.index[x]!;
         if (!c) continue;

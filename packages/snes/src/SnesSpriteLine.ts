@@ -14,101 +14,210 @@ function snesLineLimits(limit: SnesSpriteLimit): { sprites: number; slivers: num
   return { sprites: limit, slivers: Math.ceil((limit * 34) / 32) };
 }
 
+// Sprite drop order when a line has more slivers than allowed. 'rosie' (the default) keeps
+// the slivers of the front-most sprites; 'hardware' keeps those of the back-most, as the
+// PPU loads slivers from the end of its list, so the front sprites lose theirs.
+type SnesSpriteDropOrder = 'rosie' | 'hardware';
+
+// Per-line hardware flags: bit 0 range over (more than 32 sprites on the line), bit 1 time
+// over (more than 34 slivers among the 32 kept). They describe the hardware limits whatever
+// `spriteLimit` draws.
+const SNES_SPRITE_RANGE_OVER = 1;
+const SNES_SPRITE_TIME_OVER = 2;
+
 // Sprites on line y into out.index / prio (CGRAM index 128..255 or 0, priority 0..3);
-// lower OAM index wins. Returns the sprites and slivers dropped by `limits`. Shared with
-// the render2d translation.
+// sprites earlier in evaluation order win. Evaluation starts at ppu.obj.firstSprite (the
+// priority rotation; default 0) and wraps through all 128. Returns the sprites and
+// slivers dropped by `limits`; out.flags gets the line's hardware flags and out.found /
+// out.slivers what the flags count. Shared with the render2d translation.
 type SnesSpriteLine = {
   index: Uint8Array;
   prio: Uint8Array;
   owner: Int16Array;
   list: Int16Array;
+  // Slivers each listed sprite may draw (the rest are dropped).
+  allow: Uint8Array;
+  flags: number;
+  found: number;
+  slivers: number;
 };
 const newSnesSpriteLine = (): SnesSpriteLine => ({
   index: new Uint8Array(SNES_MAX_WIDTH),
   prio: new Uint8Array(SNES_MAX_WIDTH),
   owner: new Int16Array(SNES_MAX_WIDTH),
   list: new Int16Array(128),
+  allow: new Uint8Array(128),
+  flags: 0,
+  found: 0,
+  slivers: 0,
 });
+
+// The size of sprite i (8..64).
+function spriteSizeOf(ppu: VirtualSnesPpu, i: number): number {
+  const hi = (ppu.oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
+  return ppu.spriteSize((hi & 2) !== 0);
+}
+
+// Slivers of a sprite at `left` (size wide) that touch the picture.
+function visibleSlivers(left: number, size: number, width: number): number {
+  let n = 0;
+  for (let tx = 0; tx < size; tx += 8) if (left + tx > -8 && left + tx < width) n++;
+  return n;
+}
+
+// Lists the sprites on line y in evaluation order into out.list; returns how many.
+function evaluateLine(ppu: VirtualSnesPpu, y: number, width: number, list: Int16Array): number {
+  // Sprite Y wraps at 256, or 512 on a tall picture.
+  const yWrap = ppu.tall ? 511 : 255;
+  const first = (ppu.obj.firstSprite ?? 0) & 127;
+  let count = 0;
+  for (let k = 0; k < 128; k++) {
+    const i = (first + k) & 127;
+    const size = spriteSizeOf(ppu, i);
+    const left = ppu.spriteX(i);
+    // Off the line, except at X = -256, which the hardware counts as in range (it takes a
+    // place among the 32 but draws nothing).
+    if ((left <= -size || left >= width) && left !== -256) continue;
+    if (((y - ppu.spriteY(i)) & yWrap) >= size) continue;
+    list[count++] = i;
+  }
+  return count;
+}
+
+// Fills out.allow for the first `count` listed sprites from a sliver budget, front first
+// ('rosie') or back first ('hardware'). Returns the sprites that lose slivers.
+function shareSlivers(
+  ppu: VirtualSnesPpu,
+  out: SnesSpriteLine,
+  count: number,
+  budget: number,
+  width: number,
+  order: SnesSpriteDropOrder,
+): number {
+  let dropped = 0;
+  for (let n = 0; n < count; n++) {
+    const k = order === 'hardware' ? count - 1 - n : n;
+    const i = out.list[k]!;
+    const want = visibleSlivers(ppu.spriteX(i), spriteSizeOf(ppu, i), width);
+    const got = Math.min(want, budget);
+    if (got < want) dropped++;
+    out.allow[k] = got;
+    budget -= got;
+  }
+  return dropped;
+}
+
 function snesSpriteLine(
   ppu: VirtualSnesPpu,
   y: number,
   limits: { sprites: number; slivers: number },
   width: number,
   out: SnesSpriteLine,
+  order: SnesSpriteDropOrder = 'rosie',
 ): number {
-  const ix = out.index,
-    pr = out.prio,
-    owner = out.owner;
-  let dropped = 0;
-  ix.fill(0);
-  owner.fill(-1);
-  const sizes = [ppu.spriteSize(false), ppu.spriteSize(true)];
-  const oam = ppu.oam;
-  // Sprite Y wraps at 256, or 512 on a tall picture.
-  const yWrap = ppu.tall ? 511 : 255;
-  let count = 0;
-  for (let i = 0; i < 128; i++) {
-    const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
-    const size = sizes[hi >> 1]!;
-    const left = ppu.spriteX(i);
-    if (left <= -size || left >= width) continue;
-    const row = (y - ppu.spriteY(i)) & yWrap;
-    if (row >= size) continue;
-    if (count === limits.sprites) {
-      dropped++;
-      continue;
-    }
-    out.list[count++] = i;
-  }
-  const tableBase = ppu.obj.chars,
-    second = ppu.obj.chars + (ppu.obj.gap + 1) * 0x1000;
+  out.index.fill(0);
+  out.owner.fill(-1);
+  const found = evaluateLine(ppu, y, width, out.list);
+  // The hardware flags: 32 sprites, 34 slivers among them.
   let slivers = 0;
-  for (let k = 0; k < count; k++) {
+  for (let k = 0; k < Math.min(found, 32); k++) {
     const i = out.list[k]!;
-    const hi = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 3;
-    const size = sizes[hi >> 1]!;
-    const left = ppu.spriteX(i);
-    const attr = oam[i * 4 + 3]!;
-    const name = oam[i * 4 + 2]!;
-    const base = attr & 1 ? second : tableBase;
-    let r = (y - ppu.spriteY(i)) & yWrap;
-    if (attr & 0x80) r = size - 1 - r;
-    const pal = 128 + ((attr >> 1) & 7) * 16;
-    const prio = (attr >> 4) & 3;
-    const hflip = attr & 0x40;
-    const col0 = name & 15,
-      row0 = name >> 4;
-    const tileRow = ((row0 + (r >> 3)) & 15) << 4;
-    for (let tx = 0; tx < size; tx += 8) {
-      const sxl = left + tx;
-      if (sxl <= -8 || sxl >= width) continue;
-      if (slivers === limits.slivers) {
-        dropped++;
-        break;
-      }
-      slivers++;
-      const ptx = hflip ? size - 8 - tx : tx;
-      const tile = tileRow | ((col0 + (ptx >> 3)) & 15);
-      const addr = (base + tile * 16) & 0x7fff;
-      const w0 = ppu.vram[(addr + (r & 7)) & 0x7fff]!,
-        w1 = ppu.vram[(addr + 8 + (r & 7)) & 0x7fff]!;
-      for (let px = 0; px < 8; px++) {
-        const x = sxl + px;
-        if (x < 0 || x >= width || owner[x]! !== -1) continue;
-        const bit = hflip ? px : 7 - px;
-        const c =
-          ((w0 >> bit) & 1) |
-          (((w0 >> (bit + 8)) & 1) << 1) |
-          (((w1 >> bit) & 1) << 2) |
-          (((w1 >> (bit + 8)) & 1) << 3);
-        if (!c) continue;
-        owner[x] = i;
-        ix[x] = pal + c;
-        pr[x] = prio;
-      }
-    }
+    slivers += visibleSlivers(ppu.spriteX(i), spriteSizeOf(ppu, i), width);
   }
+  out.found = found;
+  out.slivers = slivers;
+  out.flags =
+    (found > 32 ? SNES_SPRITE_RANGE_OVER : 0) | (slivers > 34 ? SNES_SPRITE_TIME_OVER : 0);
+  const count = Math.min(found, limits.sprites);
+  const budget = limits.slivers === Infinity ? 255 * 128 : limits.slivers;
+  const dropped = found - count + shareSlivers(ppu, out, count, budget, width, order);
+  for (let k = 0; k < count; k++) drawSprite(ppu, y, out.list[k]!, out.allow[k]!, width, out);
   return dropped;
 }
 
-export { SnesSpriteLimit, snesLineLimits, SnesSpriteLine, newSnesSpriteLine, snesSpriteLine };
+// Draws up to `allow` visible slivers (left to right) of sprite i on line y where no
+// earlier sprite has a pixel.
+function drawSprite(
+  ppu: VirtualSnesPpu,
+  y: number,
+  i: number,
+  allow: number,
+  width: number,
+  out: SnesSpriteLine,
+): void {
+  const oam = ppu.oam,
+    ix = out.index,
+    pr = out.prio,
+    owner = out.owner;
+  const size = spriteSizeOf(ppu, i);
+  const left = ppu.spriteX(i);
+  const attr = oam[i * 4 + 3]!;
+  const name = oam[i * 4 + 2]!;
+  const base = attr & 1 ? ppu.obj.chars + (ppu.obj.gap + 1) * 0x1000 : ppu.obj.chars;
+  let r = (y - ppu.spriteY(i)) & (ppu.tall ? 511 : 255);
+  if (attr & 0x80) r = size - 1 - r;
+  const pal = 128 + ((attr >> 1) & 7) * 16;
+  const prio = (attr >> 4) & 3;
+  const hflip = attr & 0x40;
+  const col0 = name & 15,
+    row0 = name >> 4;
+  const tileRow = ((row0 + (r >> 3)) & 15) << 4;
+  for (let tx = 0; tx < size && allow > 0; tx += 8) {
+    const sxl = left + tx;
+    if (sxl <= -8 || sxl >= width) continue;
+    allow--;
+    const ptx = hflip ? size - 8 - tx : tx;
+    const tile = tileRow | ((col0 + (ptx >> 3)) & 15);
+    const addr = (base + tile * 16) & 0x7fff;
+    const w0 = ppu.vram[(addr + (r & 7)) & 0x7fff]!,
+      w1 = ppu.vram[(addr + 8 + (r & 7)) & 0x7fff]!;
+    for (let px = 0; px < 8; px++) {
+      const x = sxl + px;
+      if (x < 0 || x >= width || owner[x]! !== -1) continue;
+      const bit = hflip ? px : 7 - px;
+      const c =
+        ((w0 >> bit) & 1) |
+        (((w0 >> (bit + 8)) & 1) << 1) |
+        (((w1 >> bit) & 1) << 2) |
+        (((w1 >> (bit + 8)) & 1) << 3);
+      if (!c) continue;
+      owner[x] = i;
+      ix[x] = pal + c;
+      pr[x] = prio;
+    }
+  }
+}
+
+// Per-frame sprite flags of a renderer: whether any line was over, and each line's bits.
+type SnesSpriteFlags = { rangeOver: boolean; timeOver: boolean; lines: Uint8Array };
+const newSnesSpriteFlags = (): SnesSpriteFlags => ({
+  rangeOver: false,
+  timeOver: false,
+  lines: new Uint8Array(0),
+});
+// Clears `f` for a frame of `height` lines.
+function resetSnesSpriteFlags(f: SnesSpriteFlags, height: number): void {
+  if (f.lines.length !== height) f.lines = new Uint8Array(height);
+  else f.lines.fill(0);
+  f.rangeOver = f.timeOver = false;
+}
+function setSnesSpriteFlags(f: SnesSpriteFlags, y: number, bits: number): void {
+  f.lines[y] = bits;
+  if (bits & SNES_SPRITE_RANGE_OVER) f.rangeOver = true;
+  if (bits & SNES_SPRITE_TIME_OVER) f.timeOver = true;
+}
+
+export {
+  SnesSpriteLimit,
+  snesLineLimits,
+  SnesSpriteDropOrder,
+  SNES_SPRITE_RANGE_OVER,
+  SNES_SPRITE_TIME_OVER,
+  SnesSpriteLine,
+  newSnesSpriteLine,
+  snesSpriteLine,
+  SnesSpriteFlags,
+  newSnesSpriteFlags,
+  resetSnesSpriteFlags,
+  setSnesSpriteFlags,
+};

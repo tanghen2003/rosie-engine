@@ -10,11 +10,15 @@
 //                       palettes, or the 1024x1024 Mode 7 plane
 //   snesSpriteBoxes     OAM entries on screen with their rectangles
 //   snesSpritesPerLine  sprites on each line; more than 32 means the hardware drops some
+//   snesSpriteLoad      per line: sprites found and slivers among the 32 kept, with the
+//                       hardware's range / time over flags
+//   drawSnesSpriteLoad  the same as bars (sprites left, slivers right), red past the limits
 //
 // Pixels with color 0 (transparent) are drawn in the backdrop color, CGRAM 0.
 import { VirtualSnesPpu, mapEntries, BgMode } from './VirtualSnesPpu.js';
 import { rgb24 } from './SnesColor.js';
 import { tilePixel, Bpp } from './SnesTiles.js';
+import { newSnesSpriteLine, snesSpriteLine } from './SnesSpriteLine.js';
 
 type SnesView = { width: number; height: number; data: Uint8ClampedArray };
 type SnesSpriteBox = {
@@ -171,6 +175,58 @@ function snesSpritesPerLine(ppu: VirtualSnesPpu): Uint8Array {
   return counts;
 }
 
+// Per line, as the PPU evaluates it (from obj.firstSprite): sprites found, slivers among
+// the first 32, and the flags (bit 0 range over, bit 1 time over).
+type SnesSpriteLoad = { sprites: Uint8Array; slivers: Uint8Array; flags: Uint8Array };
+function snesSpriteLoad(ppu: VirtualSnesPpu): SnesSpriteLoad {
+  const h = ppu.height;
+  const load = { sprites: new Uint8Array(h), slivers: new Uint8Array(h), flags: new Uint8Array(h) };
+  const line = newSnesSpriteLine();
+  for (let y = 0; y < h; y++) {
+    snesSpriteLine(ppu, y, { sprites: 32, slivers: 34 }, ppu.width, line);
+    load.sprites[y] = line.found;
+    load.slivers[y] = line.slivers;
+    load.flags[y] = line.flags;
+  }
+  return load;
+}
+
+// snesSpriteLoad as a picture `height` lines tall and 2 * (scale * 40) wide: the sprite
+// count as a bar on the left, the sliver count on the right, one `scale`-pixel step each
+// (bars stop at 40). Grey up to the limit (32 sprites, 34 slivers), red past it; a white
+// tick marks the limit.
+function drawSnesSpriteLoad(ppu: VirtualSnesPpu, scale = 2): SnesView {
+  if (!Number.isInteger(scale) || scale < 1) throw new RangeError(`scale ${scale}`);
+  const load = snesSpriteLoad(ppu);
+  const half = 40 * scale,
+    width = half * 2,
+    height = ppu.height;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const paint = (o: number, r: number, g: number, b: number) => {
+    data[o] = r;
+    data[o + 1] = g;
+    data[o + 2] = b;
+    data[o + 3] = 255;
+  };
+  for (let y = 0; y < height; y++) {
+    const bars = [
+      [load.sprites[y]!, SNES_LINE_SPRITES],
+      [load.slivers[y]!, 34],
+    ] as const;
+    bars.forEach(([n, limit], side) => {
+      for (let x = 0; x < half; x++) {
+        const step = Math.floor(x / scale);
+        const o = (y * width + side * half + x) * 4;
+        if (step === limit) paint(o, 255, 255, 255);
+        else if (step >= n) paint(o, 0, 0, 0);
+        else if (step < limit) paint(o, 160, 160, 160);
+        else paint(o, 230, 40, 40);
+      }
+    });
+  }
+  return { width, height, data };
+}
+
 export {
   SNES_LINE_SPRITES,
   SnesView,
@@ -182,4 +238,7 @@ export {
   drawSnesBgMap,
   snesSpriteBoxes,
   snesSpritesPerLine,
+  SnesSpriteLoad,
+  snesSpriteLoad,
+  drawSnesSpriteLoad,
 };
