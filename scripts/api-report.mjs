@@ -25,6 +25,7 @@ const ENTRIES = [
   ['nes-apu', 'nes', 'apu', '@rosie-engine/nes/apu'],
   ['snes', 'snes', 'index', '@rosie-engine/snes'],
   ['snes-render2d', 'snes', 'render2d', '@rosie-engine/snes/render2d'],
+  ['snes-dsp', 'snes', 'dsp', '@rosie-engine/snes/dsp'],
   ['web', 'web', 'index', '@rosie-engine/web'],
   ['render2d', 'render2d', 'index', '@rosie-engine/render2d'],
   ['poly', 'poly', 'index', '@rosie-engine/poly'],
@@ -77,6 +78,11 @@ const EXPERIMENTAL = new Set([
   'SnesColorMath',
   'SnesStageRows', // split out of SnesStage
   'SnesStageTiles',
+  'SnesBrr', // the DSP audio path (@rosie-engine/snes/dsp)
+  'SnesDsp',
+  'SnesDspEnvelope',
+  'SnesDspVoice',
+  'SnesDspGauss',
   // web (new in 0.14.0)
   'BroadcastLink',
   'DebugOverlay',

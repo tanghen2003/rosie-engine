@@ -1,0 +1,8 @@
+// @rosie-engine/snes/dsp: a model of the SNES sound DSP (BRR samples, eight voices with
+// pitch, interpolation and envelopes) for a sample-accurate audio path. In an entry of its
+// own so games that use the command model with ChipAudioSink do not bundle it.
+export * from './SnesBrr.js';
+export * from './SnesDsp.js';
+export * from './SnesDspEnvelope.js';
+export * from './SnesDspVoice.js';
+export { GAUSS as SNES_DSP_GAUSS } from './SnesDspGauss.js';

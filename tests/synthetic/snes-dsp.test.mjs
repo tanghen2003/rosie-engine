@@ -1,0 +1,308 @@
+// Synthetic tests for @rosie-engine/snes/dsp: BRR decoding (each filter, shifts, clamping),
+// the interpolation table, pitch, ADSR and GAIN envelopes, mixing and muting, snapshots,
+// samples per video frame and a fixed hash of a rendered passage. The expected numbers come
+// from the formulas in SnesBrr.ts / SnesDspEnvelope.ts, written out again here.
+import assert from 'node:assert/strict';
+import { fnv32 } from '@rosie-engine/core';
+import {
+  SnesDsp,
+  SnesEnvelope,
+  SNES_DSP_RATE,
+  SNES_DSP_GAUSS,
+  RATE_PERIOD,
+  adsrBytes,
+  brrHeader,
+  brrSample,
+  decodeBrrBlock,
+  decodeBrr,
+  dspSamplesForFrame,
+} from '@rosie-engine/snes/dsp';
+
+let checks = 0;
+const eq = (a, b, msg) => {
+  assert.deepEqual(a, b, msg);
+  checks++;
+};
+const ok = (c, msg) => {
+  assert.ok(c, msg);
+  checks++;
+};
+
+// A BRR block from a header and 16 nibble values (-8..7).
+const block = (header, nibbles) => [
+  header,
+  ...Array.from({ length: 8 }, (_, i) => ((nibbles[i * 2] & 15) << 4) | (nibbles[i * 2 + 1] & 15)),
+];
+const head = (shift, filter, loop = false, end = false) =>
+  (shift << 4) | (filter << 2) | (loop ? 2 : 0) | (end ? 1 : 0);
+const wrap15 = (s) => ((Math.max(-32768, Math.min(32767, s)) & 0x7fff) ^ 0x4000) - 0x4000;
+
+// ---- BRR ----
+eq(brrHeader(0xc7), { shift: 12, filter: 1, loop: true, end: true });
+eq(brrSample(1, 12, 0, 0, 0), 2048);
+eq(brrSample(-8, 12, 0, 0, 0), -16384);
+eq(brrSample(-1, 0, 0, 0, 0), -1, '(-1 << 0) >> 1');
+eq([brrSample(-1, 13, 0, 0, 0), brrSample(5, 15, 0, 0, 0)], [-2048, 0], 'shifts 13-15');
+for (const [p1, p2] of [
+  [1000, -300],
+  [-777, 2048],
+  [12000, 9000],
+]) {
+  eq(brrSample(0, 0, 1, p1, p2), p1 + Math.floor(-p1 / 16), `filter 1 (${p1})`);
+  eq(
+    brrSample(0, 0, 2, p1, p2),
+    wrap15(2 * p1 + Math.floor((-3 * p1) / 32) - p2 + Math.floor(p2 / 16)),
+    `filter 2 (${p1}, ${p2})`,
+  );
+  eq(
+    brrSample(0, 0, 3, p1, p2),
+    wrap15(2 * p1 + Math.floor((-13 * p1) / 64) - p2 + Math.floor((3 * p2) / 16)),
+    `filter 3 (${p1}, ${p2})`,
+  );
+}
+eq(brrSample(7, 12, 1, 16383, 0), wrap15(14336 + 16383 - 1024), 'wraps to 15 bits');
+eq(brrSample(7, 12, 2, 16383, -16384), wrap15(32767), 'clamps before wrapping');
+{
+  const hist = new Int32Array(2),
+    out = new Int16Array(16);
+  const nib = [1, 2, 3, -1, -2, 0, 7, -8, 0, 0, 0, 0, 0, 0, 0, 1];
+  eq(decodeBrrBlock(block(head(4, 0), nib), 0, hist, out, 0), head(4, 0));
+  eq(
+    Array.from(out),
+    nib.map((n) => (n << 4) >> 1),
+    'filter 0 block',
+  );
+  eq(Array.from(hist), [8, 0], 'history is the last two samples');
+  const pcm = decodeBrr([...block(head(12, 0), nib), ...block(head(12, 0, false, true), nib), 9]);
+  eq(pcm.length, 32, 'stops at the end flag');
+  eq(pcm[0], 2048 * 2, 'played doubled');
+}
+
+// ---- interpolation table ----
+for (let p = 0; p < 256; p++) {
+  const w = SNES_DSP_GAUSS.subarray(p * 4, p * 4 + 4);
+  if (w[0] + w[1] + w[2] + w[3] !== 2048)
+    assert.fail(`phase ${p} sums to ${w.reduce((a, b) => a + b)}`);
+}
+checks++;
+eq(SNES_DSP_GAUSS[0], SNES_DSP_GAUSS[2], 'phase 0 is symmetric');
+ok(SNES_DSP_GAUSS[1] > 1200 && SNES_DSP_GAUSS[0] > 300, 'centre and neighbour weights');
+
+// ---- envelopes ----
+function stepsUntil(env, bytes, done, max = 1 << 20) {
+  let t = 0;
+  while (!done(env) && t < max) env.step(bytes[0], bytes[1], bytes[2] ?? 0, t++);
+  return t;
+}
+{
+  const e = new SnesEnvelope();
+  const [a1, a2] = adsrBytes({ attack: 15, decay: 0, sustainLevel: 7, sustainRate: 0 });
+  e.keyOn();
+  eq(
+    stepsUntil(e, [a1, a2], (x) => x.mode !== 'attack'),
+    2,
+    'attack 15: two steps of 1024',
+  );
+  eq(e.level, 0x7ff);
+  e.step(a1, a2, 0, RATE_PERIOD[16] * 5);
+  eq([e.mode, e.level], ['sustain', 0x7ff - 8], 'decay to sustain level 7 at once');
+  e.keyOff();
+  eq(
+    stepsUntil(e, [a1, a2], (x) => x.level === 0),
+    Math.ceil((0x7ff - 8) / 8),
+    'release: 8 per sample',
+  );
+}
+{
+  const e = new SnesEnvelope();
+  const [a1, a2] = adsrBytes({ attack: 0, decay: 7, sustainLevel: 3, sustainRate: 31 });
+  e.keyOn();
+  const t = stepsUntil(e, [a1, a2], (x) => x.mode !== 'attack');
+  eq(t, 63 * 2048 + 1, 'attack 0: 64 steps of 32, every 2048 samples, past 0x7ff');
+  eq(e.level, 0x7ff, 'attack clamps at 0x7ff');
+  const d = stepsUntil(e, [a1, a2], (x) => x.mode === 'sustain');
+  ok(d > 0 && e.level >> 8 <= 3, 'decay stops at the sustain level');
+  stepsUntil(e, [a1, a2], (x) => x.level === 0);
+  eq(e.level, 0, 'sustain rate 31 decays to silence');
+}
+{
+  const e = new SnesEnvelope();
+  e.keyOn();
+  e.step(0, 0, 0x40, 0);
+  eq(e.level, 0x400, 'direct gain');
+  e.level = 0;
+  stepsUntil(e, [0, 0, 0xc0 | 31], (x) => x.level >= 0x600);
+  eq(e.level, 0x600, 'linear up: 32 a sample');
+  e.level = 0x5f0;
+  e.step(0, 0, 0xe0 | 31, 1);
+  e.step(0, 0, 0xe0 | 31, 2);
+  eq(e.level, 0x5f0 + 32 + 8, 'bent up: 8 past 0x600');
+  e.level = 0x7ff;
+  e.step(0, 0, 0xa0 | 31, 3);
+  eq(e.level, 0x7ff - 8, 'exponential down');
+  e.step(0, 0, 0x80 | 31, 4);
+  eq(e.level, 0x7ff - 8 - 32, 'linear down');
+  e.level = 100;
+  e.step(0, 0, 0xc0 | 0, 5);
+  eq(e.level, 100, 'rate 0 never steps');
+}
+
+// ---- a DSP with two samples ----
+const SQUARE = block(
+  head(10, 0, true, true),
+  [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8],
+);
+// A one-shot: a block of sound, then an end block (end without loop), which is never
+// heard: the voice stops when its header is decoded.
+const ONESHOT = [
+  ...block(head(11, 0), [1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, -1, -2]),
+  ...block(head(11, 0, false, true), Array(16).fill(7)),
+];
+const ENDONLY = block(head(11, 0, false, true), Array(16).fill(7));
+function dspWithSamples() {
+  const dsp = new SnesDsp();
+  dsp.dir = 2;
+  dsp.writeAram(0x1000, SQUARE);
+  dsp.writeAram(0x1100, ONESHOT);
+  dsp.writeAram(0x1200, ENDONLY);
+  dsp.setSample(0, 0x1000);
+  dsp.setSample(1, 0x1100);
+  dsp.setSample(2, 0x1200);
+  for (const v of dsp.voices) Object.assign(v.regs, { volLeft: 127, volRight: 127, gain: 0x7f });
+  return dsp;
+}
+{
+  const dsp = dspWithSamples();
+  eq(dsp.sampleAddress(1), { start: 0x1100, loop: 0x1100 });
+  // Pitch: a 16-sample one-shot ends after 16 output samples at 0x1000, 8 at 0x2000.
+  const L = new Int16Array(64),
+    R = new Int16Array(64);
+  for (const [pitch, n] of [
+    [0x1000, 16],
+    [0x2000, 8],
+    [0x0800, 32],
+  ]) {
+    dsp.voices[0].regs.sample = 1;
+    dsp.voices[0].regs.pitch = pitch;
+    dsp.keyOn(1);
+    dsp.render(L, R, n - 1);
+    eq(dsp.endx & 1, 0, `pitch ${pitch}: not ended after ${n - 1}`);
+    dsp.render(L, R, 1);
+    eq([dsp.endx & 1, dsp.voices[0].on], [1, false], `pitch ${pitch}: ended after ${n}`);
+  }
+  // A sample that is one end block is silent from key on.
+  dsp.voices[0].regs.sample = 2;
+  dsp.keyOn(1);
+  eq([dsp.endx & 1, dsp.voices[0].on], [1, false], 'an end block alone ends at key on');
+  dsp.render(L, R, 16);
+  ok(
+    L.subarray(0, 16).every((x) => x === 0),
+    'and is not heard',
+  );
+  // A looping sample keeps playing.
+  dsp.voices[1].regs.sample = 0;
+  dsp.voices[1].regs.pitch = 0x1000;
+  dsp.keyOn(2);
+  dsp.render(L, R, 64);
+  ok(dsp.voices[1].on && L.some((s) => s > 0) && L.some((s) => s < 0), 'loops');
+  ok(
+    Array.from({ length: 16 }, () => (dsp.render(L, R, 1), dsp.voices[1].interpolated())).every(
+      (s) => (s & 1) === 0,
+    ),
+    'interpolation clears the low bit',
+  );
+  eq(dsp.envx(1), 0x7f, 'ENVX of full direct gain');
+  // Volumes: right silent, left half.
+  dsp.voices[1].regs.volRight = 0;
+  dsp.voices[1].regs.volLeft = 64;
+  dsp.render(L, R, 16);
+  eq([R.slice(0, 16).every((s) => s === 0), L.some((s) => s !== 0)], [true, true], 'volumes');
+  const saved = dsp.snapshot();
+  dsp.render(L, R, 16);
+  const full = Array.from(L.slice(0, 16));
+  dsp.restore(saved);
+  dsp.mainLeft = 64;
+  dsp.render(L, R, 16);
+  ok(
+    full.some((s) => s !== 0) &&
+      L.slice(0, 16).every((s, i) => Math.abs(s) <= (Math.abs(full[i]) * 64) / 127 + 1),
+    'main volume halves the output',
+  );
+  dsp.muteVoices = 2;
+  dsp.render(L, R, 8);
+  eq(Array.from(L.slice(0, 8)), [0, 0, 0, 0, 0, 0, 0, 0], 'muted voice');
+  dsp.muteVoices = 0;
+  dsp.mute = true;
+  dsp.render(L, R, 8);
+  eq(Array.from(L.slice(0, 8)), [0, 0, 0, 0, 0, 0, 0, 0], 'FLG mute');
+  dsp.keyOff(2);
+  dsp.mute = false;
+  dsp.render(L, R, 300);
+  eq(dsp.voices[1].on, false, 'key off releases to silence');
+}
+
+// ---- determinism: a fixed passage, and snapshots in the middle ----
+function passage(dsp, left, right, from, to) {
+  for (let k = from; k < to; k += 100) {
+    const n = Math.min(100, to - k);
+    if (k % 3200 === 0) {
+      const i = (k / 3200) % 8;
+      const v = dsp.voices[i];
+      v.regs.sample = i & 1;
+      v.regs.pitch = 0x0400 + i * 0x0380;
+      [v.regs.adsr1, v.regs.adsr2] = adsrBytes({
+        attack: 9 + (i % 6),
+        decay: i % 8,
+        sustainLevel: 3,
+        sustainRate: 12,
+      });
+      v.regs.volLeft = 100 - i * 20;
+      v.regs.volRight = -60 + i * 15;
+      dsp.keyOn(1 << i);
+      if (i > 2) dsp.keyOff(1 << (i - 3));
+    }
+    dsp.render(left, right, n, k);
+  }
+}
+{
+  const N = SNES_DSP_RATE;
+  const a = dspWithSamples(),
+    L = new Int16Array(N),
+    R = new Int16Array(N);
+  passage(a, L, R, 0, N);
+  const hash = fnv32(new Uint8Array(L.buffer)) + fnv32(new Uint8Array(R.buffer));
+  ok(
+    L.filter((s) => s !== 0).length > N / 2 && R.some((s, i) => s !== L[i]),
+    'sound in both channels',
+  );
+  eq(hash, 'f6d3e5f5847c90b3', 'fixed hash of one second');
+  const b = dspWithSamples(),
+    L2 = new Int16Array(N),
+    R2 = new Int16Array(N);
+  passage(b, L2, R2, 0, 12800);
+  const c = new SnesDsp();
+  c.restore(JSON.parse(JSON.stringify(b.snapshot())));
+  passage(c, L2, R2, 12800, N);
+  eq(
+    [fnv32(new Uint8Array(L2.buffer)), fnv32(new Uint8Array(R2.buffer))],
+    [fnv32(new Uint8Array(L.buffer)), fnv32(new Uint8Array(R.buffer))],
+    'restored mid-way: the same samples',
+  );
+  assert.throws(() => c.restore({ ...b.snapshot(), aram: [] }), RangeError);
+  checks++;
+}
+
+// ---- samples per video frame ----
+{
+  const counts = Array.from({ length: 10 }, (_, n) => dspSamplesForFrame(n));
+  ok(
+    counts.every((n) => n === 532 || n === 533),
+    'NTSC: 532 or 533',
+  );
+  let sum = 0;
+  for (let n = 0; n < 600988; n++) sum += dspSamplesForFrame(n);
+  eq(sum, 32000 * 10000, 'exact over 10000 seconds');
+  eq(dspSamplesForFrame(0, 50, 1) * 50, 32000, 'PAL-like 50 Hz: 640');
+}
+
+console.log(`PASS snes dsp (${checks} checks)`);
