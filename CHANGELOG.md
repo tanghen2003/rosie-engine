@@ -170,6 +170,9 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   ends the sample), ENDX, ENVX / OUTX; an end block without loop is silenced when decoded; `dspSamplesForFrame` splits
   32 kHz exactly into video frames. Snapshots for checkpoints. Not the SPC700: registers
   are fields a sequencer writes. Tests: `tests/synthetic/snes-dsp.test.mjs`.
+- snes/dsp (fidelity A2): noise (`noiseOn`, `noiseRate`, a 15-bit shift register), pitch
+  modulation (`pitchMod`) and the echo (`SnesEcho`: a delay line in audio RAM, 16 ms per
+  step, an 8-tap FIR, feedback, echo volumes, `echoOn` per voice, writes off by default).
 
 **Changed**
 

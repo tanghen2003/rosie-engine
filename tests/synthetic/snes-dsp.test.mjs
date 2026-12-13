@@ -7,6 +7,7 @@ import { fnv32 } from '@rosie-engine/core';
 import {
   SnesDsp,
   SnesEnvelope,
+  SnesEcho,
   SNES_DSP_RATE,
   SNES_DSP_GAUSS,
   RATE_PERIOD,
@@ -290,6 +291,199 @@ function passage(dsp, left, right, from, to) {
   );
   assert.throws(() => c.restore({ ...b.snapshot(), aram: [] }), RangeError);
   checks++;
+}
+
+// ---- echo ----
+{
+  const aram = new Uint8Array(0x10000),
+    out = new Int32Array(2);
+  const e = new SnesEcho();
+  Object.assign(e.regs, { start: 0x40, delay: 1, volLeft: 127, volRight: 64, write: true });
+  e.regs.fir = [0, 0, 0, 0, 0, 0, 0, 64];
+  const got = [];
+  let written = -1;
+  for (let t = 0; t < 1100; t++) {
+    e.step(aram, t === 0 ? 10001 : 0, t === 0 ? -4000 : 0, out);
+    if (t === 0) written = aram[0x4000] | (aram[0x4001] << 8);
+    if (out[0] || out[1]) got.push([t, out[0], out[1]]);
+  }
+  eq(
+    got,
+    [[512, (5000 * 127) >> 7, (-2000 * 64) >> 7]],
+    'one echo after 512 samples (delay 1 = 16 ms), read back halved, no feedback',
+  );
+  eq(written, 10000, 'written to audio RAM, even');
+  e.regs.feedback = 64;
+  const aram2 = new Uint8Array(0x10000),
+    e2 = new SnesEcho();
+  Object.assign(e2.regs, { ...e.regs, fir: [...e.regs.fir] });
+  const echoes = [];
+  for (let t = 0; t < 1600; t++) {
+    e2.step(aram2, t === 0 ? 10000 : 0, 0, out);
+    if (out[0]) echoes.push([t, out[0]]);
+  }
+  eq(
+    echoes,
+    [
+      [512, (5000 * 127) >> 7],
+      [1024, (((((5000 * 64) >> 7) & ~1) >> 1) * 127) >> 7],
+      [1536, (((((1250 * 64) >> 7) & ~1) >> 1) * 127) >> 7],
+    ],
+    'feedback repeats the echo, each time quieter',
+  );
+  // FIR: all taps, clamped.
+  const e3 = new SnesEcho();
+  Object.assign(e3.regs, { start: 0x10, delay: 0, volLeft: 127, write: true });
+  e3.regs.fir = [127, 127, 127, 127, 127, 127, 127, 127];
+  const aram3 = new Uint8Array(0x10000);
+  for (let t = 0; t < 12; t++) e3.step(aram3, 30000, 0, out);
+  {
+    // Taps 0..6 wrap at 16 bits, tap 7 is added with clamping, the low bit is cleared.
+    const { hist, at } = e3.snapshot();
+    let w = 0;
+    for (let i = 0; i < 7; i++) w += (hist[((at + 1 + i) & 7) * 2] * 127) >> 6;
+    w = ((w << 16) >> 16) + ((hist[at * 2] * 127) >> 6);
+    const want = Math.max(-32768, Math.min(32767, w)) & ~1;
+    let plain = 0;
+    for (let i = 0; i < 8; i++) plain += (hist[((at + 1 + i) & 7) * 2] * 127) >> 6;
+    ok(Math.max(-32768, Math.min(32767, plain)) !== e3.firLeft, 'the wrap changes the result');
+    eq(e3.firLeft, want, 'FIR: seven taps wrap, the eighth clamps');
+  }
+  // Writes off: audio RAM is left alone.
+  const e4 = new SnesEcho();
+  Object.assign(e4.regs, { start: 0x10, delay: 2, volLeft: 127 });
+  const aram4 = new Uint8Array(0x10000);
+  for (let t = 0; t < 100; t++) e4.step(aram4, 30000, 30000, out);
+  ok(
+    aram4.every((b) => b === 0),
+    'no writes with FLG echo writes off',
+  );
+  const back = new SnesEcho();
+  back.restore(JSON.parse(JSON.stringify(e2.snapshot())));
+  const o1 = new Int32Array(2),
+    o2 = new Int32Array(2),
+    a1 = aram2.slice(),
+    a2 = aram2.slice();
+  let same = true;
+  for (let t = 0; t < 600; t++) {
+    e2.step(a1, 0, 0, o1);
+    back.step(a2, 0, 0, o2);
+    same &&= o1[0] === o2[0] && o1[1] === o2[1];
+  }
+  ok(same, 'echo snapshot');
+}
+// Echo through the DSP: only voices with EON reach it.
+{
+  const N = 2000;
+  const run = (eon) => {
+    const dsp = dspWithSamples();
+    Object.assign(dsp.echo.regs, {
+      start: 0x80,
+      delay: 1,
+      volLeft: 127,
+      volRight: 127,
+      write: true,
+    });
+    dsp.echoOn = eon;
+    dsp.voices[0].regs.sample = 1;
+    dsp.voices[0].regs.pitch = 0x1000;
+    dsp.keyOn(1);
+    const L = new Int16Array(N),
+      R = new Int16Array(N);
+    dsp.render(L, R, N);
+    return L;
+  };
+  const dry = run(0),
+    wet = run(1);
+  eq(Array.from(wet.slice(0, 512)), Array.from(dry.slice(0, 512)), 'same until the echo arrives');
+  ok(dry.slice(520, 560).every((s) => s === 0) && wet.slice(512, 560).some((s) => s !== 0), 'echo');
+}
+
+// Samples and the echo buffer share audio RAM: a buffer over a sample overwrites it.
+{
+  const dsp = dspWithSamples();
+  const before = dsp.aram.slice(0x1000, 0x1009);
+  Object.assign(dsp.echo.regs, { start: 0x10, delay: 1, feedback: 0, write: true });
+  dsp.echoOn = 1;
+  Object.assign(dsp.voices[0].regs, { sample: 1, pitch: 0x1000 });
+  dsp.keyOn(1);
+  dsp.render(new Int16Array(4), new Int16Array(4), 4);
+  ok(
+    dsp.aram.slice(0x1000, 0x1009).some((b, i) => b !== before[i]),
+    'the echo overwrote the square sample',
+  );
+}
+
+// ---- noise and pitch modulation ----
+{
+  const dsp = dspWithSamples();
+  const L = new Int16Array(400),
+    R = new Int16Array(400);
+  const v = dsp.voices[0];
+  Object.assign(v.regs, { sample: 0, pitch: 0x1000 });
+  dsp.keyOn(1);
+  dsp.noiseOn = 1;
+  dsp.noiseRate = 0;
+  dsp.render(L, R, 50);
+  eq(
+    new Set(L.slice(1, 50)).size,
+    1,
+    'noise at rate 0 holds one value (after the first sample, at level 0)',
+  );
+  dsp.noiseRate = 31;
+  dsp.render(L, R, 400);
+  ok(new Set(L).size > 100, 'noise at rate 31 changes every sample');
+  const snap = dsp.snapshot();
+  const again = new SnesDsp();
+  again.restore(JSON.parse(JSON.stringify(snap)));
+  const L2 = new Int16Array(400),
+    R2 = new Int16Array(400);
+  dsp.render(L, R, 400);
+  again.render(L2, R2, 400);
+  eq(Array.from(L2), Array.from(L), 'noise continues the same after a snapshot');
+}
+{
+  // Voice 1 modulated by voice 0: with voice 0 silent nothing changes; playing, the
+  // one-shot on voice 1 ends at a different time.
+  const endAt = (play0, pmon) => {
+    const dsp = dspWithSamples();
+    dsp.pitchMod = pmon;
+    Object.assign(dsp.voices[0].regs, { sample: 0, pitch: 0x0800 });
+    Object.assign(dsp.voices[1].regs, { sample: 1, pitch: 0x1000 });
+    dsp.keyOn(play0 ? 3 : 2);
+    const L = new Int16Array(1),
+      R = new Int16Array(1);
+    for (let t = 1; t < 200; t++) {
+      dsp.render(L, R, 1);
+      if (dsp.endx & 2) return t;
+    }
+    return -1;
+  };
+  eq(endAt(false, 2), endAt(false, 0), 'no modulation from a silent voice');
+  ok(endAt(true, 2) !== endAt(true, 0), 'modulation changes the pitch');
+  eq(endAt(true, 1), endAt(true, 0), 'voice 0 cannot be modulated');
+}
+{
+  // Modulation can take the pitch past 0x3fff (up to twice it): voice 1 at 0x3fff, keyed
+  // on while voice 0's output is high, ends sooner when modulated.
+  const endAt = (pmon) => {
+    const dsp = dspWithSamples();
+    dsp.pitchMod = pmon;
+    Object.assign(dsp.voices[0].regs, { sample: 0, pitch: 0x0400 });
+    Object.assign(dsp.voices[1].regs, { sample: 1, pitch: 0x3fff });
+    const L = new Int16Array(16),
+      R = new Int16Array(16);
+    dsp.keyOn(1);
+    dsp.render(L, R, 16);
+    ok(dsp.voices[0].out > 4096, 'voice 0 is loud');
+    dsp.keyOn(2);
+    for (let t = 1; t < 20; t++) {
+      dsp.render(L, R, 1);
+      if (dsp.endx & 2) return t;
+    }
+    return -1;
+  };
+  ok(endAt(2) < endAt(0), 'modulated pitch above 0x3fff');
 }
 
 // ---- samples per video frame ----

@@ -81,6 +81,7 @@ const EXPERIMENTAL = new Set([
   'SnesBrr', // the DSP audio path (@rosie-engine/snes/dsp)
   'SnesDsp',
   'SnesDspEnvelope',
+  'SnesDspEcho',
   'SnesDspVoice',
   'SnesDspGauss',
   // web (new in 0.14.0)
