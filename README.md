@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
@@ -249,8 +250,8 @@ npm run golden:firefly  # the same for Firefly Night
 
 Packages: `@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`,
 `@rosie-engine/web`, `@rosie-engine/render2d` (called `@retro-engine/*` before 0.13.0).
-Licence: the engine packages are MIT (see the `LICENSE` file in each). `CHANGELOG.md` lists
-every change and migration note.
+Licence: the engine is MIT (see `LICENSE`, and the copy in each package); the games and
+demos are not covered. `CHANGELOG.md` lists every change and migration note.
 
 ## Repository layout
 
