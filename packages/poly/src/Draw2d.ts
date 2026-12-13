@@ -11,11 +11,10 @@ import { fixedCos, fixedSin } from '@rosie-engine/core';
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 import { PolyMode, PolyTexture, PolyVertex, SemiMode } from './PolyTypes.js';
 import { triangle } from './PolyRaster.js';
-import { DITHER, NO_DITHER, blend15 } from './PolySpans.js';
+import { DITHER, NO_DITHER, SEMI_CODES as SEMI, blend15 } from './PolySpans.js';
 import { FILL_SEMI, FILL_TEXTURE } from './PolyLimits.js';
 
 type Color = readonly number[];
-const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
 const clamp5 = (v: number) => (v < 0 ? 0 : v > 31 ? 31 : v);
 
 type SpriteOptions = {

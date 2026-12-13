@@ -139,6 +139,8 @@ const vx = (x, y, r = 128, g = 128, b = 128, u = 0, v = 0) => ({ x, y, r, g, b, 
   layer.set(1, 0, 2);
   layer.set(2, 1, 7 | TILE2D_FLIP_X);
   eq(layer.get(2, 1), 7 | TILE2D_FLIP_X);
+  // Off the map is empty, not a neighbouring row's cell.
+  eq([layer.get(-1, 1), layer.get(4, 0), layer.get(0, -1), layer.get(0, 2)], [0, 0, 0, 0]);
   throws(() => layer.set(4, 0, 1), /cell 4,0 is off the map/);
   throws(() => layer.set(0, 0, 8), /tile 8: the atlas has 8/);
   throws(() => new TileLayer2d(atlas, 0, 4, 2), /tile size 0/);
@@ -227,6 +229,11 @@ const vx = (x, y, r = 128, g = 128, b = 128, u = 0, v = 0) => ({ x, y, r, g, b, 
   r.render(scene, camera, fb);
   eq([px(fb, 32, 32), px(fb, 5, 5)], [rgb15(0, 255, 0), rgb15(0, 0, 255)]);
   // The queue empties with each render.
+  r.render(scene, camera, fb);
+  ok(!fb.pixels.includes(red));
+  // A frame that queues but skips its render can drop the queue.
+  r.drawAt(mid, (f) => f.rect(0, 0, 64, 64, red));
+  r.clearQueue();
   r.render(scene, camera, fb);
   ok(!fb.pixels.includes(red));
   throws(() => r.drawAt(1.5, () => {}), /depth 1.5/);

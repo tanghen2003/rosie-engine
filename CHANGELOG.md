@@ -35,8 +35,9 @@ breaking changes are listed under **Breaking**.
   shape in any triangle mode, fan or hardware split), `Framebuffer15.rect(..., semi)` and
   `Framebuffer15.fill` (ignores the clip rectangle, like the era's GPU fill), `TileLayer2d`
   (`TILE2D_FLIP_X`, `TILE2D_FLIP_Y`, `TILE2D_INDEX`: a tile background drawn as one sprite
-  per visible tile), and `PolyRenderer.drawAt(z, draw)` (2D drawing sorted in the ordering
-  table among the faces). `line` keeps its pixels. Tests: `tests/synthetic/poly-2d.test.mjs`.
+  per visible tile; `get` off the map is 0), and `PolyRenderer.drawAt(z, draw)` (2D
+  drawing sorted in the ordering table among the faces; `clearQueue` drops a queue whose
+  render was skipped). `line` keeps its pixels. Tests: `tests/synthetic/poly-2d.test.mjs`.
 
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph

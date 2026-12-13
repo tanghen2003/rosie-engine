@@ -4,9 +4,7 @@
 // it, the drawing functions record what they draw there.
 import { FILL_SEMI } from './PolyLimits.js';
 import { SemiMode } from './PolyTypes.js';
-import { blend15 } from './PolySpans.js';
-
-const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
+import { SEMI_CODES as SEMI, blend15 } from './PolySpans.js';
 import type { PolyMeter } from './HardwareCheck.js';
 
 // A BGR555 color from 8-bit channels (the low 3 bits of each are dropped).
