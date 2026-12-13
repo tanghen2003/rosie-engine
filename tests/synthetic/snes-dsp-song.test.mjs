@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { AudioSync, fnv32 } from '@rosie-engine/core';
 import { VirtualSnesAudio } from '@rosie-engine/snes';
+import { PcmStreamSink } from '@rosie-engine/web';
 import {
   SnesDspSource,
   renderSnesSong,
@@ -157,6 +158,22 @@ const whole = renderSnesSong(SONG, FRAMES);
   ok(
     end.every((s) => s === end[0] && Math.abs(s) <= 4),
     'stopped music fades out',
+  );
+}
+
+// ---- web's PcmStreamSink drives it as a PcmSource (seconds back to frames) ----
+{
+  const src = new SnesDspSource({ songs: { s: SONG } });
+  const sink = new PcmStreamSink(src, { fps: 600988 / 10000, createContext: () => null });
+  sink.startMusic('s', 345 / (600988 / 10000));
+  const n = 2000;
+  const L = new Int16Array(n),
+    R = new Int16Array(n);
+  src.render(L, R, n);
+  const at = offsetOf(345);
+  ok(
+    L.every((v, i) => v === whole.left[at + i]) && R.every((v, i) => v === whole.right[at + i]),
+    'the sink seeks the source to frame 345',
   );
 }
 

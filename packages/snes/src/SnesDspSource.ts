@@ -16,6 +16,7 @@
 // already heard costs at most `checkpointFrames` frames; to reach far ahead quickly, call
 // prepare(track, frames) in slices beforehand (at load, or a slice per idle frame).
 // `seekFrames` says how many frames the last seek played.
+import type { PcmSource } from '@rosie-engine/core';
 import { SnesDsp, dspSamplesForFrame, SNES_DSP_RATE } from './SnesDsp.js';
 import { SnesSequencer } from './SnesSequencer.js';
 import { SnesSong, SnesSongNote, snesAramLayout, songFrame } from './SnesSong.js';
@@ -37,7 +38,8 @@ type SfxVoices = { i: number; state: SnesVoiceState; note: SnesSongNote | null }
 // Voices (bit i = voice i) a song's notes use.
 const voicesOf = (song: SnesSong) => song.notes.reduce((m, n) => m | (1 << n.voice), 0);
 
-class SnesDspSource {
+// Implements core's PcmSource, so web's PcmStreamSink plays it.
+class SnesDspSource implements PcmSource {
   readonly sampleRate = SNES_DSP_RATE;
   private dsp = new SnesDsp();
   private seq: SnesSequencer | null = null;
