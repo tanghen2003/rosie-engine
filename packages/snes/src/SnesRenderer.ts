@@ -211,7 +211,7 @@ class SnesRenderer {
         winRegs.sub,
         s,
       );
-    if (direct) this.directLine(regs.mode === 7, useSub);
+    if (direct) this.directLine(regs.mode === 7, useSub || interleave);
     const m = {
       cgram: this.cgram,
       direct,
@@ -233,7 +233,8 @@ class SnesRenderer {
     emitHiresLine(f.out, f.words, row, width, line, m, f.colors, kind);
   }
 
-  // Fills mainDirect / subDirect where the pixel comes from BG1, for direct color.
+  // Fills mainDirect / subDirect where the pixel comes from BG1, for direct color (the sub
+  // screen when it is used for math or shown in half-pixels).
   private directLine(mode7: boolean, useSub: boolean) {
     const line = this.line,
       ix = this.bg.index[0]!,

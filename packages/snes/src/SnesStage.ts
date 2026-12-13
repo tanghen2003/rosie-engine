@@ -95,6 +95,12 @@ type DrawState = {
   opt?: OptPlane[];
 };
 
+// Whether any row is in mode 5 or 6: the PPU's mode or an HDMA 'mode' write.
+function usesHiResMode(ppu: VirtualSnesPpu): boolean {
+  if (ppu.mode === 5 || ppu.mode === 6) return true;
+  return ppu.hdma.some((w) => w.target === 'mode' && (w.mode === 5 || w.mode === 6));
+}
+
 class SnesStageDraw {
   // Sprites and slivers dropped by the per-line limits in the last drawTo.
   droppedSprites = 0;
@@ -110,8 +116,8 @@ class SnesStageDraw {
   private hiresImage: Image2d | null = null;
 
   draw(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions = {}): void {
-    if (ppu.hires) {
-      this.hiresFrame(ppu, stage, o);
+    if (ppu.hires || usesHiResMode(ppu)) {
+      this.rendererFrame(ppu, stage, o);
       return;
     }
     const W = ppu.width,
@@ -150,10 +156,11 @@ class SnesStageDraw {
     }
   }
 
-  // A hi-res PPU: the reference renderer's frame as one true-color image (interleaved main
-  // and sub half-pixels are not something the Stage's composite can do).
-  private hiresFrame(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions): void {
-    const W = ppu.width * 2,
+  // A hi-res PPU, or rows in modes 5 / 6 (which compose in half-pixels, even on a
+  // normal-width picture): the reference renderer's frame as one true-color image, as the
+  // Stage's composite works in whole pixels.
+  private rendererFrame(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions): void {
+    const W = ppu.hires ? ppu.width * 2 : ppu.width,
       H = ppu.height;
     if (stage.width !== W || stage.height !== H)
       throw new RangeError(`the Stage is ${stage.width}x${stage.height}, the PPU ${W}x${H}`);

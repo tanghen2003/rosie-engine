@@ -144,10 +144,29 @@ for (let k = 0; k < 6; k++) {
     [1, 1, 2, 2, 3],
     'main: odd half-pixels',
   );
-  eq([at(0, 0), at(8, 0)], [FIXED, FIXED], 'even half-pixels: the sub screen (its backdrop)');
+  // As bsnes: a transparent sub pixel shows CGRAM 0 (the fixed color is only what math
+  // uses for it).
+  p.cgram[0] = 0x0123;
+  p.revisions.cgram++;
+  eq([at(0, 0), at(8, 0)], [0, 0], 'even half-pixels: the sub screen (CGRAM 0)');
+  eq([frame(c)(0, 0)], [0x0123]);
+  p.cgram[0] = 0;
+  p.revisions.cgram++;
   p.subScreen = LAYER.BG1;
   at = frame(c);
   eq([at(0, 0), at(8, 0)], [1, 2], 'sub screen shows BG1 too');
+  // Color math reaches the even half-pixels too: with the fixed color ...
+  Object.assign(p.colorMath, { layers: LAYER.BG1, subScreen: false, subtract: false, half: false });
+  p.fixedColor = 0x0020;
+  at = frame(c);
+  eq([at(0, 0), at(1, 0)], [1 | 0x20, 1 | 0x20], 'sub + fixed, main + fixed');
+  // ... and with the main color when math is on the sub screen (BG1 color 1 on both).
+  p.colorMath.subScreen = true;
+  at = frame(c);
+  eq([at(0, 0), at(1, 0)], [2, 2], 'sub + main, main + sub');
+  p.colorMath.layers = 0;
+  p.colorMath.subScreen = false;
+  p.fixedColor = FIXED;
   // Horizontal scroll counts pixels: 1 moves two half-pixels.
   p.bg[0].scrollX = 1;
   at = frame(c);
@@ -203,6 +222,21 @@ for (let k = 0; k < 6; k++) {
   eq(frame(n)(0, 0), 1);
 }
 
+// ---- pseudo hi-res with direct color: the sub half-pixels use it too ----
+{
+  // Mode 3 BG1 (8bpp) on both screens, no color math: each sub half-pixel shows the same
+  // BG1 pixel as its main half, so both take the direct color.
+  const c = setup({ hires: true });
+  const p = c.ppu;
+  p.mode = 3;
+  p.directColor = true;
+  p.subScreen = LAYER.BG1;
+  p.pseudoHires = true;
+  const at = frame(c);
+  ok(at(1, 0) !== 0, 'BG1 shows');
+  eq([at(0, 0), at(2, 0), at(4, 0)], [at(1, 0), at(3, 0), at(5, 0)], 'sub = main, direct');
+}
+
 // ---- modes 5 / 6 on a normal console: the main half-pixels ----
 {
   const c = setup();
@@ -217,7 +251,7 @@ for (let k = 0; k < 6; k++) {
   c.ppu.setHdma([{ line: 100, target: 'mode', mode: 5 }]);
   const at = frame(c);
   eq([at(0, 99), at(1, 99), at(9, 99)], [1, 1, 1], 'mode 1 above');
-  eq([at(0, 100), at(1, 100), at(9, 100)], [FIXED, 1, 2], 'mode 5 below');
+  eq([at(0, 100), at(1, 100), at(9, 100)], [0, 1, 2], 'mode 5 below (sub: CGRAM 0)');
 }
 
 // ---- render2d: the same pixels ----
