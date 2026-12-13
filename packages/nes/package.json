@@ -14,6 +14,10 @@
     "./render2d": {
       "types": "./dist/render2d.d.ts",
       "default": "./dist/render2d.js"
+    },
+    "./apu": {
+      "types": "./dist/apu.d.ts",
+      "default": "./dist/apu.js"
     }
   },
   "files": [

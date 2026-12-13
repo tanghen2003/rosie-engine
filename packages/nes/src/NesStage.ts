@@ -18,9 +18,12 @@
 //   a sprite in front that it overlaps. Otherwise: picked line by line as the PPU does
 //   (nesSpriteLine) into two IndexedImages the size of the picture, one in front of the
 //   background and one behind it.
-// - Colours: one Palette of the 32 palette RAM entries through the system palette.
+// - Colours: one Palette of the 32 palette RAM entries through the system palette, with the
+//   mask's greyscale and emphasis (maskedColor).
 // - Sprite-0 hit: found while picking sprites, against the background's own pixels (the
 //   same tiles and scroll the tilemap draws), with PpuRenderer's rules; in sprite0Hit.
+// - Line writes (mask, pattern table or palette from a line on): the whole frame is picked
+//   line by line instead (NesLineDraw, in NesStageLines).
 //
 // The Stage must be the PPU's size. drawTo sets the Stage's view to (0, 0) and its clip
 // to the whole picture; commands go at layers base - 2 .. base + 1 (base 0 by default).
@@ -36,6 +39,8 @@ import {
 } from '@rosie-engine/render2d';
 import { VirtualPpu } from './VirtualPpu.js';
 import { chrTileset, tileFrame } from './NesAssets.js';
+import { maskedColor } from './NesEmphasis.js';
+import { NesLineDraw } from './NesStageLines.js';
 import {
   PpuRenderOptions,
   newSpriteLine,
@@ -81,6 +86,8 @@ class NesStageDraw {
   decodedPages = 0;
   // How the last drawTo drew sprites: one image each, picked line by line, or none.
   spritePath: 'images' | 'lines' | 'none' = 'none';
+  // The translator for frames with line writes, made when first needed.
+  private lines: NesLineDraw | null = null;
 
   draw(ppu: VirtualPpu, system: readonly Rgb[], stage: Stage, o: NesStageOptions = {}): void {
     const W = ppu.width,
@@ -90,8 +97,12 @@ class NesStageDraw {
     const base = o.layer ?? 0;
     stage.view();
     stage.clip();
+    if (ppu.lineWrites.length) {
+      this.drawLines(ppu, system, stage, o, base);
+      return;
+    }
     for (let i = 0; i < 32; i++) {
-      const c = system[ppu.palette[i]! & 0x3f]!,
+      const c = maskedColor(system, ppu.palette[i]!, ppu.mask),
         v = rgba(c[0]!, c[1]!, c[2]!);
       if (this.palette.get(i) !== v) this.palette.set(i, v);
     }
@@ -119,6 +130,21 @@ class NesStageDraw {
     if (this.spriteCommands(ppu, stage, perLine, base, bgOpaque)) return;
     this.spritePath = 'lines';
     this.spriteImages(ppu, stage, perLine, base, bgOpaque);
+  }
+
+  // A frame with line writes: everything picked line by line (NesLineDraw).
+  private drawLines(
+    ppu: VirtualPpu,
+    system: readonly Rgb[],
+    stage: Stage,
+    o: NesStageOptions,
+    base: number,
+  ): void {
+    this.lines ??= new NesLineDraw();
+    this.lines.draw(ppu, system, stage, spritesPerLineLimit(o.spriteLimit ?? true), base, o);
+    this.droppedSprites = this.lines.droppedSprites;
+    this.sprite0Hit = this.lines.sprite0Hit;
+    this.spritePath = 'lines';
   }
 
   // The background: pages per scroll band, or one tilemap for a per-line effect.

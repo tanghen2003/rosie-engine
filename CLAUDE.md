@@ -49,6 +49,7 @@ npm run check      # the same with the golden tapes (~35 s): once, before commit
 npm test           # tsc -b, every suite in parallel (tests/run.mjs --games), API check
 node tests/synthetic/<name>.test.mjs   # one suite (after tsc -b): the quickest loop
 npm run api        # regenerate api/*.api.md after a deliberate API change
+npm run test:browsers # golden tapes in Chromium, Firefox, WebKit (Playwright; ~2.5 min)
 npm run coverage   # c8: lines 95, branches 90, functions 90 (currently ~99 / ~96)
 npm run format     # prettier
 npm run build:game / build:saltwind / build:glowmoth / build:firefly   # esbuild bundles into dist-web/

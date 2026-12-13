@@ -19,7 +19,17 @@
 // - HDMA: scroll as lineScrollX / Y, Mode 7 matrices as affineLines, CGRAM writes as
 //   paletteLines, the fixed colour and brightness per row, window spans per row; main /
 //   sub screen changes split a layer's commands into runs of rows (clips).
-// Tiles are decoded again when the VRAM revision changes, maps when their cells change.
+// Tiles are decoded again when the VRAM revision changes, maps when their cells change
+// (SnesStageTiles); HDMA becomes per-row values in SnesStageRows.
+// Direct color on mode 3 draws BG1 as one map per palette-bit value (each with its own
+// palette), and HDMA 'mode' / 'bgRegs' switches draw each run of rows with its own maps: a
+// frame may then use more than four maps, which STYLE_SNES_STRICT's backgroundLayers
+// reports although the console has four layers.
+// A hi-res or interlace PPU, or a frame with a row in mode 5 / 6, is drawn as the
+// reference renderer's frame, one true-color image: the Stage cannot interleave main and
+// sub screen half-pixels.
+// Modes 2 and 4 (offset-per-tile) draw BG1 / BG2 as per-line planes (SnesStageOpt) with the
+// renderer's own line function, since a tilemap scrolls per row, not per 8-pixel column.
 // Known difference: with mosaic, a change by HDMA of a mosaic layer's scroll or Mode 7
 // matrix inside a mosaic block (or a main / sub change there) can show different rows.
 //
@@ -29,32 +39,28 @@
 import {
   Stage,
   IndexedImage,
+  Image2d,
   Palette,
-  TileMap,
-  Tileset,
   WindowUse,
-  rgba,
-  tileset,
-  tileMap,
-  tileAttr,
   paletteLines,
 } from '@rosie-engine/render2d';
-import { VirtualSnesPpu, LayerWindow, mapEntries } from './VirtualSnesPpu.js';
-import { expand5 } from './SnesColor.js';
+import { VirtualSnesPpu, LayerWindow } from './VirtualSnesPpu.js';
+import { s13, clip10 } from './SnesBgLine.js';
+import { Rows, RowSegment, stageRows, rgb555 } from './SnesStageRows.js';
+import { cachedDepth, layerBpp } from './SnesLineRegs.js';
+import { directColor } from './SnesColorMath.js';
+import { SnesStageTiles } from './SnesStageTiles.js';
+import { OptPlane, SnesStageOpt } from './SnesStageOpt.js';
 import {
+  SnesRenderer,
   SnesRenderOptions,
-  snesDepthTable,
-  SNES_LAYER_BPP,
   snesLineLimits,
   snesSpriteLine,
   newSnesSpriteLine,
 } from './SnesRenderer.js';
+import { newSnesSpriteFlags, resetSnesSpriteFlags, setSnesSpriteFlags } from './SnesSpriteLine.js';
 
 type SnesStageOptions = Omit<SnesRenderOptions, 'colors'> & { layer?: number };
-
-const rgb555 = (c: number) => rgba(expand5(c), expand5(c >> 5), expand5(c >> 10));
-const s13 = (v: number) => ((v & 0x1fff) ^ 0x1000) - 0x1000;
-const clip10 = (v: number) => (v & 0x2000 ? v | ~0x3ff : v & 0x3ff);
 
 function windowUse(w: LayerWindow): WindowUse | undefined {
   if (!w.w1 && !w.w2) return undefined;
@@ -64,20 +70,6 @@ function windowUse(w: LayerWindow): WindowUse | undefined {
     logic: w.logic,
   };
 }
-
-// The registers HDMA can change, one value per picture row.
-type Rows = {
-  scrollX: Int32Array[];
-  scrollY: Int32Array[];
-  fixed: number[];
-  bright: number[];
-  main: Uint8Array;
-  sub: Uint8Array;
-  matrices: [number, number, number, number][] | null;
-  spans: [{ left: number; right: number }[], { left: number; right: number }[]];
-  backdrop: Uint16Array;
-  cgram: { line: number; index: number; color: number }[];
-};
 
 // The tilemap options every BG layer of one draw shares.
 type LayerCommon = {
@@ -95,22 +87,40 @@ type DrawState = {
   rows: Rows;
   lines: ReturnType<typeof paletteLines> | undefined;
   depth: Int8Array;
+  // The rows being drawn (one HDMA mode segment) and its registers.
+  seg: RowSegment;
   base: number;
   hide: number;
   useSub: boolean;
+  // Offset-per-tile planes, filled at the first mode 2 / 4 run of the frame.
+  opt?: OptPlane[];
 };
+
+// Whether any row is in mode 5 or 6: the PPU's mode or an HDMA 'mode' write.
+function usesHiResMode(ppu: VirtualSnesPpu): boolean {
+  if (ppu.mode === 5 || ppu.mode === 6) return true;
+  return ppu.hdma.some((w) => w.target === 'mode' && (w.mode === 5 || w.mode === 6));
+}
 
 class SnesStageDraw {
   // Sprites and slivers dropped by the per-line limits in the last drawTo.
   droppedSprites = 0;
+  // The hardware's range over / time over flags for the last draw (as SnesRenderer's).
+  readonly spriteFlags = newSnesSpriteFlags();
   private readonly palette = new Palette(new Array<number>(256).fill(0));
-  private readonly tiles = new Map<string, { revision: number; tiles: Tileset }>();
-  private readonly maps: (TileMap | null)[] = [null, null, null, null];
-  private mode7: { revision: number; tiles: Tileset; map: TileMap } | null = null;
+  private readonly vramTiles = new SnesStageTiles(this.palette);
   private planes: IndexedImage[] = [];
   private readonly line = newSnesSpriteLine();
+  private readonly direct: (Palette | undefined)[] = [];
+  private readonly optPlanes = new SnesStageOpt();
+  private hiresRenderer: SnesRenderer | null = null;
+  private hiresImage: Image2d | null = null;
 
   draw(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions = {}): void {
+    if (ppu.hires || ppu.interlace || usesHiResMode(ppu)) {
+      this.rendererFrame(ppu, stage, o);
+      return;
+    }
     const W = ppu.width,
       H = ppu.height;
     if (stage.width !== W || stage.height !== H)
@@ -121,22 +131,55 @@ class SnesStageDraw {
       const v = rgb555(ppu.cgram[i]!);
       if (this.palette.get(i) !== v) this.palette.set(i, v);
     }
-    const rows = this.rows(ppu);
+    const rows = stageRows(ppu);
     const math = ppu.colorMath;
     const d: DrawState = {
       ppu,
       stage,
       rows,
       lines: rows.cgram.length ? paletteLines(rows.cgram) : undefined,
-      depth: snesDepthTable(ppu.mode, ppu.bg3Priority),
+      depth: cachedDepth(ppu.mode, ppu.bg3Priority, ppu.extBg),
+      seg: rows.segments[0]!,
       base: o.layer ?? 0,
       hide: o.hideLayers ?? 0,
       useSub: math.subScreen && math.layers !== 0,
     };
     this.composite(d);
     this.backdrop(d);
-    this.backgrounds(d);
-    this.sprites(d, o);
+    const used = this.spritePlanes(d, o);
+    // Backgrounds and sprites per run of rows with one BG mode (one run without HDMA
+    // 'mode' / 'bgRegs' writes).
+    for (const seg of rows.segments) {
+      d.seg = seg;
+      d.depth = cachedDepth(seg.mode, seg.bg3Priority, ppu.extBg);
+      this.backgrounds(d);
+      this.sprites(d, used);
+    }
+  }
+
+  // A hi-res or interlace PPU, or rows in modes 5 / 6 (which compose in half-pixels, even
+  // on a normal-width picture): the reference renderer's frame as one true-color image, as
+  // the Stage's composite works in whole pixels and whole rows.
+  private rendererFrame(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions): void {
+    const W = ppu.hires ? ppu.width * 2 : ppu.width,
+      H = ppu.interlace ? ppu.height * 2 : ppu.height;
+    if (stage.width !== W || stage.height !== H)
+      throw new RangeError(`the Stage is ${stage.width}x${stage.height}, the PPU ${W}x${H}`);
+    stage.view();
+    stage.clip();
+    stage.composite({ math: null, brightness: 15 });
+    const r = (this.hiresRenderer ??= new SnesRenderer());
+    if (this.hiresImage?.width !== W || this.hiresImage.height !== H)
+      this.hiresImage = new Image2d(W, H);
+    const img = this.hiresImage;
+    const bytes = new Uint8ClampedArray(img.pixels.buffer, img.pixels.byteOffset, W * H * 4);
+    r.render(ppu, bytes, o);
+    this.droppedSprites = r.droppedSprites;
+    resetSnesSpriteFlags(this.spriteFlags, ppu.height);
+    this.spriteFlags.lines.set(r.spriteFlags.lines);
+    this.spriteFlags.rangeOver = r.spriteFlags.rangeOver;
+    this.spriteFlags.timeOver = r.spriteFlags.timeOver;
+    stage.image(img.frame(), 0, 0, { layer: o.layer ?? 0, live: true, sprite: false });
   }
 
   // Composite: math, brightness, colour window, spans.
@@ -177,12 +220,11 @@ class SnesStageDraw {
     }
   }
 
-  // Draws `add` once per run of rows where the layer is on the same screens, with each
-  // screen's window.
+  // Draws `add` once per run of rows (inside d.seg) where the layer is on the same screens,
+  // with each screen's window.
   private perScreens(d: DrawState, bit: number, add: (o: object) => void): void {
     const { ppu, stage, rows, hide, useSub } = d;
     const W = ppu.width,
-      H = ppu.height,
       win = ppu.window,
       math = ppu.colorMath;
     const use = windowUse(win.layers[31 - Math.clz32(bit)]!);
@@ -190,10 +232,11 @@ class SnesStageDraw {
       subWin = win.sub & bit ? use : undefined;
     const on = (y: number) =>
       hide & bit ? 0 : (rows.main[y]! & bit ? 1 : 0) | (useSub && rows.sub[y]! & bit ? 2 : 0);
-    for (let y0 = 0; y0 < H;) {
+    const end = d.seg.y1;
+    for (let y0 = d.seg.y0; y0 < end;) {
       const s = on(y0);
       let y1 = y0 + 1;
-      while (y1 < H && on(y1) === s) y1++;
+      while (y1 < end && on(y1) === s) y1++;
       if (s) {
         stage.clip(0, y0, W, y1 - y0);
         const m = (math.layers & bit) !== 0;
@@ -210,8 +253,14 @@ class SnesStageDraw {
 
   // Backgrounds: one tilemap per BG the mode has, or the Mode 7 plane.
   private backgrounds(d: DrawState): void {
-    const { ppu, stage, rows, depth } = d;
-    const bpp = SNES_LAYER_BPP[ppu.mode];
+    const { ppu, stage, rows, depth, seg } = d;
+    const bpp = layerBpp(seg.mode, ppu.extBg);
+    // Direct color: BG1's 8bpp tiles take their colors from the pixel and palette bits.
+    const direct = ppu.directColor && bpp[0] === 8;
+    if (seg.mode === 2 || seg.mode === 4) {
+      this.optLayers(d);
+      return;
+    }
     const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
     for (let l = 0; l < 4; l++) {
       if (!bpp[l]) continue;
@@ -223,35 +272,69 @@ class SnesStageDraw {
         parallax: 0,
         mosaic: layer.mosaic ? mosaic : 1,
       };
-      if (ppu.mode === 7) {
-        this.mode7Layer(d, common);
+      if (seg.mode === 7) {
+        if (direct && l === 0) common.palette = this.directPalette(0);
+        if (direct && l === 0) common.paletteLines = undefined;
+        this.mode7Layer(d, common, l);
         continue;
       }
-      const tiles = this.bgTiles(ppu, layer.chars, bpp[l]!),
-        map = this.bgMap(ppu, l, bpp[l]!);
+      const tiles = this.vramTiles.bgTiles(ppu, seg.bg[l]!.chars, bpp[l]!);
       const front = depth[l * 2 + 1]!;
-      this.perScreens(d, 1 << l, (s) =>
-        stage.tilemap(tiles, map, {
-          ...common,
-          ...s,
-          paletteSize: bpp[l] === 2 ? 4 : bpp[l] === 4 ? 16 : 256,
-          paletteOffset: ppu.mode === 0 ? l * 32 : 0,
-          frontLayer: d.base + front,
-          lineScrollX: rows.scrollX[l],
-          lineScrollY: rows.scrollY[l],
-        }),
-      );
+      // One map, or with direct color one per palette-bit value (each its own palette).
+      for (const part of direct && l === 0 ? [0, 1, 2, 3, 4, 5, 6, 7] : [-1]) {
+        const map = this.vramTiles.bgMap(ppu, l, bpp[l]!, seg.bg[l]!.tilemap, part);
+        if (!map) continue;
+        const palette = part >= 0 ? this.directPalette(part) : common.palette;
+        this.perScreens(d, 1 << l, (s) =>
+          stage.tilemap(tiles, map, {
+            ...common,
+            ...s,
+            palette,
+            paletteLines: part >= 0 ? undefined : common.paletteLines,
+            paletteSize: bpp[l] === 2 ? 4 : bpp[l] === 4 ? 16 : 256,
+            paletteOffset: seg.mode === 0 ? l * 32 : 0,
+            frontLayer: d.base + front,
+            lineScrollX: rows.scrollX[l],
+            lineScrollY: rows.scrollY[l],
+          }),
+        );
+      }
     }
   }
 
-  // Mode 7: an affine tilemap of the 128x128 plane, the registers as its matrix.
-  private mode7Layer(d: DrawState, common: LayerCommon): void {
+  // Modes 2 and 4: BG1 / BG2 as per-line planes (SnesStageOpt), at their depths.
+  private optLayers(d: DrawState): void {
+    d.opt ??= this.optPlanes.fill(d.ppu, this.palette);
+    for (const p of d.opt)
+      this.perScreens(d, 1 << p.layer, (s) =>
+        d.stage.image(p.image.frame(), 0, 0, {
+          ...s,
+          layer: d.base + d.depth[p.layer * 2 + p.prio]!,
+          palette: p.part >= 0 ? this.directPalette(p.part) : this.palette,
+          paletteLines: p.part >= 0 ? undefined : d.lines,
+          live: true,
+          sprite: false,
+        }),
+      );
+  }
+
+  // Mode 7: an affine tilemap of the 128x128 plane, the registers as its matrix. BG2
+  // (EXTBG, l = 1) is the same plane twice: pixels with bit 7 clear at BG2's low depth,
+  // those with it set at its high depth.
+  private mode7Layer(d: DrawState, common: LayerCommon, l: number): void {
+    for (const ext of l === 0 ? ([0] as const) : ([1, 2] as const)) {
+      const layer = l === 0 ? common.layer : d.base + d.depth[2 + ext - 1]!;
+      this.mode7Plane(d, { ...common, layer }, l, ext);
+    }
+  }
+
+  private mode7Plane(d: DrawState, common: LayerCommon, l: number, ext: 0 | 1 | 2): void {
     const { ppu, stage, rows } = d;
     const m = ppu.mode7,
       cx = s13(m.centerX),
       cy = s13(m.centerY);
-    const plane = this.mode7Plane(ppu);
-    this.perScreens(d, 1, (s) =>
+    const plane = this.vramTiles.mode7Plane(ppu, ext);
+    this.perScreens(d, 1 << l, (s) =>
       stage.tilemap(plane.tiles, plane.map, {
         ...common,
         ...s,
@@ -276,8 +359,7 @@ class SnesStageDraw {
   }
 
   // Sprites: planes per priority and colour-math eligibility.
-  private sprites(d: DrawState, o: SnesStageOptions): void {
-    const used = this.spritePlanes(d, o);
+  private sprites(d: DrawState, used: boolean[]): void {
     for (let k = 0; k < 8; k++) {
       if (!used[k]) continue;
       const mathOk = (k & 1) === 1;
@@ -295,6 +377,17 @@ class SnesStageDraw {
     }
   }
 
+  // The 256 direct colors for palette bits `p`, made once.
+  private directPalette(p: number): Palette {
+    let pal = this.direct[p];
+    if (!pal) {
+      const colors = new Array<number>(256);
+      for (let v = 0; v < 256; v++) colors[v] = rgb555(directColor(v, p));
+      pal = this.direct[p] = new Palette(colors);
+    }
+    return pal;
+  }
+
   // Picks the sprites line by line into the eight planes (priority x palettes 0-3 / 4-7).
   // Gives which planes have any pixel.
   private spritePlanes(d: DrawState, o: SnesStageOptions): boolean[] {
@@ -302,6 +395,7 @@ class SnesStageDraw {
     const W = ppu.width,
       H = ppu.height;
     this.droppedSprites = 0;
+    resetSnesSpriteFlags(this.spriteFlags, H);
     const limits = snesLineLimits(o.spriteLimit ?? true);
     if (this.planes.length === 0 || this.planes[0]!.width !== W || this.planes[0]!.height !== H)
       this.planes = Array.from(
@@ -311,9 +405,14 @@ class SnesStageDraw {
     const used = new Array<boolean>(8).fill(false);
     for (const p of this.planes) p.indices.fill(0);
     const sp = this.line;
-    for (let y = 0; y < H; y++) {
-      if (!((rows.main[y]! | rows.sub[y]!) & ~hide & 16)) continue;
-      this.droppedSprites += snesSpriteLine(ppu, y, limits, W, sp);
+    // As SnesRenderer: sprites are evaluated on every line out of force blank, shown or
+    // not (the flags); drawn and counted only where shown at a brightness above 0.
+    for (let y = 0; y < H && !ppu.forceBlank; y++) {
+      const on = rows.main[y]! | rows.sub[y]!;
+      const dropped = snesSpriteLine(ppu, y, limits, W, sp, o.spriteDropOrder);
+      setSnesSpriteFlags(this.spriteFlags, y, sp.flags);
+      if (!(on & 16) || on & hide & 16 || rows.bright[y] === 0) continue;
+      this.droppedSprites += dropped;
       for (let x = 0; x < W; x++) {
         const c = sp.index[x]!;
         if (!c) continue;
@@ -323,163 +422,6 @@ class SnesStageDraw {
       }
     }
     return used;
-  }
-
-  // Applies HDMA row by row, as SnesRenderer does.
-  private rows(ppu: VirtualSnesPpu): Rows {
-    const H = ppu.height;
-    const r: Rows = {
-      scrollX: [0, 1, 2, 3].map(() => new Int32Array(H)),
-      scrollY: [0, 1, 2, 3].map(() => new Int32Array(H)),
-      fixed: [],
-      bright: [],
-      main: new Uint8Array(H),
-      sub: new Uint8Array(H),
-      matrices: null,
-      spans: [[], []],
-      backdrop: new Uint16Array(H),
-      cgram: [],
-    };
-    const scroll = ppu.bg.map((l) => [l.scrollX, l.scrollY]);
-    let fixed = ppu.fixedColor,
-      bright = ppu.brightness,
-      main = ppu.mainScreen,
-      sub = ppu.subScreen,
-      cg0 = ppu.cgram[0]!;
-    const m7: [number, number, number, number] = [
-      ppu.mode7.a,
-      ppu.mode7.b,
-      ppu.mode7.c,
-      ppu.mode7.d,
-    ];
-    const spans = ppu.window.spans.map((s) => ({ ...s }));
-    const hdma = ppu.hdma;
-    const matrices: [number, number, number, number][] = [];
-    let h = 0,
-      m7Changed = false;
-    for (let y = 0; y < H; y++) {
-      for (; h < hdma.length && hdma[h]!.line <= y; h++) {
-        const w = hdma[h]!;
-        if (w.target === 'scroll') scroll[w.bg] = [w.x, w.y];
-        else if (w.target === 'fixedColor') fixed = w.color & 0x7fff;
-        else if (w.target === 'brightness') bright = w.value;
-        else if (w.target === 'mode7') {
-          m7[0] = w.a;
-          m7[1] = w.b;
-          m7[2] = w.c;
-          m7[3] = w.d;
-          m7Changed = true;
-        } else if (w.target === 'cgram') {
-          r.cgram.push({ line: y, index: w.index, color: rgb555(w.color & 0x7fff) });
-          if (w.index === 0) cg0 = w.color & 0x7fff;
-        } else if (w.target === 'mainScreen') main = w.mask;
-        else if (w.target === 'subScreen') sub = w.mask;
-        else spans[w.window] = { left: w.left, right: w.right };
-      }
-      for (let l = 0; l < 4; l++) {
-        r.scrollX[l]![y] = scroll[l]![0]!;
-        r.scrollY[l]![y] = scroll[l]![1]!;
-      }
-      r.fixed.push(fixed);
-      r.bright.push(bright);
-      r.main[y] = main;
-      r.sub[y] = sub;
-      matrices.push([m7[0], m7[1], m7[2], m7[3]]);
-      r.spans[0].push({ ...spans[0]! });
-      r.spans[1].push({ ...spans[1]! });
-      r.backdrop[y] = cg0;
-    }
-    if (m7Changed) r.matrices = matrices;
-    return r;
-  }
-
-  // A BG's 1024 tiles (32 per row) at a tile address and depth.
-  private bgTiles(ppu: VirtualSnesPpu, chars: number, bpp: number): Tileset {
-    const key = `${chars}:${bpp}`;
-    const hit = this.tiles.get(key);
-    if (hit && hit.revision === ppu.revisions.vram) return hit.tiles;
-    const img = new IndexedImage(256, 256, undefined, { palette: this.palette });
-    const vram = ppu.vram,
-      px = img.indices,
-      words = bpp * 4;
-    for (let t = 0; t < 1024; t++) {
-      const base = (chars + t * words) & 0x7fff,
-        ox = (t & 31) * 8,
-        oy = (t >> 5) * 8;
-      for (let ty = 0; ty < 8; ty++)
-        for (let x = 0; x < 8; x++) {
-          const bit = 7 - x;
-          let c = 0;
-          for (let pair = 0; pair < bpp >> 1; pair++) {
-            const w = vram[(base + pair * 8 + ty) & 0x7fff]!;
-            c |= ((w >> bit) & 1) << (pair * 2);
-            c |= ((w >> (bit + 8)) & 1) << (pair * 2 + 1);
-          }
-          px[(oy + ty) * 256 + ox + x] = c;
-        }
-    }
-    const tiles = tileset(img, 8);
-    this.tiles.set(key, { revision: ppu.revisions.vram, tiles });
-    return tiles;
-  }
-
-  // A BG's map in 8x8 cells (16x16 tiles as four cells), kept while it is unchanged.
-  private bgMap(ppu: VirtualSnesPpu, l: number, bpp: number): TileMap {
-    const layer = ppu.bg[l]!,
-      big = layer.bigTiles ? 2 : 1;
-    const [columns, rowsN] = mapEntries(layer.mapSize);
-    const cw = columns * big,
-      ch = rowsN * big;
-    const tiles = new Uint16Array(cw * ch),
-      attrs = new Uint8Array(cw * ch);
-    const vram = ppu.vram;
-    for (let row = 0; row < rowsN; row++)
-      for (let col = 0; col < columns; col++) {
-        const e = vram[ppu.mapAddress(l, col, row)]!;
-        const flipX = (e & 0x4000) !== 0,
-          flipY = (e & 0x8000) !== 0;
-        const a = tileAttr({
-          palette: bpp === 8 ? 0 : (e >> 10) & 7,
-          flipX,
-          flipY,
-          front: (e & 0x2000) !== 0,
-        });
-        for (let dy = 0; dy < big; dy++)
-          for (let dx = 0; dx < big; dx++) {
-            const t =
-              (e & 0x3ff) + (big === 2 ? (flipX ? 1 - dx : dx) + 16 * (flipY ? 1 - dy : dy) : 0);
-            const i = (row * big + dy) * cw + col * big + dx;
-            tiles[i] = (t & 0x3ff) + 1;
-            attrs[i] = a;
-          }
-      }
-    const m = this.maps[l];
-    if (
-      m &&
-      m.width === cw &&
-      m.height === ch &&
-      m.tiles.every((v, i) => v === tiles[i]) &&
-      m.attrs.every((v, i) => v === attrs[i])
-    )
-      return m;
-    return (this.maps[l] = tileMap(cw, ch, tiles, attrs));
-  }
-
-  // The Mode 7 plane: 256 tiles of 8x8 (pixel bytes) and the 128x128 map (map bytes).
-  private mode7Plane(ppu: VirtualSnesPpu): { tiles: Tileset; map: TileMap } {
-    if (this.mode7 && this.mode7.revision === ppu.revisions.vram) return this.mode7;
-    const vram = ppu.vram;
-    const img = new IndexedImage(8, 8 * 256, undefined, { palette: this.palette });
-    for (let i = 0; i < 256 * 64; i++) img.indices[i] = vram[i]! >> 8;
-    const ids = new Uint16Array(128 * 128);
-    for (let i = 0; i < ids.length; i++) ids[i] = (vram[i]! & 0xff) + 1;
-    const plane = {
-      revision: ppu.revisions.vram,
-      tiles: tileset(img, 8),
-      map: tileMap(128, 128, ids),
-    };
-    this.mode7 = plane;
-    return plane;
   }
 }
 
