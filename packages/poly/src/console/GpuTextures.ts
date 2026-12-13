@@ -59,15 +59,7 @@ class GpuTextures {
   private readTexels(v: Place, depth: number, rowTexels: number, rows: number) {
     const u = this.vram.units,
       n = rowTexels * rows;
-    if (depth === 15) {
-      const out = new Uint16Array(n);
-      for (let y = 0; y < rows; y++)
-        out.set(
-          u.subarray((v.y + y) * VRAM_WIDTH + v.x, (v.y + y) * VRAM_WIDTH + v.x + rowTexels),
-          y * rowTexels,
-        );
-      return out;
-    }
+    if (depth === 15) return this.vram.read(v.x, v.y, rowTexels, rows);
     const out = new Uint8Array(n),
       per = depth === 4 ? 4 : 2,
       bits = 16 / per,

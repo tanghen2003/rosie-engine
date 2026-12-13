@@ -10,6 +10,8 @@
 //   page, so it can repeat (a texture window).
 // - A color table (CLUT) is 16 or 256 units on one row, x a multiple of 16. Tables are
 //   placed from the bottom row up; textures sharing a table share its place.
+// - A texture that already has a place (`vram`) keeps it: the layout checks that it lies
+//   inside one page and overlaps nothing else.
 // Placement is first fit in a fixed order, so the same calls always give the same layout.
 import { PolyTexture } from './PolyTypes.js';
 
@@ -80,6 +82,10 @@ class VramLayout {
       rows = Math.ceil(tex.texels.length / rowTexels);
     if (rowTexels > PAGE_TEXELS || rows > PAGE_TEXELS)
       throw new RangeError(`VRAM: a ${rowTexels}x${rows} texture is larger than a texture page`);
+    if (tex.vram) {
+      this.keep(tex, rowTexels, rows, depth);
+      return tex;
+    }
     let t = this.texelPlaces.get(tex.texels) ?? null;
     if (!t) {
       t = this.findTexels(rowTexels, rows, depth, tex);
@@ -97,6 +103,34 @@ class VramLayout {
       this.clutPlaces.set(tex.clut, c);
     }
     return { ...tex, vram: { x: t.x, y: t.y, clutX: c.x, clutY: c.y } };
+  }
+
+  // Takes a texture's own place: inside VRAM and one page, its table on a 16-unit
+  // boundary, neither over anything else (places already taken by the same texels or
+  // table are shared).
+  private keep(tex: PolyTexture, w: number, h: number, depth: number): void {
+    const { x, y, clutX, clutY } = tex.vram!,
+      uw = unitsFor(w, depth),
+      px = x - (x % PAGE_UNITS),
+      py = y < 256 ? 0 : 256,
+      at = `a ${w}x${h} texture at ${x},${y}`;
+    if (x - px + uw > unitsFor(PAGE_TEXELS, depth) || y - py + h > PAGE_TEXELS)
+      throw new RangeError(`VRAM: ${at} crosses a texture page`);
+    const t = this.texelPlaces.get(tex.texels);
+    if (!t || t.x !== x || t.y !== y) {
+      if (!this.reserve('texture', x, y, uw, h, tex))
+        throw new RangeError(`VRAM: ${at} overlaps something else`);
+      this.texelPlaces.set(tex.texels, { x, y });
+    }
+    if (depth === 15) return;
+    const n = depth === 4 ? 16 : 256,
+      c = this.clutPlaces.get(tex.clut);
+    if (c && c.x === clutX && c.y === clutY) return;
+    if (clutX % 16 || !this.reserve('clut', clutX, clutY, n, 1, tex.clut))
+      throw new RangeError(
+        `VRAM: a ${n}-color table at ${clutX},${clutY} overlaps or is misaligned`,
+      );
+    this.clutPlaces.set(tex.clut, { x: clutX, y: clutY });
   }
 
   // Bytes used by kind, free, and the texture pages in use.
@@ -150,7 +184,7 @@ class VramLayout {
     source?: VramArea['source'],
   ): boolean {
     if (x < 0 || y < 0 || x + w > VRAM_WIDTH || y + h > VRAM_HEIGHT) return false;
-    if (!this.free(x, y, w, h)) return false;
+    if (this.blocked(x, y, w, h) >= 0) return false;
     this.areas.push(source ? { kind, x, y, w, h, source } : { kind, x, y, w, h });
     const id = this.areas.length,
       c0 = Math.floor(x / CELL),
@@ -159,12 +193,18 @@ class VramLayout {
     return true;
   }
 
-  private free(x: number, y: number, w: number, h: number): boolean {
+  // The rightmost taken cell column in the area, or -1 when it is all free.
+  private blocked(x: number, y: number, w: number, h: number): number {
     const c0 = Math.floor(x / CELL),
       c1 = Math.ceil((x + w) / CELL);
+    let worst = -1;
     for (let r = y; r < y + h; r++)
-      for (let c = c0; c < c1; c++) if (this.cells[r * COLS + c]) return false;
-    return true;
+      for (let c = c1 - 1; c > worst && c >= c0; c--)
+        if (this.cells[r * COLS + c]) {
+          worst = c;
+          break;
+        }
+    return worst;
   }
 
   // The first free place for a texture inside one page, at a multiple of its size: pages
@@ -182,9 +222,14 @@ class VramLayout {
     for (const py of [0, 256])
       for (let px = 0; px + span <= VRAM_WIDTH; px += PAGE_UNITS)
         for (let oy = 0; oy + h <= PAGE_TEXELS; oy += ay)
-          for (let ox = 0; ox + uw <= span; ox += Math.max(ax, CELL))
-            if (this.reserve('texture', px + ox, py + oy, uw, h, tex))
+          for (let ox = 0, step = Math.max(ax, CELL); ox + uw <= span; ox += step) {
+            if (px + ox + uw > VRAM_WIDTH) break;
+            const b = this.blocked(px + ox, py + oy, uw, h);
+            if (b < 0 && this.reserve('texture', px + ox, py + oy, uw, h, tex))
               return { x: px + ox, y: py + oy };
+            // Every place up to the taken cell overlaps it too: go past it.
+            if (b >= 0) ox = Math.max(ox, Math.ceil(((b + 1) * CELL - px) / step) * step - step);
+          }
     return null;
   }
 

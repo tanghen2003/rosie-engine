@@ -22,7 +22,9 @@ import {
   ADPCM_BLOCK_BYTES,
   ADPCM_BLOCK_SAMPLES,
   ADPCM_END,
+  ADPCM_FILTERS,
   ADPCM_LOOP_START,
+  ADPCM_MAX_SHIFT,
   ADPCM_REPEAT,
   AdpcmSample,
 } from './BlockAdpcm.js';
@@ -83,6 +85,8 @@ class VirtualSpu {
   // Loaded sounds by name (content: not in snapshots).
   readonly sounds = new Map<string, SoundInfo>();
   private ram = 0;
+  // Counts calls that change the state; not part of it (not in snapshots).
+  private edits = 0;
   private s: SpuSnapshot = {
     version: SPU_SNAPSHOT_VERSION,
     frame: 0,
@@ -105,6 +109,11 @@ class VirtualSpu {
   get frame(): number {
     return this.s.frame;
   }
+  // A number that moves whenever the state changes (play, keyOff, stop, tick, setReverb,
+  // restore ...): a mixer mixes a frame again when it moved. Not saved in snapshots.
+  get changes(): number {
+    return this.edits;
+  }
   get voices(): readonly (Readonly<SpuVoice> | null)[] {
     return this.s.voices;
   }
@@ -124,6 +133,9 @@ class VirtualSpu {
     const d = sample.data;
     if (!d.length || d.length % ADPCM_BLOCK_BYTES)
       throw new RangeError(`sound ${name}: not whole blocks`);
+    for (let o = 0; o < d.length; o += ADPCM_BLOCK_BYTES)
+      if ((d[o]! & 15) > ADPCM_MAX_SHIFT || d[o]! >> 4 >= ADPCM_FILTERS)
+        throw new RangeError(`sound ${name}: block ${o / ADPCM_BLOCK_BYTES} has a bad header`);
     this.claim(d.length, `sound ${name}`);
     this.ram += d.length;
     const blocks = d.length / ADPCM_BLOCK_BYTES;
@@ -159,6 +171,7 @@ class VirtualSpu {
       if (this.ramUsed - old + r.bytes > this.soundRam) this.claim(r.bytes - old, 'the reverb');
     }
     this.s.reverb = r ? { ...r } : null;
+    this.edits++;
   }
 
   play(sound: string, o: SpuPlayOptions = {}): number {
@@ -170,6 +183,7 @@ class VirtualSpu {
     if (i < 0) return -1;
     this.s.keyed++;
     this.s.voices[i] = v;
+    this.edits++;
     const end = this.endFrame(v, info);
     this.s.last = { id: sound, end: Number.isFinite(end) ? end : null };
     return i;
@@ -193,11 +207,17 @@ class VirtualSpu {
 
   keyOff(voice: number): void {
     const v = this.s.voices[voice];
-    if (v && v.off === null) v.off = this.s.frame;
+    if (v && v.off === null) {
+      v.off = this.s.frame;
+      this.edits++;
+    }
   }
 
   stop(voice: number): void {
-    if (voice >= 0 && voice < SPU_VOICES) this.s.voices[voice] = null;
+    if (voice >= 0 && voice < SPU_VOICES && this.s.voices[voice]) {
+      this.s.voices[voice] = null;
+      this.edits++;
+    }
   }
 
   // The frame a voice falls silent: its sample's end (unless it loops) or its release's.
@@ -214,6 +234,7 @@ class VirtualSpu {
   tick(): void {
     const s = this.s;
     s.frame++;
+    this.edits++;
     if (s.music?.playing) s.music.position++;
     s.voices.forEach((v, i) => {
       if (v && s.frame >= this.endFrame(v, this.sounds.get(v.sound)!)) s.voices[i] = null;
@@ -253,6 +274,7 @@ class VirtualSpu {
       if (v && !this.sounds.has(v.sound))
         throw new RangeError(`sound unit snapshot: no sound ${v.sound}`);
     this.s = { ...s, version: SPU_SNAPSHOT_VERSION };
+    this.edits++;
   }
 }
 
