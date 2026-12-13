@@ -10,14 +10,18 @@
 // - Music and the effect each run on a chip of their own. Music channels the effect owns
 //   (mutedChannels) are silent but keep running; the effect's chip only plays its own
 //   channels. The two mixes are added, so the mixer's non-linearity applies per chip.
-// - Timing is locked to video frames: every frame is `samplesPerFrame` samples (800 by
-//   default, 48000 Hz at the nominal 60 fps), each sample the average of the chip's output
+// - Timing is locked to video frames: every frame is `samplesPerFrame` samples (by default
+//   800 at 60 fps for NTSC, 960 at 50 fps for PAL: 48000 Hz), each sample the average of the
+//   chip's output
 //   over its share of the frame's CPU cycles (29780.5 per NTSC frame). Frame f's writes
 //   happen at its first sample.
 // - Seeking (a new track, a jump in position) replays the score from the last keyframe
 //   (every 256 frames), so a position always gives the same samples, however it is reached.
-// Samples are 0..32767 (the chip's output is never negative); hosts remove the DC offset as
-// a TV's high-pass does.
+// - Each chip's output is taken relative to the same chip at power-on (every channel off,
+//   the triangle resting at level 15), so a chip that plays nothing adds 0: an effect does
+//   not shift the mix by the resting triangle's level when it starts and ends.
+// A triangle stopped mid-wave still holds its level, as on hardware; hosts remove that DC
+// offset as a TV's high-pass does.
 import { AudioCommandState } from '@rosie-engine/core';
 import { Apu2A03, ApuState, ApuTarget } from './Apu2A03.js';
 import { ApuRegion, FRAME_CYCLES_X2 } from './ApuTables.js';
@@ -69,6 +73,8 @@ class ScoreStream {
   private readonly keyframes = new Map<number, ApuState>();
   // The next frame to play.
   private frame = 0;
+  // The power-on chip's output for each mute mask: what silence is.
+  private readonly rest = new Int32Array(32);
 
   constructor(
     private readonly score: NesApuScore,
@@ -81,6 +87,8 @@ class ScoreStream {
     this.byFrame = scoreFrames(score, name);
     this.chip = new Apu2A03(region, memory);
     this.keyframes.set(0, structuredClone(this.chip.state));
+    const idle = new Apu2A03(region, memory);
+    for (let m = 0; m < 32; m++) this.rest[m] = idle.level(m);
   }
 
   // Plays frames from..from+count-1 into out[at..], adding to what is there.
@@ -110,12 +118,13 @@ class ScoreStream {
     this.applyWrites(f);
     const n = this.perFrame,
       x2 = this.cyclesX2;
+    const rest = this.rest[mute & 31]!;
     let g = f * n,
       c = Math.floor((x2 * g) / (2 * n));
     for (let i = 0; i < n; i++, g++) {
       const next = Math.floor((x2 * (g + 1)) / (2 * n));
       const sum = this.chip.run(next - c, mute);
-      if (out) out[at + i]! += Math.floor(sum / (next - c));
+      if (out) out[at + i]! += Math.floor(sum / (next - c)) - rest;
       c = next;
     }
     this.frame = f + 1;
@@ -148,8 +157,9 @@ class NesApuSynth {
     options: NesApuSynthOptions = {},
   ) {
     this.region = options.region ?? 'ntsc';
-    this.fps = options.fps ?? 60;
-    this.samplesPerFrame = options.samplesPerFrame ?? 800;
+    const pal = this.region === 'pal';
+    this.fps = options.fps ?? (pal ? 50 : 60);
+    this.samplesPerFrame = options.samplesPerFrame ?? (pal ? 960 : 800);
     if (this.region !== 'ntsc' && this.region !== 'pal')
       throw new RangeError(`region ${String(this.region)}`);
     if (!Number.isInteger(this.samplesPerFrame) || this.samplesPerFrame < 1)

@@ -126,7 +126,7 @@ function snapshotMask(m: PpuMask): PpuMask {
   const { greyscale, emphasis, ...s } = m;
   const out: PpuMask = s;
   if (greyscale) out.greyscale = true;
-  if (emphasis) out.emphasis = emphasis & 7;
+  if (emphasis! & 7) out.emphasis = emphasis! & 7;
   return out;
 }
 function restoreMask(m: PpuMask, s: PpuMask): void {
@@ -349,14 +349,17 @@ class VirtualPpu {
   // Replaces the splits. Lines must be increasing integers in 1..height-1; coordinates
   // wrap to the scroll plane like setScroll. Pass [] to clear. Splits persist until replaced.
   setScrollSplits(splits: readonly ScrollSplit[]): void {
+    this.splits = this.checkSplits(splits);
+  }
+
+  private checkSplits(splits: readonly ScrollSplit[]): ScrollSplit[] {
     let last = 0;
-    const next = splits.map((s) => {
+    return splits.map((s) => {
       if (!Number.isInteger(s.line) || s.line <= last || s.line >= this.height)
         throw new RangeError(`scroll split lines must increase within 1..${this.height - 1}`);
       last = s.line;
       return { line: s.line, x: wrap(s.x, this.planeWidth), y: wrap(s.y, SCROLL_PLANE_HEIGHT) };
     });
-    this.splits = next;
   }
 
   // Background scroll in effect on a scanline.
@@ -378,10 +381,14 @@ class VirtualPpu {
   // Replaces the line writes: each from the start of its line (1..height-1, not
   // decreasing) to the end of the frame. Pass [] to clear. They persist until replaced.
   setLineWrites(writes: readonly PpuLineWrite[]): void {
-    if (!writes.length) this.writes = [];
-    else if (!this.lineSupport)
+    this.writes = this.checkLineWrites(writes);
+  }
+
+  private checkLineWrites(writes: readonly PpuLineWrite[]): PpuLineWrite[] {
+    if (!writes.length) return [];
+    if (!this.lineSupport)
       throw new RangeError('line writes need the PPU option lineWrites: NES_LINE_WRITES');
-    else this.writes = this.lineSupport.check(writes, this.height, this.chrBanks);
+    return this.lineSupport.check(writes, this.height, this.chrBanks);
   }
 
   // A new cursor over the line writes, for renderers; null without the lineWrites option.
@@ -416,20 +423,10 @@ class VirtualPpu {
     return s;
   }
 
+  // Checks the whole snapshot before it changes anything: a refused one leaves the PPU as
+  // it was.
   restore(s: PpuSnapshot): void {
-    const width = s.width ?? PPU_WIDTH,
-      height = s.height ?? PPU_HEIGHT;
-    if (width !== this.width || height !== this.height)
-      throw new RangeError(
-        `PPU snapshot is ${width}x${height}, this PPU ${this.width}x${this.height}`,
-      );
-    if (s.chr.length !== 8192 || s.vram.length !== this.vram.length || s.palette.length !== 32)
-      throw new RangeError('invalid PPU snapshot');
-    if (s.oam.length !== 256) throw new RangeError('invalid PPU snapshot');
-    if ((this.wide && s.oamXHigh?.length !== 64) || (this.tall && s.oamYHigh?.length !== 64))
-      throw new RangeError('invalid PPU snapshot');
-    if (!s.chrBanks !== !this.chrBanks)
-      throw new RangeError(`PPU snapshot ${s.chrBanks ? 'has' : 'has no'} CHR ROM banks`);
+    const { splits, writes } = this.checkSnapshot(s);
     this.chr.set(s.chr);
     if (s.chrBanks) this.chrBanks!.restore(s.chrBanks, this.chr);
     this.vram.set(s.vram);
@@ -444,12 +441,34 @@ class VirtualPpu {
     restoreMask(this.mask, s.mask);
     this.scrollX = s.scrollX;
     this.scrollY = s.scrollY;
-    this.setScrollSplits(s.scrollSplits ?? []);
-    this.setLineWrites(s.lineWrites ?? []);
+    this.splits = splits;
+    this.writes = writes;
     this.revisions.chr++;
     this.revisions.vram++;
     this.revisions.palette++;
     this.revisions.oam++;
+  }
+
+  // The checks of restore(); returns the checked splits and line writes.
+  private checkSnapshot(s: PpuSnapshot): { splits: ScrollSplit[]; writes: PpuLineWrite[] } {
+    const width = s.width ?? PPU_WIDTH,
+      height = s.height ?? PPU_HEIGHT;
+    if (width !== this.width || height !== this.height)
+      throw new RangeError(
+        `PPU snapshot is ${width}x${height}, this PPU ${this.width}x${this.height}`,
+      );
+    if (s.chr.length !== 8192 || s.vram.length !== this.vram.length || s.palette.length !== 32)
+      throw new RangeError('invalid PPU snapshot');
+    if (s.oam.length !== 256) throw new RangeError('invalid PPU snapshot');
+    if ((this.wide && s.oamXHigh?.length !== 64) || (this.tall && s.oamYHigh?.length !== 64))
+      throw new RangeError('invalid PPU snapshot');
+    if (!s.chrBanks !== !this.chrBanks)
+      throw new RangeError(`PPU snapshot ${s.chrBanks ? 'has' : 'has no'} CHR ROM banks`);
+    if (s.chrBanks) this.chrBanks!.checkSnapshot(s.chrBanks);
+    return {
+      splits: this.checkSplits(s.scrollSplits ?? []),
+      writes: this.checkLineWrites(s.lineWrites ?? []),
+    };
   }
 }
 

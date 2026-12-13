@@ -393,7 +393,9 @@ the horizontal blank: scroll through `setScrollSplits`, and mask, pattern tables
 through `setLineWrites` (the same shape as the SNES's `setHdma`, kept in snapshots). A PPU
 takes them with the option `lineWrites: NES_LINE_WRITES`
 (`new NesConsole(palette, 'vertical', { lineWrites: NES_LINE_WRITES })`), so games without
-them do not bundle their check and cursor.
+them do not bundle their check and cursor. In render2d, colour line writes (palette,
+greyscale, emphasis) become `paletteLines`, which `STYLE_NES_STRICT` reports, so such a
+frame is outside STRICT; layer, clipping and pattern table writes stay inside it.
 
 A CHR ROM larger than the 8 KiB of pattern tables can be switched in banks of 1, 2, 4 or 8
 KiB (`new NesConsole(palette, 'vertical', { chr: new ChrBanks({ rom, bankSize }) })`, `setChrBank`, and

@@ -28,7 +28,7 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   `lineWrites: NES_LINE_WRITES` (otherwise it refuses them, and snapshots holding some), so
   games without them do not bundle the check and the cursor. `PpuRenderer` draws them; `drawNesTo` picks a
   frame with line writes line by line (colour changes as `paletteLines`, which
-  `STYLE_NES_STRICT` reports). The overflow flag follows each line's mask. Snapshots hold
+  `STYLE_NES_STRICT` reports). The overflow flag for a line follows the mask of the line before (when it is evaluated). Snapshots hold
   `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
   `PpuLineCursor` (`VirtualPpu.newLineCursor`), and `nesSpriteLine` takes the line's
   registers. Changes in the middle of
@@ -41,7 +41,8 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   sweep and its muting), triangle (linear counter), noise (15-bit shift register, both
   modes), DMC (delta samples from up to 16 KiB of sample memory), the 4- and 5-step frame
   counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
-  locked to video frames (800 per frame by default); seeking replays from keyframes, so a
+  locked to video frames (48 kHz by default: 800 per frame at 60 fps, PAL 960 at 50); each
+  chip counts from its power-on level, so silence is 0; seeking replays from keyframes, so a
   position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
   from notes. `NesApuPcm` streams the synth to a host in the shared PCM source shape
   (`seekMusic`, `startSfx`, `setMutedChannels`, `render` into left and right, with an
@@ -52,7 +53,8 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   (`VirtualPpu.setChrBank`, `chrBanks`; games without it do not bundle it), and the
   `chrBank` line write switches a slot from a line on. `VirtualPpu.chr` stays the mapped
   window, so the renderers read it as before; with a ROM, writes to the pattern space throw.
-  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM.
+  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM; `restore`
+  checks the whole snapshot (`ChrBanks.checkSnapshot` included) before it changes anything.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

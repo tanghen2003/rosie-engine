@@ -42,6 +42,8 @@ const snapshotHash = (c) => fnv32(new TextEncoder().encode(JSON.stringify(c.snap
   a.ppu.mask.greyscale = false;
   a.ppu.mask.emphasis = 0;
   eq(snapshotHash(a), 'e2df7e25', 'greyscale false, emphasis 0');
+  a.ppu.mask.emphasis = 8; // only bits 0..2 are emphasis
+  eq(snapshotHash(a), 'e2df7e25', 'emphasis 8 is 0');
 }
 
 // ---- Greyscale and emphasis: the colour rules ----
@@ -55,7 +57,10 @@ const snapshotHash = (c) => fnv32(new TextEncoder().encode(JSON.stringify(c.snap
   eq(maskedColor(system, 0x21, { emphasis: 1 }), [r, (g * a) >> 8, (b * a) >> 8], 'red');
   eq(maskedColor(system, 0x21, { emphasis: 2 }), [(r * a) >> 8, g, (b * a) >> 8], 'green');
   eq(maskedColor(system, 0x21, { emphasis: 4 }), [(r * a) >> 8, (g * a) >> 8, b], 'blue');
-  eq(maskedColor(system, 0x21, { emphasis: 7 }), [r, g, b], 'all three: none dimmed');
+  const all = [(r * a) >> 8, (g * a) >> 8, (b * a) >> 8];
+  eq(maskedColor(system, 0x21, { emphasis: 7 }), all, 'all three: every channel dimmed');
+  eq(maskedColor(system, 0x21, { emphasis: 3 }), all, 'red and green dim each other, and blue');
+  eq(maskedColor(system, 0x21, { emphasis: 5 }), all, 'red and blue');
   eq(maskedColor(system, 0x21, { emphasis: 9 }), maskedColor(system, 0x21, { emphasis: 1 }));
   // A 512-colour palette is looked up, not derived.
   const full = Array.from({ length: 512 }, (_, i) => [i >> 6, i & 63, 7]);
@@ -194,6 +199,7 @@ function lineScene(c) {
   bad([{ line: 9, target: 'palette', index: 32, value: 1 }], /index/);
   bad([{ line: 9, target: 'palette', index: 1, value: 64 }], /value/);
   bad([{ line: 9, target: 'scroll', x: 1 }], /target scroll/);
+  bad([{ line: 9, target: 'mask' }], /a mask write needs a mask/);
   eq(c.ppu.lineWrites.length, 2, 'a refused list leaves the old one');
 
   // Snapshots: only when there are writes; old snapshots have none.
@@ -246,6 +252,14 @@ function lineScene(c) {
     { line: 55, target: 'mask', mask: { showBackground: false, showSprites: false } },
   ]);
   eq(nesSpriteOverflow(ppu), 51, 'still on at line 51');
+  // Line y is evaluated during line y - 1, with that line's mask.
+  ppu.setLineWrites([
+    { line: 51, target: 'mask', mask: { showBackground: false, showSprites: false } },
+  ]);
+  eq(nesSpriteOverflow(ppu), 51, 'off from 51: line 51 was evaluated during 50');
+  ppu.mask.showBackground = ppu.mask.showSprites = false;
+  ppu.setLineWrites([{ line: 51, target: 'mask', mask: { showSprites: true } }]);
+  eq(nesSpriteOverflow(ppu), 52, 'on from 51: line 51 was evaluated while off');
 }
 
 // ---- CHR ROM banks ----
@@ -346,13 +360,14 @@ const rom = Uint8Array.from({ length: 32768 }, (_, i) => ((i & 15) < 8 ? i >> 10
   eq(Array.from(e.ppu.chrBanks.banks), Array.from(c.ppu.chrBanks.banks));
   eq(fnv32(e.render()), fnv32(c.render()), 'restored picture');
   const other = Uint8Array.from(rom, (v) => v ^ 1);
-  throws(
-    () =>
-      new NesConsole(system, 'vertical', {
-        chr: new ChrBanks({ rom: other, bankSize: 1024 }),
-      }).restore(s),
-    /another CHR ROM/,
-  );
+  const f = new NesConsole(system, 'vertical', {
+    chr: new ChrBanks({ rom: other, bankSize: 1024 }),
+  });
+  f.ppu.setChrBank(2, 9);
+  f.ppu.write(0x2000, [7, 7, 7]);
+  const before = JSON.stringify(f.snapshot());
+  throws(() => f.restore(s), /another CHR ROM/);
+  eq(JSON.stringify(f.snapshot()), before, 'a refused snapshot changes nothing');
   throws(() => new NesConsole(system).restore(s), /has CHR ROM banks/);
   throws(() => e.restore(new NesConsole(system).snapshot()), /has no CHR ROM banks/);
 }

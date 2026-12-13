@@ -44,7 +44,8 @@ const held = (frames, writes) => ({ frames, writes });
   // 60 NTSC frames are 1786830 CPU cycles; one period is 16 * 254.
   const edges = risingEdges(a);
   ok(Math.abs(edges - 1786830 / (16 * 254)) <= 1, `pulse pitch (${edges} periods)`);
-  // The triangle rests at step 0 (level 15) even while off, so silence is not 0.
+  // Samples are relative to the power-on chip (the triangle resting at level 15): silence
+  // is 0.
   const high = (pcm) => {
     const part = pcm.slice(800, 8000),
       mid = (Math.max(...part) + Math.min(...part)) / 2;
@@ -53,7 +54,7 @@ const held = (frames, writes) => ({ frames, writes });
   ok(Math.abs(high(a) - 0.5) < 0.02, '50% duty');
   ok(Math.abs(high(synth.renderMusic('b', 0, 60)) - 0.125) < 0.02, '12.5% duty');
   const rest = synth.renderMusic('c', 0, 60)[0];
-  ok(rest > 0, 'the resting triangle');
+  eq(rest, 0, 'silence is 0');
   eq(new Set(synth.renderMusic('c', 0, 60)).size, 1, 'period under 8 is silent');
   // Length counter not halted: index 0 is 10 half frames (about 5 video frames).
   const d = synth.renderMusic('d', 0, 60);
@@ -126,6 +127,44 @@ const held = (frames, writes) => ({ frames, writes });
     eq(d.state.dmc.level, end, `DMC level from ${from} with ${byte}`);
     eq(d.state.dmc.remaining, 0, 'sample done');
   }
+  // Sweep: each half frame moves the period to its target. Pulse 1 negates with one's
+  // complement (period - change - 1), pulse 2 with two's (period - change).
+  const sweep = (target, r1) => {
+    const c = new Apu2A03();
+    c.write('status', 0, 3);
+    c.write(target, 0, 0x3f);
+    c.write(target, 1, r1);
+    c.write(target, 2, 0);
+    c.write(target, 3, 1); // period 256
+    const got = [];
+    for (let i = 0; i < 2; i++) {
+      c.run(14916); // past the next half frame (4-step mode: cycles 14913 and 29829)
+      got.push(c.state[target].period);
+    }
+    return got;
+  };
+  eq(sweep('pulse1', 0x81), [384, 576], 'sweep up by period >> 1');
+  eq(sweep('pulse1', 0x89), [127, 63], 'pulse 1 negates: one less');
+  eq(sweep('pulse2', 0x89), [128, 64], "pulse 2 negates: two's complement");
+  eq(sweep('pulse1', 0x01), [256, 256], 'sweep off: no change');
+
+  // Triangle length counter: the control bit halts it; without it the triangle stops.
+  for (const [r0, runs] of [
+    [0xff, true],
+    [0x7f, false],
+  ]) {
+    const t = new Apu2A03();
+    t.write('status', 0, 4);
+    t.write('triangle', 0, r0);
+    t.write('triangle', 2, 99);
+    t.write('triangle', 3, 0); // length index 0: 10 half frames
+    t.run(29830 * 6); // 12 half frames
+    const step = t.state.triangle.step;
+    t.run(1000);
+    eq(t.state.triangle.step !== step, runs, `triangle ${runs ? 'halted' : 'counted'} length`);
+    eq(t.state.triangle.length, runs ? 10 : 0);
+  }
+
   throws(() => new Apu2A03('ntsc', new Uint8Array(16385)), /16 KiB/);
   throws(() => apu.write('mixer', 0, 0), /APU target/);
 }
@@ -166,7 +205,7 @@ const bank = () => ({ songs: { song: song() }, sfx: { blip }, dmcMemory });
 {
   const whole = new NesApuSynth(bank()).renderMusic('song', 0, 1400);
   eq(pcmHash(whole), pcmHash(new NesApuSynth(bank()).renderMusic('song', 0, 1400)), 'repeatable');
-  eq(pcmHash(whole), 'fc5f03c4', 'pinned song');
+  eq(pcmHash(whole), '7e819fd6', 'pinned song');
   const tail = (from, n) => whole.slice(from * 800, (from + n) * 800);
   // Any way of reaching a position gives the same samples.
   const s = new NesApuSynth(bank());
@@ -242,6 +281,24 @@ const bank = () => ({ songs: { song: song() }, sfx: { blip }, dmcMemory });
   const last = pull(pcm, 1200);
   eq(Array.from(last.slice(0, 800)), Array.from(ref.renderSfx('blip', 19, 1)), 'last frame');
   eq(Math.max(...last.slice(800)), 0, 'then it stops');
+  // An effect's chip adds nothing where it plays no note (no step from its resting
+  // triangle when it starts or ends).
+  const quiet = new NesApuSynth({
+    sfx: {
+      p: scoreFromNotes([{ channel: 'pulse1', frame: 2, frames: 2, pitch: 69 }], { frames: 6 }),
+    },
+  });
+  const p = quiet.renderSfx('p', 0, 6);
+  eq([Math.min(...p.slice(0, 1600)), Math.max(...p.slice(0, 1600))], [0, 0], 'silent before');
+  eq([Math.min(...p.slice(3200)), Math.max(...p.slice(3200))], [0, 0], 'silent after');
+  ok(Math.max(...p.slice(1600, 3200)) > 1000, 'the note');
+  // A seek renders again with the channels muted now, even to the frame it was on.
+  const again = new NesApuPcm(new NesApuSynth(bank()), { dcBlock: false });
+  again.seekMusic('song', 10);
+  pull(again, 100);
+  again.setMutedChannels(31);
+  again.seekMusic('song', 10);
+  eq(Math.max(...pull(again, 800).map(Math.abs)), 0, 'all muted after the seek');
   pcm.startSfx(null, 0);
   throws(() => pcm.startSfx('none', 3), /unknown sound effect/);
   throws(() => pcm.seekMusic('song', -1), /music frame/);
@@ -304,6 +361,9 @@ const bank = () => ({ songs: { song: song() }, sfx: { blip }, dmcMemory });
 {
   const pal = new NesApuSynth(bank(), { region: 'pal', fps: 50, samplesPerFrame: 960 });
   eq(pal.sampleRate, 48000);
+  const palDefault = new NesApuSynth(bank(), { region: 'pal' });
+  eq([palDefault.fps, palDefault.samplesPerFrame], [50, 960], 'PAL defaults to 50 fps');
+  eq(pcmHash(palDefault.renderMusic('song', 0, 5)), pcmHash(pal.renderMusic('song', 0, 5)));
   eq(pal.renderMusic('song', 0, 5).length, 4800);
   ok(
     pcmHash(pal.renderMusic('song', 0, 5)) !==

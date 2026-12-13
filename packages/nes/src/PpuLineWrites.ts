@@ -57,6 +57,8 @@ const FIELDS: Record<string, Record<string, number>> = {
 function checkWrite(w: PpuLineWrite, at: string): PpuLineWrite {
   const fields = FIELDS[w.target];
   if (!fields) throw new RangeError(`${at}: target ${w.target}`);
+  if (w.target === 'mask' && (typeof w.mask !== 'object' || w.mask === null))
+    throw new RangeError(`${at}: a mask write needs a mask`);
   const src = (w.target === 'mask' ? w.mask : w) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(src)) {
@@ -115,7 +117,8 @@ class PpuLineCursor {
   readonly palette = new Uint8Array(32);
   // The pattern window: the PPU's own, or a copy when a line write switches banks.
   chr: Uint8Array = new Uint8Array(0);
-  private readonly ownChr = new Uint8Array(8192);
+  // Made the first time a frame switches banks.
+  private ownChr: Uint8Array | null = null;
   private banks: ChrBanks | null = null;
   private writes: readonly PpuLineWrite[] = [];
   private next = 0;
@@ -136,6 +139,7 @@ class PpuLineCursor {
     this.banks = ppu.chrBanks;
     this.chr = ppu.chr;
     if (this.writes.some((w) => w.target === 'chrBank')) {
+      this.ownChr ??= new Uint8Array(8192);
       this.ownChr.set(ppu.chr);
       this.chr = this.ownChr;
     }

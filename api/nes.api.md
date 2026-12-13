@@ -41,6 +41,7 @@ declare class ChrBanks {
     map(slot: number, bank: number, window: Uint8Array): void;
     fill(window: Uint8Array): void;
     snapshot(): ChrBanksSnapshot;
+    checkSnapshot(s: ChrBanksSnapshot): void;
     restore(s: ChrBanksSnapshot, window: Uint8Array): void;
 }
 ```
