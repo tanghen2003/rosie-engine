@@ -31,6 +31,15 @@ breaking changes are listed under **Breaking**.
   rasterizer's inner loops moved to `PolySpans`, lighting to `PolyLighting`, near-plane
   cutting to `PolyClip`. Harbor Night draws the same pictures. Tests:
   `tests/synthetic/poly-effects.test.mjs`.
+- Three poly demos, each with a bot replay test and rules tests: Lantern Duel
+  (`demos/lantern-duel`, an original 3D fighting game: lit round figures posed by
+  `AnimationClip`, sparks, a fireball, best of three against a CPU), Cinder Tide
+  (`demos/cinder-tide`, a 2D shoot-'em-up: 256-color sprites, per-line scroll, additive
+  and subtractive effects, turned and scaled sprites) and Moonlit Gallery
+  (`demos/moonlit-gallery`, the 32-bit 3D limits demo: affine warping, vertex snapping,
+  ordering-table errors, the near plane, 15-bit banding, the four mixes, texture depths,
+  lighting and fog, render targets). `npm run build:lantern`, `build:cinder`,
+  `build:moonlit`.
 - `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
   state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
   and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget

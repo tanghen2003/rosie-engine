@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonlit Gallery</title>
+<style>
+/* VOICE: a quiet museum after closing; the screen is the exhibit.
+   COLOUR and TYPE: moonlit blues and gallery-label gold. System fonts only. */
+:root{color-scheme:dark;--bg:#05070f;--panel:#0c1222;--line:#ffffff1a;--ink:#e8ecf4;--dim:#9aa6bc;--gold:#f0c85a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(80% 50% at 50% 0%,#141d3a 0%,var(--bg) 70%) fixed,var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,14px)}
+header{margin:0 0 18px}
+h1{font:700 clamp(30px,5vw,46px)/1.05 ui-monospace,monospace;letter-spacing:.04em;margin:0;color:var(--gold)}
+header p{margin:6px 0 0;color:var(--dim);max-width:70ch}
+.stage{display:grid;grid-template-columns:minmax(0,800px) minmax(240px,320px);gap:28px;justify-content:center;align-items:start}
+.frame{padding:clamp(8px,1.6vw,16px);background:linear-gradient(#162240,#0a1122);border-radius:14px;box-shadow:inset 0 1px 0 #ffffff14,0 24px 60px #000a}
+canvas{display:block;width:100%;aspect-ratio:4/3;image-rendering:pixelated;image-rendering:crisp-edges;background:#000;border-radius:6px}
+#status{margin:10px 2px 0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;min-height:1.6em}
+aside{display:grid;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+h2{font:700 15px ui-monospace,monospace;letter-spacing:.06em;margin:0 0 10px;color:var(--gold)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
+dd{margin:0;color:var(--dim)}
+kbd{font:12px ui-monospace,monospace;padding:2px 6px;border-radius:4px;background:#1a2640;border-bottom:2px solid #000}
+ol{margin:0;padding-left:1.6em;color:var(--dim);font-size:14px}
+ol li{padding:1px 0}
+ol li.here{color:var(--gold);font-weight:600}
+.btn{display:block;width:100%;min-height:44px;margin:0 0 10px;border:0;border-radius:8px;font:600 14px system-ui;cursor:pointer;color:var(--ink);background:#1a2640;border-bottom:3px solid #000}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#result{margin:4px 0 0;font-size:14px;color:var(--gold);min-height:1.5em}
+.note{font-size:14px;color:var(--dim);margin:8px 0 0}
+@media (max-width:900px){.stage{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>MOONLIT GALLERY</h1>
+    <p>A walk-through museum of the limits of 32-bit era 3D: affine textures, vertex snapping, no depth buffer, the near plane, 15-bit color, semi-transparency, texture color depth, lighting and fog, and render targets. Each bay is one exhibit; switch its mode, or split the screen to see two modes side by side. Drawn by the ROSIE engine's experimental poly package; every frame's input is recorded, so a session replays exactly.</p>
+  </header>
+  <div class="stage">
+    <div class="frame">
+      <canvas id="screen" width="320" height="240" aria-label="Moonlit Gallery screen"></canvas>
+      <p id="status" aria-live="off"></p>
+    </div>
+    <aside>
+      <section class="card">
+        <h2>CONTROLS</h2>
+        <dl>
+          <dt><kbd>Space</kbd> <kbd>M</kbd></dt><dd>Next mode of this exhibit</dd>
+          <dt><kbd>X</kbd> <kbd>V</kbd></dt><dd>Split view: this mode and the next</dd>
+          <dt><kbd>Enter</kbd> <kbd>N</kbd></dt><dd>Go to the next exhibit</dd>
+          <dt><kbd>Bksp</kbd> <kbd>P</kbd></dt><dd>Go to the previous exhibit</dd>
+          <dt><kbd>Arrows</kbd> <kbd>WASD</kbd></dt><dd>Walk and turn</dd>
+          <dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Step sideways</dd>
+          <dt><kbd>R</kbd> <kbd>F</kbd></dt><dd>Look up and down</dd>
+        </dl>
+        <p class="note">A gamepad works too: A mode, X split, Start and Select change exhibit, shoulders step sideways.</p>
+      </section>
+      <section class="card">
+        <h2>EXHIBITS</h2>
+        <ol id="exhibits"></ol>
+      </section>
+      <section class="card">
+        <h2>REPLAY</h2>
+        <button class="btn" id="verify" disabled>Verify determinism</button>
+        <p id="result" aria-live="polite"></p>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

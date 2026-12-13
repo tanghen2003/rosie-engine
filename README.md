@@ -271,6 +271,9 @@ games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LO
 games/firefly-night/    NES limits demo: sprite flicker, slowdown, palette blocks (see its README)
 demos/wide-picture/     wide and tall pictures on NES and SNES
 demos/harbor-night/     a 32-bit style 3D stealth demo on poly (plain JS, docs/PLAN-harbor-demo.md)
+demos/lantern-duel/     a 32-bit style 3D fighting game on poly (docs/PLAN-lantern-duel.md)
+demos/cinder-tide/      a 32-bit style 2D shoot-'em-up on poly's sprites (docs/PLAN-cinder-tide.md)
+demos/moonlit-gallery/  the 32-bit 3D limits, one exhibit each, switchable (docs/PLAN-moonlit-gallery.md)
 examples/               the smallest game, run headless (hello-stage.mjs)
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
 spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)
@@ -449,7 +452,9 @@ colours per sprite and tile sizes.
 3D with the look of the 32-bit consoles, written like three.js: build a scene once, move
 its objects from the game state each frame, and `renderer.render(scene, camera, fb)`. All
 maths is integer, so every engine draws the same pixels. Harbor Night
-(`demos/harbor-night`) is built on it.
+(`demos/harbor-night`, stealth), Lantern Duel (`demos/lantern-duel`, a fighting game),
+Cinder Tide (`demos/cinder-tide`, 2D only) and Moonlit Gallery (`demos/moonlit-gallery`,
+the era's limits side by side) are built on it.
 
 ```js
 const scene = new Scene();
