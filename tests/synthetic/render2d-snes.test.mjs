@@ -131,7 +131,7 @@ function randomize(snes, o = {}) {
         ? {
             line,
             target: 'mode',
-            mode: pick(o.p3 ? [0, 1, 2, 3, 4, 7] : [0, 1, 3, 7]),
+            mode: pick(o.p4 ? [0, 1, 5, 6, 7] : o.p3 ? [0, 1, 2, 3, 4, 7] : [0, 1, 3, 7]),
             bg3Priority: !!rnd(2),
           }
         : { line, target: 'bgRegs', bg: rnd(4), tilemap: rnd(32) * 0x400, chars: rnd(8) * 0x1000 };
@@ -139,6 +139,12 @@ function randomize(snes, o = {}) {
       writes.splice(at < 0 ? writes.length : at, 0, w);
     }
     ppu.mosaicSize = 1;
+    // P4: at least one switch into mode 5 or 6.
+    if (o.p4 && !writes.some((w) => w.target === 'mode' && w.mode >= 5)) {
+      const line = 20 + rnd(180),
+        at = writes.findIndex((w) => w.line > line);
+      writes.splice(at < 0 ? writes.length : at, 0, { line, target: 'mode', mode: 5 + rnd(2) });
+    }
   }
   ppu.setHdma(writes);
 }
@@ -226,6 +232,21 @@ for (let k = 0; k < 12; k++) {
   randomize(snes, { mode: [2, 4][k & 1], p1: k >= 4, p3: true });
   snes.spriteLimit = [true, false, 7][k % 3];
   compare(snes, `P3 case ${k}`);
+}
+
+// Fidelity P4: modes 5 and 6 on a normal-width PPU (not hires), set directly and switched
+// in and out by HDMA 'mode' writes: they compose in half-pixels, so the Stage takes the
+// renderer's frame.
+for (let k = 0; k < 12; k++) {
+  const snes = new SnesConsole();
+  randomize(snes, { mode: k < 4 ? 5 + (k & 1) : [5, 6, 1, 0][k & 3], p1: k >= 4, p4: true });
+  snes.spriteLimit = [true, false, 7][k % 3];
+  ok(
+    snes.ppu.mode >= 5 || snes.ppu.hdma.some((w) => w.target === 'mode' && w.mode >= 5),
+    `P4 case ${k} uses mode 5 or 6`,
+  );
+  compare(snes, `P4 case ${k}`);
+  eq(snesStageDraw(snes).spriteFlags, snes.renderer.spriteFlags, `P4 case ${k}: flags`);
 }
 
 // Fidelity P2: the priority rotation (obj.firstSprite) and the hardware drop order, with

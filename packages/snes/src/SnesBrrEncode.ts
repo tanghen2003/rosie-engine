@@ -67,16 +67,30 @@ function bestBlock(
   return best!;
 }
 
-// BRR bytes for 16-bit PCM. The last block is padded with silence and carries the end flag;
-// with `loopStart` every block carries the loop flag, and the loop block is
-// loopStart / 16 (SnesInstrument.loopBlock).
-function encodeBrr(pcm: ArrayLike<number>, o: EncodeBrrOptions = {}): Uint8Array {
+// With a loop, the samples to encode: the loop (loopStart to the end) repeated until it
+// ends on a block boundary, at most 16 times, so the loop plays seamlessly with no padding.
+function wholeLoop(pcm: ArrayLike<number>, loop: number): ArrayLike<number> {
+  const len = pcm.length - loop;
+  let k = 1;
+  while ((len * k) % BRR_BLOCK_SAMPLES) k++;
+  if (k === 1) return pcm;
+  const out = new Int32Array(loop + len * k);
+  for (let i = 0; i < out.length; i++) out[i] = pcm[i < loop ? i : loop + ((i - loop) % len)]!;
+  return out;
+}
+
+// BRR bytes for 16-bit PCM. The last block carries the end flag. Without a loop it is
+// padded with silence; with `loopStart` (a multiple of 16) the loop is repeated until it
+// ends on a block boundary (see wholeLoop), every block carries the loop flag, and the
+// loop block is loopStart / 16 (SnesInstrument.loopBlock).
+function encodeBrr(input: ArrayLike<number>, o: EncodeBrrOptions = {}): Uint8Array {
   const loop = o.loopStart;
   if (loop !== undefined && (!Number.isInteger(loop) || loop < 0 || loop % BRR_BLOCK_SAMPLES))
     throw new RangeError(`loop start ${loop} is not a multiple of ${BRR_BLOCK_SAMPLES} samples`);
+  if (loop !== undefined && loop >= input.length)
+    throw new RangeError(`loop start ${loop} is past the end (${input.length} samples)`);
+  const pcm = loop === undefined ? input : wholeLoop(input, loop);
   const blocks = Math.max(1, Math.ceil(pcm.length / BRR_BLOCK_SAMPLES));
-  if (loop !== undefined && loop >= blocks * BRR_BLOCK_SAMPLES)
-    throw new RangeError(`loop start ${loop} is past the end (${pcm.length} samples)`);
   // The decoder works on 15-bit samples (played doubled), so aim at half the input.
   const target = new Int32Array(blocks * BRR_BLOCK_SAMPLES);
   for (let i = 0; i < pcm.length; i++) target[i] = Math.trunc(pcm[i]!) >> 1;
@@ -118,8 +132,8 @@ function resamplePcm(pcm: ArrayLike<number>, from: number, to: number): Int16Arr
 
 type WavPcm = { rate: number; pcm: Int16Array };
 
-// Reads an uncompressed WAV (8- or 16-bit integer PCM, any channel count) as mono 16-bit
-// PCM, channels averaged.
+// Reads an uncompressed WAV (8- or 16-bit integer PCM, plain or WAVE_FORMAT_EXTENSIBLE,
+// any channel count) as mono 16-bit PCM, channels averaged.
 function readWav(bytes: Uint8Array): WavPcm {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
@@ -130,22 +144,33 @@ function readWav(bytes: Uint8Array): WavPcm {
     const id = tag(at),
       size = dv.getUint32(at + 4, true),
       body = at + 8;
-    if (id === 'fmt ') {
-      if (dv.getUint16(body, true) !== 1) throw new RangeError('WAV: only integer PCM is read');
-      fmt = {
-        channels: dv.getUint16(body + 2, true),
-        rate: dv.getUint32(body + 4, true),
-        bits: dv.getUint16(body + 14, true),
-      };
-      if (fmt.bits !== 8 && fmt.bits !== 16)
-        throw new RangeError(`WAV: ${fmt.bits}-bit samples (8 or 16 are read)`);
-    } else if (id === 'data') {
+    if (id === 'fmt ') fmt = wavFormat(dv, body, Math.min(size, bytes.length - body));
+    else if (id === 'data') {
       if (!fmt) throw new RangeError('WAV: data before fmt');
       return { rate: fmt.rate, pcm: wavFrames(dv, body, Math.min(size, bytes.length - body), fmt) };
     }
     at = body + size + (size & 1);
   }
   throw new RangeError('WAV: no data chunk');
+}
+
+// The fmt chunk at `at` (`size` bytes): channels, rate and sample size, checked.
+function wavFormat(dv: DataView, at: number, size: number) {
+  if (size < 16) throw new RangeError(`WAV: fmt chunk is ${size} bytes (16 needed)`);
+  let format = dv.getUint16(at, true);
+  // WAVE_FORMAT_EXTENSIBLE: the real format is the first word of the sub-format GUID.
+  if (format === 0xfffe && size >= 40) format = dv.getUint16(at + 24, true);
+  if (format !== 1) throw new RangeError('WAV: only integer PCM is read');
+  const f = {
+    channels: dv.getUint16(at + 2, true),
+    rate: dv.getUint32(at + 4, true),
+    bits: dv.getUint16(at + 14, true),
+  };
+  if (f.channels < 1) throw new RangeError('WAV: 0 channels');
+  if (f.rate < 1) throw new RangeError('WAV: sample rate 0');
+  if (f.bits !== 8 && f.bits !== 16)
+    throw new RangeError(`WAV: ${f.bits}-bit samples (8 or 16 are read)`);
+  return f;
 }
 
 function wavFrames(

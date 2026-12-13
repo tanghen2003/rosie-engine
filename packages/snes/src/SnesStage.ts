@@ -25,8 +25,9 @@
 // palette), and HDMA 'mode' / 'bgRegs' switches draw each run of rows with its own maps: a
 // frame may then use more than four maps, which STYLE_SNES_STRICT's backgroundLayers
 // reports although the console has four layers.
-// A hi-res or interlace PPU is drawn as the reference renderer's frame, one
-// true-color image: the Stage cannot interleave main and sub screen half-pixels.
+// A hi-res or interlace PPU, or a frame with a row in mode 5 / 6, is drawn as the
+// reference renderer's frame, one true-color image: the Stage cannot interleave main and
+// sub screen half-pixels.
 // Modes 2 and 4 (offset-per-tile) draw BG1 / BG2 as per-line planes (SnesStageOpt) with the
 // renderer's own line function, since a tilemap scrolls per row, not per 8-pixel column.
 // Known difference: with mosaic, a change by HDMA of a mosaic layer's scroll or Mode 7
@@ -95,6 +96,12 @@ type DrawState = {
   opt?: OptPlane[];
 };
 
+// Whether any row is in mode 5 or 6: the PPU's mode or an HDMA 'mode' write.
+function usesHiResMode(ppu: VirtualSnesPpu): boolean {
+  if (ppu.mode === 5 || ppu.mode === 6) return true;
+  return ppu.hdma.some((w) => w.target === 'mode' && (w.mode === 5 || w.mode === 6));
+}
+
 class SnesStageDraw {
   // Sprites and slivers dropped by the per-line limits in the last drawTo.
   droppedSprites = 0;
@@ -110,8 +117,8 @@ class SnesStageDraw {
   private hiresImage: Image2d | null = null;
 
   draw(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions = {}): void {
-    if (ppu.hires || ppu.interlace) {
-      this.hiresFrame(ppu, stage, o);
+    if (ppu.hires || ppu.interlace || usesHiResMode(ppu)) {
+      this.rendererFrame(ppu, stage, o);
       return;
     }
     const W = ppu.width,
@@ -150,9 +157,10 @@ class SnesStageDraw {
     }
   }
 
-  // A hi-res or interlace PPU: the reference renderer's frame as one true-color image (interleaved main
-  // and sub half-pixels are not something the Stage's composite can do).
-  private hiresFrame(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions): void {
+  // A hi-res or interlace PPU, or rows in modes 5 / 6 (which compose in half-pixels, even
+  // on a normal-width picture): the reference renderer's frame as one true-color image, as
+  // the Stage's composite works in whole pixels and whole rows.
+  private rendererFrame(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions): void {
     const W = ppu.hires ? ppu.width * 2 : ppu.width,
       H = ppu.interlace ? ppu.height * 2 : ppu.height;
     if (stage.width !== W || stage.height !== H)
@@ -397,12 +405,13 @@ class SnesStageDraw {
     const used = new Array<boolean>(8).fill(false);
     for (const p of this.planes) p.indices.fill(0);
     const sp = this.line;
-    for (let y = 0; y < H; y++) {
+    // As SnesRenderer: sprites are evaluated on every line out of force blank, shown or
+    // not (the flags); drawn and counted only where shown at a brightness above 0.
+    for (let y = 0; y < H && !ppu.forceBlank; y++) {
       const on = rows.main[y]! | rows.sub[y]!;
-      if (!(on & 16)) continue;
       const dropped = snesSpriteLine(ppu, y, limits, W, sp, o.spriteDropOrder);
       setSnesSpriteFlags(this.spriteFlags, y, sp.flags);
-      if (on & hide & 16) continue;
+      if (!(on & 16) || on & hide & 16 || rows.bright[y] === 0) continue;
       this.droppedSprites += dropped;
       for (let x = 0; x < W; x++) {
         const c = sp.index[x]!;

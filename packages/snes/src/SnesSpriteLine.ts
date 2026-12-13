@@ -87,7 +87,9 @@ function evaluateLine(
     const i = (first + k) & 127;
     const size = spriteSizeOf(ppu, i);
     const left = ppu.spriteX(i);
-    if (left <= -size || left >= width) continue;
+    // Off the line, except at X = -256, which the hardware counts as in range (it takes a
+    // place among the 32 but draws nothing).
+    if ((left <= -size || left >= width) && left !== -256) continue;
     if (spriteRow(ppu, i, y, field) >= size) continue;
     list[count++] = i;
   }

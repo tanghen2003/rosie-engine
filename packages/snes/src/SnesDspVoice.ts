@@ -3,7 +3,11 @@
 //
 // Pitch is 14 bits; 0x1000 plays the sample at 32 kHz, its recorded rate. Each output
 // sample adds the pitch to a counter: the top bits step through the BRR samples and bits
-// 4-11 pick the interpolation phase, four samples weighted by GAUSS.
+// 4-11 pick the interpolation phase, four samples weighted by GAUSS, tap by tap as the
+// hardware sums them.
+//
+// A block whose header has the end flag without the loop flag silences the voice as soon
+// as it is decoded, as on hardware: that block itself is not heard.
 import { BRR_BLOCK_BYTES, decodeBrrBlock } from './SnesBrr.js';
 import { SnesEnvelope } from './SnesDspEnvelope.js';
 import { GAUSS } from './SnesDspGauss.js';
@@ -58,8 +62,9 @@ class SnesDspVoice {
   // The last output sample (after the envelope), for OUTX and pitch modulation.
   out = 0;
 
-  // Starts the sample at `start` from silence.
-  keyOn(aram: Uint8Array, start: number): void {
+  // Starts the sample at `start` from silence. Returns true when its first block already
+  // ends it.
+  keyOn(aram: Uint8Array, start: number): boolean {
     this.on = true;
     this.buf.fill(0);
     this.hist.fill(0);
@@ -69,24 +74,33 @@ class SnesDspVoice {
     this.counter = 0;
     this.out = 0;
     this.envelope.keyOn();
+    return this.endsHere();
+  }
+
+  // An end-without-loop header: release at level 0 now.
+  private endsHere(): boolean {
+    if ((this.header & 3) !== 1) return false;
+    this.on = false;
+    this.envelope.keyOff();
+    this.envelope.level = 0;
+    return true;
   }
 
   keyOff(): void {
     this.envelope.keyOff();
   }
 
-  // The interpolated sample at the current position (16 bits).
+  // The interpolated sample at the current position (16 bits, even). Each tap is scaled
+  // on its own; the first three wrap at 16 bits, then the fourth is added with clamping.
   interpolated(): number {
     const b = this.buf,
       p = this.pos,
       g = ((this.counter >> 4) & 0xff) * 4;
-    const s =
-      (GAUSS[g]! * b[p]! +
-        GAUSS[g + 1]! * b[p + 1]! +
-        GAUSS[g + 2]! * b[p + 2]! +
-        GAUSS[g + 3]! * b[p + 3]!) >>
-      10;
-    return s < -32768 ? -32768 : s > 32767 ? 32767 : s;
+    let s = ((GAUSS[g]! * b[p]!) >> 10) + ((GAUSS[g + 1]! * b[p + 1]!) >> 10);
+    s =
+      (((s + ((GAUSS[g + 2]! * b[p + 2]!) >> 10)) << 16) >> 16) +
+      ((GAUSS[g + 3]! * b[p + 3]!) >> 10);
+    return (s < -32768 ? -32768 : s > 32767 ? 32767 : s) & ~1;
   }
 
   // Moves on by `pitch`, decoding blocks as needed. `loopAddr` is the directory's loop
@@ -98,15 +112,10 @@ class SnesDspVoice {
       if (++this.pos < 16) continue;
       this.pos = 0;
       this.buf.copyWithin(0, 16, 19);
-      if (this.header & 1) {
-        if (!(this.header & 2)) {
-          this.on = false;
-          this.envelope.level = 0;
-          return true;
-        }
-        this.addr = loopAddr & 0xffff;
-      } else this.addr = (this.addr + BRR_BLOCK_BYTES) & 0xffff;
+      // A block with the end flag here has the loop flag too (or it ended on decoding).
+      this.addr = this.header & 1 ? loopAddr & 0xffff : (this.addr + BRR_BLOCK_BYTES) & 0xffff;
       this.header = decodeBrrBlock(aram, this.addr, this.hist, this.buf, 3);
+      if (this.endsHere()) return true;
     }
     return false;
   }

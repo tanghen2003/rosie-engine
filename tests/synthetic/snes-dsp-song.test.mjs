@@ -120,7 +120,7 @@ const whole = renderSnesSong(SONG, FRAMES);
   );
   eq(
     fnv32(new Uint8Array(whole.left.buffer)) + fnv32(new Uint8Array(whole.right.buffer)),
-    '0e445440e4643f37',
+    'a8693ce6e47d820b',
     'fixed hash of the song',
   );
 }
@@ -216,6 +216,112 @@ const whole = renderSnesSong(SONG, FRAMES);
   ok(
     s1[0].some((s) => s !== 0),
     'an effect alone',
+  );
+}
+
+// ---- an effect playing across a music seek goes on ----
+{
+  // Direct gain: the effect's envelope does not depend on the DSP's sample count, so the
+  // samples after the seek must match those of a source that never seeked.
+  const tone = {
+    instruments: { tone: { brr: SQUARE, gain: 0x7f } },
+    length: 40,
+    notes: [{ at: 0, length: 40, voice: 7, instrument: 'tone', note: 12, volume: 127 }],
+  };
+  const quiet = { instruments: {}, length: 600, loopStart: 0, notes: [] };
+  const run = (seek) => {
+    const src = new SnesDspSource({ songs: { quiet }, sfx: { tone } });
+    src.seekMusic('quiet', 0);
+    src.setMutedChannels(0x80);
+    src.startSfx('tone', 40);
+    const a = [new Int16Array(1000), new Int16Array(1000)];
+    src.render(a[0], a[1], 1000);
+    if (seek) src.seekMusic('quiet', 500);
+    const b = [new Int16Array(3000), new Int16Array(3000)];
+    src.render(b[0], b[1], 3000);
+    return b[0];
+  };
+  const kept = run(true);
+  ok(
+    kept.some((x) => x !== 0),
+    'the effect is still heard after the seek',
+  );
+  eq(Array.from(kept), Array.from(run(false)), 'and sounds as without the seek');
+}
+
+// ---- the end of a song without a loop keys off what still sounds ----
+{
+  const held = {
+    instruments: { lead: { brr: SQUARE, gain: 0x7f } },
+    length: 30,
+    notes: [{ at: 0, length: 30, voice: 0, instrument: 'lead' }],
+  };
+  const src = new SnesDspSource({ songs: { held } });
+  src.seekMusic('held', 0);
+  const n = offsetOf(60);
+  const L = new Int16Array(n),
+    R = new Int16Array(n);
+  src.render(L, R, n);
+  ok(
+    L.subarray(offsetOf(29), offsetOf(30)).some((x) => x !== 0),
+    'the note sounds to the end',
+  );
+  ok(
+    L.subarray(offsetOf(31)).every((x) => x === 0),
+    'and is keyed off at frame length',
+  );
+}
+
+// ---- seek cost: checkpoints while playing, and prepare ----
+{
+  const LONG = { ...SONG, length: 3000, loopStart: 0 };
+  const pip = {
+    instruments: { pip: { brr: SQUARE } },
+    length: 10,
+    notes: [{ at: 0, length: 5, voice: 6, instrument: 'pip' }],
+  };
+  const make = () => new SnesDspSource({ songs: { s: LONG }, sfx: { pip } });
+  const take = (src, n) => {
+    const l = new Int16Array(n),
+      r = new Int16Array(n);
+    src.render(l, r, n);
+    return [Array.from(l), Array.from(r)];
+  };
+  const cold = make();
+  cold.seekMusic('s', 2750);
+  eq(cold.seekFrames, 2750, 'a cold far seek plays every frame');
+  const warm = make();
+  let slices = 1;
+  while (!warm.prepare('s', 2750, 600)) slices++;
+  eq(slices, 5, '600-frame slices reach the checkpoint at 2700 in five calls');
+  warm.seekMusic('s', 2750);
+  eq(warm.seekFrames, 50, 'a prepared seek plays from the last checkpoint');
+  eq(take(warm, 3000), take(cold, 3000), 'with the same samples');
+  // Playing saves checkpoints, so a seek back is cheap ...
+  const play = make();
+  play.seekMusic('s', 0);
+  take(play, offsetOf(320));
+  play.seekMusic('s', 310);
+  eq(play.seekFrames, 10, 'checkpoint at 300 saved while playing');
+  // ... unless an effect touched the DSP since the seek.
+  const fx = make();
+  fx.seekMusic('s', 0);
+  fx.startSfx('pip', 10);
+  take(fx, offsetOf(320));
+  fx.seekMusic('s', 310);
+  eq(fx.seekFrames, 310, 'no checkpoints after an effect');
+  // prepare does not change what is playing.
+  const p1 = make(),
+    p2 = make();
+  p1.seekMusic('s', 50);
+  p2.seekMusic('s', 50);
+  const head = [take(p1, 1000), take(p2, 1000)];
+  eq(head[0], head[1]);
+  p1.prepare('s', 1200);
+  eq(take(p1, 4000), take(p2, 4000), 'prepare leaves playback alone');
+  throws(
+    () => new SnesDspSource({ songs: { s: LONG }, checkpointFrames: 0 }),
+    /checkpointFrames 0/,
   );
 }
 
