@@ -58,7 +58,7 @@ breaking changes are listed under **Breaking**.
   punctuation (`?`, `,`, `/`, `+`, `=`, brackets and more) in `FONT_3X5`;
   `AnimationClip.apply` remembers the objects it moves. A negative scale mirrors a figure
   (documented). Tests: `tests/synthetic/poly-tools.test.mjs`.
-- `seedRandom`, `nextRandom` and `randomBelow` (core, experimental): a seeded xorshift32
+- `seedRandom`, `nextRandom` and `randomBelow` (core, stable): a seeded xorshift32
   generator kept in the game state as one integer. Lantern Duel and Cinder Tide use it in
   place of their own copies (the same numbers, so their states are unchanged).
 - The poly demos use the new tools: Cinder Tide draws its turned sprites with
@@ -97,6 +97,16 @@ breaking changes are listed under **Breaking**.
   Plan: `docs/PLAN-nes-limits-demo.md`.
 - `scripts/demo-media.mjs`: per-game `every` and `delay` for animations, and
   `--only=<game>`.
+
+**Changed**
+
+- Stable now (were experimental): `ReplaySession`, `BehaviorRecorder` (`recordBehavior`,
+  `firstBehaviorDifference`, `fnv32`) and `SeededRandom`. Every game host and the poly demos
+  run on `ReplaySession`, every golden suite on `BehaviorRecorder`, and neither has had a breaking
+  change since 0.14.0; `SeededRandom` cannot change without changing every replay that
+  uses it. The README's Stability section now sorts the packages into a primary tier
+  (core, nes, web) and extensions (snes, render2d, poly, experimental as a whole) and says
+  when a module becomes stable.
 
 ## 0.15.0
 
