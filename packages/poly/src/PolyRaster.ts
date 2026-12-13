@@ -30,7 +30,6 @@ const MODES: Record<PolyMode, [S.SpanFill, number, boolean, number]> = {
   subtract: [S.spanSemi, 0, false, 3],
   quarter: [S.spanSemi, 0, false, 4],
 };
-const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
 
 // Draws one triangle; corners in any order. The texture modes need a texture. `semi`
 // makes the gouraud and texture modes semi-transparent (textured ones only where a texel
@@ -49,8 +48,8 @@ function triangle(
   if (entry[2] && !tex) throw new RangeError(`poly mode ${mode} needs a texture`);
   let k = entry[3];
   if (semi) {
-    if (SEMI[semi] === undefined) throw new RangeError(`semi mode ${String(semi)}`);
-    if (!k) k = SEMI[semi];
+    if (S.SEMI_CODES[semi] === undefined) throw new RangeError(`semi mode ${String(semi)}`);
+    if (!k) k = S.SEMI_CODES[semi];
   }
   const fill = mode === 'flat' && k ? S.spanSemi : entry[0];
   const m = fb.meter;
@@ -178,12 +177,15 @@ let semiIdentity: Uint16Array | null = null;
 
 // The same texture with every color marked semi-transparent (sharing its texels): a
 // textured 'add' or 'blend' material then mixes all of it, not only the marked texels.
+// Its new color table has no place in video memory yet, so the copy has no `vram`.
 function semiTexture(tex: PolyTexture): PolyTexture {
+  const out = { ...tex };
+  delete out.vram;
   if (tex.clut === IDENTITY) {
     semiIdentity ??= IDENTITY.map((c) => (c ? c | 0x8000 : 0));
-    return { ...tex, clut: semiIdentity };
+    return { ...out, clut: semiIdentity };
   }
-  return { ...tex, clut: tex.clut.map((c) => (c ? c | 0x8000 : 0)) };
+  return { ...out, clut: tex.clut.map((c) => (c ? c | 0x8000 : 0)) };
 }
 
 export { triangle, polyTexture, directTexture, subTexture, semiTexture, TextureOptions };

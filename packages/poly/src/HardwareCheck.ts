@@ -175,8 +175,8 @@ class PolyMeter {
 class HardwareCheck {
   readonly meter: PolyMeter;
   private fb: Framebuffer15 | null = null;
-  // The last vram packing: the textures it was for and its problem (null if it fit).
-  private packed: { key: PolyTexture[]; problem: string | null } | null = null;
+  // The last vram packing: what it was for and its problem (null if it fit).
+  private packed: { key: unknown[]; problem: string | null } | null = null;
 
   constructor(readonly limits: PolyLimits) {
     this.meter = new PolyMeter(limits);
@@ -192,20 +192,26 @@ class HardwareCheck {
   }
 
   // Whether the frame's textures (those no larger than a page) and pictures fit in video
-  // memory: null, or the reason they do not. The same textures as the last checked frame reuse its answer.
+  // memory: null, or the reason they do not. A frame using the same texel arrays, tables
+  // and places as the last one checked reuses its answer, even through new texture objects.
   private vramProblem(w: number, h: number, double: boolean): string | null {
     // Textures larger than a page are textureSize's to report.
-    const key = [...this.meter.textures.values()]
+    const textures = [...this.meter.textures.values()]
       .flatMap((m) => [...m.values()])
       .filter((t) => 1 << t.shift <= 256 && t.texels.length >> t.shift <= 256);
+    const key: unknown[] = [w, h, double];
+    for (const t of textures) {
+      const p = t.vram;
+      key.push(t.texels, t.clut, t.shift, t.depth, p ? `${p.x},${p.y},${p.clutX},${p.clutY}` : '');
+    }
     const last = this.packed;
-    if (last && last.key.length === key.length && last.key.every((t, i) => t === key[i]))
+    if (last && last.key.length === key.length && last.key.every((k, i) => k === key[i]))
       return last.problem;
     let problem: string | null = null;
     try {
       const layout = new VramLayout();
       layout.framebuffers(w, h, { double });
-      for (const t of key) layout.place(t);
+      for (const t of textures) layout.place(t);
     } catch (e) {
       problem = (e as Error).message;
     }
@@ -247,7 +253,7 @@ class HardwareCheck {
     }
     if (L.keptPicture && m.covered.includes(0))
       add('keptPicture', 1, 'the picture was not cleared: it depends on the last frame');
-    const vram = L.vram && this.vramProblem(fb.width, fb.height, !!L.vram.double);
+    const vram = L.vram && this.vramProblem(fb.width, fb.height, L.vram.double ?? fb.height <= 256);
     if (vram) add('vram', 1, vram);
     return out;
   }
