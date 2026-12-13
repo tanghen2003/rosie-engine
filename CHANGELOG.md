@@ -43,6 +43,19 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   from notes. `NesApuPcm` streams the synth to a host in the shared PCM source shape
   (`seekMusic`, `startSfx`, `setMutedChannels`, `render` into left and right, with an
   integer DC blocker). Games that do not import the entry are unchanged.
+- `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
+  in Chromium, Firefox and WebKit through Playwright and compares each frame with the
+  Node recording, so determinism is checked across JavaScript engines. A CI workflow
+  runs it on each push to `main` and each pull request.
+- core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
+  16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
+  `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
+- web: `PcmStreamSink` (experimental), an `AudioSink` that streams a `PcmSource` through
+  Web Audio in chunks (`fps`, required and equal to AudioSync's; `volume`, `chunkSeconds`,
+  `pauseWhenHidden`, injectable context, timers and clock; `unlock()`, `close()`,
+  `volume`). It follows the music on a wall clock: a late unlock or audio-clock drift
+  re-seeks the source, and seeks keep the queued chunks, so effects do not skip. `fitCanvas` sets the CSS aspect
+  ratio for outputs with non-square pixels; `displaySize(output)`.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,
@@ -85,7 +98,7 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   punctuation (`?`, `,`, `/`, `+`, `=`, brackets and more) in `FONT_3X5`;
   `AnimationClip.apply` remembers the objects it moves. A negative scale mirrors a figure
   (documented). Tests: `tests/synthetic/poly-tools.test.mjs`.
-- `seedRandom`, `nextRandom` and `randomBelow` (core, experimental): a seeded xorshift32
+- `seedRandom`, `nextRandom` and `randomBelow` (core, stable): a seeded xorshift32
   generator kept in the game state as one integer. Lantern Duel and Cinder Tide use it in
   place of their own copies (the same numbers, so their states are unchanged).
 - The poly demos use the new tools: Cinder Tide draws its turned sprites with
@@ -124,6 +137,16 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   Plan: `docs/PLAN-nes-limits-demo.md`.
 - `scripts/demo-media.mjs`: per-game `every` and `delay` for animations, and
   `--only=<game>`.
+
+**Changed**
+
+- Stable now (were experimental): `ReplaySession`, `BehaviorRecorder` (`recordBehavior`,
+  `firstBehaviorDifference`, `fnv32`) and `SeededRandom`. Every game host and the poly demos
+  run on `ReplaySession`, every golden suite on `BehaviorRecorder`, and neither has had a breaking
+  change since 0.14.0; `SeededRandom` cannot change without changing every replay that
+  uses it. The README's Stability section now sorts the packages into a primary tier
+  (core, nes, web) and extensions (snes, render2d, poly, experimental as a whole) and says
+  when a module becomes stable.
 
 ## 0.15.0
 
