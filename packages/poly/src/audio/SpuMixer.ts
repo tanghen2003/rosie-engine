@@ -31,6 +31,8 @@ class SpuMixer {
   private readonly send: Int32Array;
   private reverb: SpuReverb | null = null;
   private lastFrame = -1;
+  // The unit's change count at the last mix: the same frame mixes again when it moved.
+  private lastChanges = -1;
 
   constructor(
     readonly spu: VirtualSpu,
@@ -44,12 +46,16 @@ class SpuMixer {
     [this.left, this.right, this.send] = [new Int32Array(n), new Int32Array(n), new Int32Array(n)];
   }
 
-  // The samples of the current frame (the array is reused by the next call).
+  // The samples of the current frame (the array is reused by the next call). Mixing the
+  // same frame again gives the same samples, unless the state changed meanwhile (a voice
+  // keyed on or off, a restore): then the frame is mixed again from the reverb as it was
+  // before the frame.
   mix(): Int16Array {
     const spu = this.spu,
       frame = spu.frame;
-    if (frame === this.lastFrame) return this.out;
+    if (frame === this.lastFrame && spu.changes === this.lastChanges) return this.out;
     this.updateReverb(frame);
+    this.lastChanges = spu.changes;
     this.left.fill(0);
     this.right.fill(0);
     this.send.fill(0);
@@ -66,13 +72,16 @@ class SpuMixer {
   }
 
   // Keeps the reverb in step with the state: made or dropped when the settings change,
-  // emptied when this frame does not follow the last one mixed.
+  // back to the frame's start when it is mixed again, emptied when this frame does not
+  // follow the last one mixed. Then marks the frame's start.
   private updateReverb(frame: number): void {
     const r = this.spu.reverb;
     if (!r) this.reverb = null;
     else if (!this.reverb || !sameReverb(this.reverb.settings, r))
       this.reverb = new SpuReverb({ ...r });
+    else if (frame === this.lastFrame) this.reverb.rewind();
     else if (frame !== this.lastFrame + 1) this.reverb.clear();
+    this.reverb?.mark();
   }
 
   // Adds one voice's samples for `frame` to the sums.

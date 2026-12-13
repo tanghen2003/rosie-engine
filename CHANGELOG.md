@@ -44,9 +44,11 @@ breaking changes are listed under **Breaking**.
   `AudioSync`, plain-data snapshots counted in frames), `encodeAdpcm` / `decodeAdpcm` /
   `decodeBlock` (16-byte blocks of 28 samples, five integer prediction filters, loop
   flags), `envelopeAt` (attack, decay, sustain, release as a pure function of time, linear
-  or square curve), `SpuReverb` (integer combs and allpasses) and `SpuMixer` (735 or 882
-  interleaved 16-bit stereo samples a frame, integers only, rendered from the state alone;
-  nearest or linear interpolation). `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
+  or square curve), `SpuReverb` (integer combs and allpasses, lines saturated at 24 bits)
+  and `SpuMixer` (735 or 882 interleaved 16-bit stereo samples a frame, integers only,
+  rendered from the state alone, mixed again when the state changes within a frame
+  (`VirtualSpu.changes`); nearest or linear interpolation). `load` refuses blocks with a
+  shift past 12 or an unknown filter. `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
   Tests: `tests/synthetic/poly-spu.test.mjs`.
 
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style

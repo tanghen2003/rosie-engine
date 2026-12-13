@@ -13,7 +13,9 @@ const ADPCM_BLOCK_BYTES = 16,
   ADPCM_BLOCK_SAMPLES = 28,
   ADPCM_END = 1,
   ADPCM_REPEAT = 2,
-  ADPCM_LOOP_START = 4;
+  ADPCM_LOOP_START = 4,
+  // The largest shift a block may have, and the number of prediction filters.
+  ADPCM_MAX_SHIFT = 12;
 
 // Prediction filters: weights of the last sample and the one before, in 64ths.
 const FILTERS: readonly (readonly [number, number])[] = [
@@ -23,6 +25,7 @@ const FILTERS: readonly (readonly [number, number])[] = [
   [98, -55],
   [122, -60],
 ];
+const ADPCM_FILTERS = FILTERS.length;
 
 // A compressed sample: its blocks and the rate it was recorded at.
 type AdpcmSample = { data: Uint8Array; rate: number };
@@ -150,4 +153,6 @@ export {
   ADPCM_END,
   ADPCM_REPEAT,
   ADPCM_LOOP_START,
+  ADPCM_MAX_SHIFT,
+  ADPCM_FILTERS,
 };
