@@ -10,7 +10,8 @@
 //   oam    128 sprites, set through `setSprites` (SnesSprite) and stored as the hardware's
 //          544-byte image (`oam`), so a snapshot is a byte copy
 //
-// Registers (fields below) cover BG modes 0-4 and 7 (2 and 4 with offset-per-tile), 8x8/16x16 BG tiles, all six
+// Registers (fields below) cover BG modes 0-7 (2, 4 and 6 with offset-per-tile; 5 and 6
+// hi-res), 8x8/16x16 BG tiles, all six
 // sprite size pairs, main/sub screens, color math (add/subtract, half, fixed color or sub
 // screen), master brightness, forced blank, mosaic and Mode 7.
 //
@@ -95,13 +96,18 @@ type SnesPpuSnapshot = {
   // Only present when on (missing means off).
   directColor?: boolean;
   extBg?: boolean;
+  hires?: boolean;
+  pseudoHires?: boolean;
   // Only present for a bigger picture; missing means 256x224 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
   height?: number;
   oamYHigh?: number[];
 };
-type VirtualSnesPpuOptions = { width?: number; height?: number };
+// `hires`: the picture is drawn 2 * width pixels wide (half-pixels): modes 5 and 6 and
+// pseudo hi-res interleave the sub screen (even half-pixels) and the main screen (odd);
+// other lines draw each pixel twice. Sprites, windows and mosaic stay in `width` units.
+type VirtualSnesPpuOptions = { width?: number; height?: number; hires?: boolean };
 
 function checkInt(v: number, lo: number, hi: number, what: string) {
   if (!Number.isInteger(v) || v < lo || v > hi) throw new RangeError(`${what} ${v}`);
@@ -169,6 +175,12 @@ class VirtualSnesPpu {
   // Bumped on every change to that memory; renderers and debug views may skip work.
   readonly revisions = { vram: 0, cgram: 0, oam: 0 };
 
+  // Hi-res output (fixed at construction, see VirtualSnesPpuOptions).
+  readonly hires: boolean;
+  // Pseudo hi-res (SETINI bit 3): on a hires PPU, every mode interleaves sub and main
+  // screen half-pixels. No effect on a PPU without `hires`.
+  pseudoHires = false;
+
   constructor(options: VirtualSnesPpuOptions = {}) {
     const width = options.width ?? SNES_WIDTH,
       height = options.height ?? SNES_HEIGHT;
@@ -182,6 +194,7 @@ class VirtualSnesPpu {
       );
     this.width = width;
     this.height = height;
+    this.hires = options.hires ?? false;
     hideAll(this.oam, this.oamXHigh, this.oamYHigh, this);
   }
 
@@ -289,7 +302,7 @@ class VirtualSnesPpu {
       last = w.line;
       if (w.target === 'cgram') checkInt(w.index, 0, 255, 'CGRAM index');
       if (w.target === 'brightness') checkInt(w.value, 0, 15, 'brightness');
-      if (w.target === 'mode' && ![0, 1, 2, 3, 4, 7].includes(w.mode))
+      if (w.target === 'mode' && ![0, 1, 2, 3, 4, 5, 6, 7].includes(w.mode))
         throw new RangeError(`BG mode ${String(w.mode)}`);
       if (w.target === 'bgRegs') {
         checkInt(w.bg, 0, 3, 'BG');
@@ -332,6 +345,8 @@ class VirtualSnesPpu {
       s.width = this.width;
       s.oamXHigh = Array.from(this.oamXHigh);
     }
+    if (this.hires) s.hires = true;
+    if (this.pseudoHires) s.pseudoHires = true;
     if (this.tall) {
       s.height = this.height;
       s.oamYHigh = Array.from(this.oamYHigh);
@@ -347,6 +362,10 @@ class VirtualSnesPpu {
     if (width !== this.width || height !== this.height)
       throw new RangeError(
         `SNES PPU snapshot is ${width}x${height}, this PPU ${this.width}x${this.height}`,
+      );
+    if ((s.hires ?? false) !== this.hires)
+      throw new RangeError(
+        `SNES PPU snapshot is ${s.hires ? '' : 'not '}hi-res, this PPU is${this.hires ? '' : ' not'}`,
       );
     if ((this.wide && s.oamXHigh?.length !== 128) || (this.tall && s.oamYHigh?.length !== 128))
       throw new RangeError('invalid SNES PPU snapshot');
@@ -372,6 +391,7 @@ class VirtualSnesPpu {
     this.forceBlank = s.forceBlank;
     this.directColor = s.directColor ?? false;
     this.extBg = s.extBg ?? false;
+    this.pseudoHires = s.pseudoHires ?? false;
     this.mosaicSize = s.mosaicSize;
     Object.assign(this.mode7, s.mode7);
     const win = structuredClone(s.window ?? newWindowRegs());

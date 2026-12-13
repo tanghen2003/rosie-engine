@@ -206,6 +206,14 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   too; `optEntry` and `writeOffsetColumns` helpers. The render2d translation draws these
   rows as per-line planes (`SnesStageOpt`) with the same pixels. Tests:
   `tests/synthetic/snes-opt.test.mjs` (with a per-pixel reference), `render2d-snes`.
+- snes (fidelity P4): hi-res. `VirtualSnesPpuOptions.hires` / `SnesConsole({ hires: true })`
+  (picture 2 * width wide, `SnesConsole.pixelAspect` 0.5), BG modes 5 and 6 (16-pixel-wide
+  tiles, sub / main half-pixels interleaved; mode 6 with offset-per-tile), `ppu.pseudoHires`
+  (snapshot only when set; `hires` too, checked on restore). A normal console shows the
+  main half-pixels of modes 5 / 6. Even (sub) half-pixels get color math as bsnes does
+  (blended with the main or fixed color; a transparent sub pixel is CGRAM 0). The render2d
+  translation draws a hires PPU, or any frame with a row in mode 5 / 6, as the renderer's
+  frame (one true-color image). Tests: `tests/synthetic/snes-hires.test.mjs`.
 
 **Changed**
 

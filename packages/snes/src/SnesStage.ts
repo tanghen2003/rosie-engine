@@ -25,6 +25,8 @@
 // palette), and HDMA 'mode' / 'bgRegs' switches draw each run of rows with its own maps: a
 // frame may then use more than four maps, which STYLE_SNES_STRICT's backgroundLayers
 // reports although the console has four layers.
+// A hi-res PPU (modes 5, 6, pseudo hi-res) is drawn as the reference renderer's frame, one
+// true-color image: the Stage cannot interleave main and sub screen half-pixels.
 // Modes 2 and 4 (offset-per-tile) draw BG1 / BG2 as per-line planes (SnesStageOpt) with the
 // renderer's own line function, since a tilemap scrolls per row, not per 8-pixel column.
 // Known difference: with mosaic, a change by HDMA of a mosaic layer's scroll or Mode 7
@@ -33,7 +35,14 @@
 // The Stage must be the PPU's size. drawTo sets the Stage's view to (0, 0), its clip to
 // the whole picture, its window spans and its composite settings; commands go at layers
 // base .. base + 12 (base 0 by default).
-import { Stage, IndexedImage, Palette, WindowUse, paletteLines } from '@rosie-engine/render2d';
+import {
+  Stage,
+  IndexedImage,
+  Image2d,
+  Palette,
+  WindowUse,
+  paletteLines,
+} from '@rosie-engine/render2d';
 import { VirtualSnesPpu, LayerWindow } from './VirtualSnesPpu.js';
 import { s13, clip10 } from './SnesBgLine.js';
 import { Rows, RowSegment, stageRows, rgb555 } from './SnesStageRows.js';
@@ -42,6 +51,7 @@ import { directColor } from './SnesColorMath.js';
 import { SnesStageTiles } from './SnesStageTiles.js';
 import { OptPlane, SnesStageOpt } from './SnesStageOpt.js';
 import {
+  SnesRenderer,
   SnesRenderOptions,
   snesLineLimits,
   snesSpriteLine,
@@ -85,6 +95,12 @@ type DrawState = {
   opt?: OptPlane[];
 };
 
+// Whether any row is in mode 5 or 6: the PPU's mode or an HDMA 'mode' write.
+function usesHiResMode(ppu: VirtualSnesPpu): boolean {
+  if (ppu.mode === 5 || ppu.mode === 6) return true;
+  return ppu.hdma.some((w) => w.target === 'mode' && (w.mode === 5 || w.mode === 6));
+}
+
 class SnesStageDraw {
   // Sprites and slivers dropped by the per-line limits in the last drawTo.
   droppedSprites = 0;
@@ -96,8 +112,14 @@ class SnesStageDraw {
   private readonly line = newSnesSpriteLine();
   private readonly direct: (Palette | undefined)[] = [];
   private readonly optPlanes = new SnesStageOpt();
+  private hiresRenderer: SnesRenderer | null = null;
+  private hiresImage: Image2d | null = null;
 
   draw(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions = {}): void {
+    if (ppu.hires || usesHiResMode(ppu)) {
+      this.rendererFrame(ppu, stage, o);
+      return;
+    }
     const W = ppu.width,
       H = ppu.height;
     if (stage.width !== W || stage.height !== H)
@@ -132,6 +154,31 @@ class SnesStageDraw {
       this.backgrounds(d);
       this.sprites(d, used);
     }
+  }
+
+  // A hi-res PPU, or rows in modes 5 / 6 (which compose in half-pixels, even on a
+  // normal-width picture): the reference renderer's frame as one true-color image, as the
+  // Stage's composite works in whole pixels.
+  private rendererFrame(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions): void {
+    const W = ppu.hires ? ppu.width * 2 : ppu.width,
+      H = ppu.height;
+    if (stage.width !== W || stage.height !== H)
+      throw new RangeError(`the Stage is ${stage.width}x${stage.height}, the PPU ${W}x${H}`);
+    stage.view();
+    stage.clip();
+    stage.composite({ math: null, brightness: 15 });
+    const r = (this.hiresRenderer ??= new SnesRenderer());
+    if (this.hiresImage?.width !== W || this.hiresImage.height !== H)
+      this.hiresImage = new Image2d(W, H);
+    const img = this.hiresImage;
+    const bytes = new Uint8ClampedArray(img.pixels.buffer, img.pixels.byteOffset, W * H * 4);
+    r.render(ppu, bytes, o);
+    this.droppedSprites = r.droppedSprites;
+    resetSnesSpriteFlags(this.spriteFlags, H);
+    this.spriteFlags.lines.set(r.spriteFlags.lines);
+    this.spriteFlags.rangeOver = r.spriteFlags.rangeOver;
+    this.spriteFlags.timeOver = r.spriteFlags.timeOver;
+    stage.image(img.frame(), 0, 0, { layer: o.layer ?? 0, live: true, sprite: false });
   }
 
   // Composite: math, brightness, colour window, spans.

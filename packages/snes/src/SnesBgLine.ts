@@ -25,7 +25,8 @@ const newBgLineBuffers = (width = SNES_MAX_WIDTH): BgLineBuffers => ({
 const s13 = (v: number) => ((v & 0x1fff) ^ 0x1000) - 0x1000;
 const clip10 = (v: number) => (v & 0x2000 ? v | ~0x3ff : v & 0x3ff);
 
-// Draws line y of each shown background into its line buffers, then applies mosaic.
+// Draws line y of each shown background into its line buffers, then applies mosaic. In
+// the hi-res modes (5, 6) the buffers get 2 * width half-pixels.
 function drawBgLine(
   ppu: VirtualSnesPpu,
   y: number,
@@ -36,6 +37,9 @@ function drawBgLine(
   width: number,
   out: BgLineBuffers,
 ): void {
+  const hires = regs.mode === 5 || regs.mode === 6;
+  const W = hires ? width * 2 : width,
+    block = hires ? mosaic * 2 : mosaic;
   for (let l = 0; l < 4; l++) {
     if (!bpp[l] || !(shown & (1 << l))) continue;
     const layer = ppu.bg[l]!;
@@ -45,15 +49,17 @@ function drawBgLine(
     // Palette bits only matter on BG1's 8bpp tiles (direct color).
     const pal = l === 0 && bpp[0] === 8 && regs.mode !== 7 ? out.pal : null;
     if (regs.mode === 7) drawMode7Line(ppu, regs.m7, my, width, ix, pr, l === 1);
-    else if (regs.mode === 2 || regs.mode === 4)
-      drawOptLine(ppu, regs, l, bpp[l]!, my, width, out, pal);
+    else if (regs.mode === 2 || regs.mode === 4 || regs.mode === 6)
+      drawOptLine(ppu, regs, l, bpp[l]!, my, width, out, pal, hires);
     else {
       const [sx, sy] = regs.scroll[l]!;
-      drawTileLine(ppu.vram, regs.mode, regs.bg[l]!, l, bpp[l]!, sx, sy, my, width, ix, pr, pal);
+      const lr = regs.bg[l]!;
+      if (hires) drawTileLine(ppu.vram, 5, lr, l, bpp[l]!, sx * 2, sy, my, W, ix, pr, pal, 0, true);
+      else drawTileLine(ppu.vram, regs.mode, lr, l, bpp[l]!, sx, sy, my, width, ix, pr, pal);
     }
     if (layer.mosaic && mosaic > 1) {
-      for (let x = 0; x < width; x++) {
-        const sx = x - (x % mosaic);
+      for (let x = 0; x < W; x++) {
+        const sx = x - (x % block);
         ix[x] = ix[sx]!;
         pr[x] = pr[sx]!;
         if (pal) pal[x] = pal[sx]!;
@@ -63,7 +69,9 @@ function drawBgLine(
 }
 
 // One line of a tiled background (layer registers `layer`, BG number `l`) into ix / pr,
-// and the entries' palette bits into `pal` when given; from x0 up to `width`.
+// and the entries' palette bits into `pal` when given; from x0 up to `width`. `hires`:
+// tiles are 16 pixels wide (an 8x8 setting gives 16x8 tiles: tile n and n + 1), x and
+// `sx` in half-pixels.
 function drawTileLine(
   vram: Uint16Array,
   mode: BgMode,
@@ -78,10 +86,12 @@ function drawTileLine(
   pr: Uint8Array,
   pal: Uint8Array | null = null,
   x0 = 0,
+  hires = false,
 ): void {
   const tileSize = layer.bigTiles ? 16 : 8;
+  const tileW = hires ? 16 : tileSize;
   const [columns, rows] = mapEntries(layer.mapSize);
-  const mapW = columns * tileSize,
+  const mapW = columns * tileW,
     mapH = rows * tileSize;
   const wy = (((sy + y) % mapH) + mapH) % mapH;
   const row = Math.floor(wy / tileSize);
@@ -93,7 +103,7 @@ function drawTileLine(
   let x = x0;
   while (x < width) {
     const wx = (((sx + x) % mapW) + mapW) % mapW;
-    const col = Math.floor(wx / tileSize);
+    const col = Math.floor(wx / tileW);
     const entry = vram[layerMapAddress(layer, col, row)]!;
     let tile = entry & 0x3ff;
     const hflip = entry & 0x4000,
@@ -102,13 +112,13 @@ function drawTileLine(
     const palBits = (entry >> 10) & 7;
     const base0 = palBase + palBits * palStride;
     let ty = vflip ? tileSize - 1 - fineY : fineY;
-    const fx0 = wx % tileSize;
+    const fx0 = wx % tileW;
     if (tileSize === 16) {
       if (ty >= 8) tile += 16;
       ty &= 7;
     }
-    for (let fx = fx0; fx < tileSize && x < width; fx++, x++) {
-      let px = hflip ? tileSize - 1 - fx : fx;
+    for (let fx = fx0; fx < tileW && x < width; fx++, x++) {
+      let px = hflip ? tileW - 1 - fx : fx;
       let t = tile;
       if (px >= 8) {
         t += 1;
@@ -146,7 +156,8 @@ function bg3Entry(vram: Uint16Array, bg3: BgLayer, x: number, y: number): number
 // the entry 8 pixels below is the vertical one. An entry applies when its bit 13 (BG1) or
 // 14 (BG2) is set. A horizontal offset replaces the scroll above the 3 fine bits; a
 // vertical one replaces the whole vertical scroll. In mode 4 there is one entry per
-// column, vertical when bit 15 is set. After the hardware as public documents describe
+// column, vertical when bit 15 is set. Mode 6 reads as mode 2, its columns 16 half-pixels
+// wide (`hires`: x and horizontal scroll doubled). After the hardware as public documents describe
 // it (fullsnes, higan), not checked against a console.
 function drawOptLine(
   ppu: VirtualSnesPpu,
@@ -157,7 +168,10 @@ function drawOptLine(
   width: number,
   out: BgLineBuffers,
   pal: Uint8Array | null,
+  hires = false,
 ): void {
+  const k = hires ? 2 : 1,
+    W = width * k;
   const [sx, sy] = regs.scroll[l]!;
   const [tx, ty] = regs.scroll[2]!;
   const layer = regs.bg[l]!,
@@ -169,8 +183,9 @@ function drawOptLine(
   const fine = sx & 7;
   const applies = l === 0 ? 0x2000 : 0x4000;
   // Column 0, the part left of the first column boundary, as usual.
-  drawTileLine(vram, mode, layer, l, bpp, sx, sy, y, Math.min(width, 8 - fine), ix, pr, pal);
-  for (let n = 1, x = 8 - fine; x < width; n++, x += 8) {
+  const end0 = Math.min(W, (8 - fine) * k);
+  drawTileLine(vram, mode, layer, l, bpp, sx * k, sy, y, end0, ix, pr, pal, 0, hires);
+  for (let n = 1, x = end0; x < W; n++, x += 8 * k) {
     const at = (n - 1) * 8 + (tx & ~7);
     const h = bg3Entry(vram, bg3, at, ty);
     let hs = sx,
@@ -186,7 +201,8 @@ function drawOptLine(
       if (v & applies) vs = v & 0x3ff;
     }
     // The column's pixels sit at x + fine + (hs & ~7) on the layer's plane.
-    drawTileLine(vram, mode, layer, l, bpp, hs, vs, y, Math.min(width, x + 8), ix, pr, pal, x);
+    const end = Math.min(W, x + 8 * k);
+    drawTileLine(vram, mode, layer, l, bpp, hs * k, vs, y, end, ix, pr, pal, x, hires);
   }
 }
 

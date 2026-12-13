@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/snes` 更接近 SNES
 
-狀態（2026-12-13）：P0、P1、A1–A4、P2、P3 完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`、`snes/a1-dsp-voices`、`snes/a2-dsp-echo`、`snes/a3-dsp-sequencer`、`snes/a4-dsp-tools`、`snes/p2-sprite-limits`、`snes/p3-offset-per-tile`）。P2 的硬體丟棄順序：清單從後往前分配片段、同一個 sprite 內由左到右；X = −256 的 sprite 不計入 range（公開文件的細節沒有把握，沒做）。P3 的 render2d 只做第一步（逐行平面）；原生 `columnScroll` 是 render2d 的新功能，沒做。A3 的瀏覽器播放端（`packages/web` 的 PCM sink）等主 session 核准 API 後再加。
+狀態（2026-12-13）：P0、P1、A1–A4、P2、P3、P4 完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`、`snes/a1-dsp-voices`、`snes/a2-dsp-echo`、`snes/a3-dsp-sequencer`、`snes/a4-dsp-tools`、`snes/p2-sprite-limits`、`snes/p3-offset-per-tile`、`snes/p4-hires`）。P2 的硬體丟棄順序：清單從後往前分配片段、同一個 sprite 內由左到右；X = −256 的 sprite 算在 range 內（佔 32 個名額之一但不畫），強制空白以外的每一行都做 sprite 評估（OBJ 關掉或亮度 0 的行也做），和硬體一樣。P3 的 render2d 只做第一步（逐行平面）；原生 `columnScroll` 是 render2d 的新功能，沒做。P4：hi-res（以及一般寬度 PPU 上任何一行用到 mode 5、6，不論直接設或經 HDMA）的 render2d 走「整張畫面一張全彩圖」（比逐行平面更簡單，pixel 一定相同）；偶數（sub）半 pixel 照 bsnes 的 `Screen::below()` 做 color math（sub 色和 main 色或固定色混合，透明的 sub 用 CGRAM 0），已知差異：bsnes 在這裡用的是前一個 pixel 留下的部分設定，這裡用本 pixel 的；水平 scroll 以 256 單位計（hi-res 時乘二）。core 的 `RasterOutput.pixelAspect`、web 的縮放和 `STYLE_SNES_HIRES` 等主 session 核准後再加（`SnesConsole.pixelAspect` 已經有）。A3 的瀏覽器播放端（`packages/web` 的 PCM sink）等主 session 核准 API 後再加。
 
 相關計劃：
 

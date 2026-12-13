@@ -1,8 +1,9 @@
 // SNES PPU register types and their defaults: BG layers, sprites (OBJ), color math, Mode 7,
 // windows and the HDMA write records. VirtualSnesPpu holds one of each.
 
-// BG modes: 2 and 4 use BG3's tilemap as an offset-per-tile table (SnesOffsetPerTile).
-type BgMode = 0 | 1 | 2 | 3 | 4 | 7;
+// BG modes: 2, 4 and 6 use BG3's tilemap as an offset-per-tile table (SnesOffsetPerTile);
+// 5 and 6 are hi-res (16-pixel-wide tiles, see VirtualSnesPpu `hires`).
+type BgMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 // Tilemap size in 32x32-entry screens: 0 = 32x32, 1 = 64x32, 2 = 32x64, 3 = 64x64, and
 // (ROSIE extension, for wide pictures) 4 = 128x64. Screens are stored row by row.
 type MapSize = 0 | 1 | 2 | 3 | 4;

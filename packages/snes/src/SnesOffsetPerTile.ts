@@ -1,4 +1,4 @@
-// Offset-per-tile (BG modes 2 and 4): BG3 is not drawn; its tilemap is a table of scroll
+// Offset-per-tile (BG modes 2, 4 and 6; mode 6 as mode 2, in hi-res): BG3 is not drawn; its tilemap is a table of scroll
 // offsets, one per 8-pixel column of BG1 / BG2 (see drawOptLine in SnesBgLine.ts).
 //
 // Table entry bits: 0-9 the offset (a horizontal one uses bits 3-9; the layer keeps its
@@ -25,18 +25,19 @@ function optEntry(o: OptOffset & OptLayers): number {
 
 // Writes per-column offsets into BG3's tilemap where the PPU will read them (from BG3's
 // current scroll): columns[n] is screen column n, n >= 1; an entry with neither x nor y
-// (or a missing one) clears the column. Mode 2 takes x and y together; mode 4 one of them.
+// (or a missing one) clears the column. Modes 2 and 6 take x and y together; mode 4 one of them.
 function writeOffsetColumns(
   ppu: VirtualSnesPpu,
   columns: readonly (OptOffset | undefined)[],
   o: OptLayers = {},
 ): void {
   const mode = ppu.mode;
-  if (mode !== 2 && mode !== 4) throw new RangeError(`BG mode ${mode} has no offset-per-tile`);
+  if (mode !== 2 && mode !== 4 && mode !== 6)
+    throw new RangeError(`BG mode ${mode} has no offset-per-tile`);
   const bg3 = ppu.bg[2]!;
   const size = bg3.bigTiles ? 16 : 8;
-  if (mode === 2 && size === 16)
-    throw new RangeError('mode 2 needs 8x8 tiles on BG3 (two table rows)');
+  if (mode !== 4 && size === 16)
+    throw new RangeError(`mode ${mode} needs 8x8 tiles on BG3 (two table rows)`);
   const c0 = columns[0];
   if (c0 && (c0.x !== undefined || c0.y !== undefined))
     throw new RangeError('screen column 0 takes no offset');
