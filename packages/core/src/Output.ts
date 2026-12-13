@@ -32,11 +32,13 @@ interface AudioSink {
   setMutedChannels(mask: number): void;
 }
 
-// Sound as 16-bit stereo PCM at `sampleRate`, as a pure function of the music position:
-// after seekMusic(track, frame) the samples are those that playing `track` from frame 0
-// gives from video frame `frame` on (null stops the music). startSfx starts a sound effect
-// with `framesLeft` video frames to go (null stops it); setMutedChannels as AudioSink's.
-// render writes the next `count` samples into left[0..count) and right[0..count).
+// Sound as 16-bit stereo PCM at `sampleRate`. After seekMusic(track, frame) the music
+// voices are those that playing `track` from frame 0 gives at video frame `frame` (null
+// stops the music); state that does not follow from the song alone (echo and reverb
+// buffers, filter history) may start empty, and a playing sound effect goes on. startSfx
+// starts a sound effect with `framesLeft` video frames to go (null stops it);
+// setMutedChannels as AudioSink's. render writes the next `count` samples into
+// left[0..count) and right[0..count).
 interface PcmSource {
   readonly sampleRate: number;
   seekMusic(track: string | null, frame: number): void;
