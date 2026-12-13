@@ -170,7 +170,7 @@ type ApuRegion = 'ntsc' | 'pal';
 ### NesApuPcm (experimental)
 
 ```ts
-declare class NesApuPcm {
+declare class NesApuPcm implements PcmSource {
     readonly sampleRate: number;
     constructor(synth: NesApuSynth, options?: NesApuPcmOptions);
     seekMusic(track: string | null, frame: number): void;
