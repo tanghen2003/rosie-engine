@@ -7,6 +7,15 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
+  16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
+  `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
+- web: `PcmStreamSink` (experimental), an `AudioSink` that streams a `PcmSource` through
+  Web Audio in chunks (`fps`, required and equal to AudioSync's; `volume`, `chunkSeconds`,
+  `pauseWhenHidden`, injectable context, timers and clock; `unlock()`, `close()`,
+  `volume`). It follows the music on a wall clock: a late unlock or audio-clock drift
+  re-seeks the source, and seeks keep the queued chunks, so effects do not skip. `fitCanvas` sets the CSS aspect
+  ratio for outputs with non-square pixels; `displaySize(output)`.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,
