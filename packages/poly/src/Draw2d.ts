@@ -55,10 +55,12 @@ function meterSprite(
   w: number,
   h: number,
   k: number,
-): void {
+): boolean {
   const m = fb.meter!;
-  m.sprite(x, y, w, h, FILL_TEXTURE | (k ? FILL_SEMI : 0), fb.clippedArea(x, y, w, h));
+  if (!m.sprite(x, y, w, h, FILL_TEXTURE | (k ? FILL_SEMI : 0), fb.clippedArea(x, y, w, h)))
+    return false;
   m.texture(tex, u, v, u + w - 1, v + h - 1, x, y);
+  return true;
 }
 
 function semiMode(semi: SemiMode | undefined): number {
@@ -85,7 +87,7 @@ function sprite(
     th = tex.h - 1,
     m = o.color,
     fill = o.fill;
-  if (fb.meter) meterSprite(fb, tex, x, y, u0, v0, w, h, k);
+  if (fb.meter && !meterSprite(fb, tex, x, y, u0, v0, w, h, k)) return;
   for (let yy = Math.max(fb.cy0, y); yy < Math.min(fb.cy1, y + h); yy++) {
     const tv = v0 + (o.flipY ? h - 1 - (yy - y) : yy - y),
       row = ((oy + (tv & th)) << shift) | ox,
@@ -153,7 +155,7 @@ function transformSprite(
     y1 = Math.min(fb.cy1, Math.ceil(Math.max(...ys)));
   const steps = [ux, vx, uy, vy] as const,
     k = semiMode(o.semi);
-  if (fb.meter) meterTransform(fb, tex, o, w, h, xs, ys, k);
+  if (fb.meter && !meterTransform(fb, tex, o, w, h, xs, ys, k)) return;
   for (let yy = Math.max(fb.cy0, Math.floor(Math.min(...ys))); yy < y1; yy++) {
     // The texel under the center of pixel (x0, yy), in 16.16 from the part's corner.
     const dx = x0 - x,
@@ -175,7 +177,7 @@ function meterTransform(
   xs: readonly number[],
   ys: readonly number[],
   k: number,
-): void {
+): boolean {
   const m = fb.meter!,
     x = Math.floor(Math.min(...xs)),
     y = Math.floor(Math.min(...ys)),
@@ -185,9 +187,15 @@ function meterTransform(
     (w * h * Math.abs(((o.scaleX ?? 4096) * (o.scaleY ?? 4096)) / 4096)) / 4096,
   );
   const box = fb.clippedArea(x, y, bw, bh);
-  m.sprite(x, y, bw, bh, FILL_TEXTURE | (k ? FILL_SEMI : 0), Math.min(area, box));
-  m.primitives++;
+  // Two triangles, both counted; both must fit the budget.
+  const first = m.allow();
+  if (
+    !m.sprite(x, y, bw, bh, FILL_TEXTURE | (k ? FILL_SEMI : 0), first ? Math.min(area, box) : 0) ||
+    !first
+  )
+    return false;
   m.texture(tex, o.u ?? 0, o.v ?? 0, (o.u ?? 0) + w - 1, (o.v ?? 0) + h - 1, x, y);
+  return true;
 }
 
 // One row of a transformed sprite: pixels x0 .. x1 - 1, starting at texel (u, v) in 16.16.
@@ -240,7 +248,17 @@ function line(
   if (fb.meter) {
     const lx = Math.min(x0, x1),
       ly = Math.min(y0, y1);
-    fb.meter.sprite(lx, ly, Math.abs(x1 - x0) + 1, Math.abs(y1 - y0) + 1, k ? FILL_SEMI : 0, n + 1);
+    if (
+      !fb.meter.sprite(
+        lx,
+        ly,
+        Math.abs(x1 - x0) + 1,
+        Math.abs(y1 - y0) + 1,
+        k ? FILL_SEMI : 0,
+        n + 1,
+      )
+    )
+      return;
   }
   for (let i = 0; i <= n; i++) {
     const x = n ? x0 + Math.round(((x1 - x0) * i) / n) : x0,

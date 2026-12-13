@@ -54,7 +54,11 @@ function triangle(
   }
   const fill = mode === 'flat' && k ? S.spanSemi : entry[0];
   const m = fb.meter;
-  if (m) meterTriangle(m, mode, a, b, c, entry[2] ? tex : undefined);
+  if (m) {
+    const t = meterTriangle(m, mode, a, b, c, entry[2] ? tex : undefined);
+    if (!t) return;
+    [a, b, c] = t as [PolyVertex, PolyVertex, PolyVertex];
+  }
   if (a.y > b.y) [a, b] = [b, a];
   if (b.y > c.y) [b, c] = [c, b];
   if (a.y > b.y) [a, b] = [b, a];
@@ -92,7 +96,8 @@ function triangle(
 
 // Records a triangle for the hardware check: its corners, its texture coordinates (up to
 // the last texel drawn) and a fog color mixed into a texture, which the hardware could not
-// do in one pass.
+// do in one pass. The corners to draw (clamped if the check clamps them), or null when the
+// check leaves the triangle out.
 function meterTriangle(
   m: PolyMeter,
   mode: PolyMode,
@@ -100,16 +105,18 @@ function meterTriangle(
   b: PolyVertex,
   c: PolyVertex,
   tex: PolyTexture | undefined,
-): void {
-  m.primitives++;
-  m.corners(a, b, c);
+): PolyVertex[] | null {
+  if (!m.allow()) return null;
+  const out = m.corners(a, b, c);
+  if (!out) return null;
   if (mode === 'texture-fog') m.extension('fog mixed into textures');
-  if (!tex) return;
+  if (!tex) return out;
   const u0 = Math.min(a.u, b.u, c.u),
     v0 = Math.min(a.v, b.v, c.v);
   const u1 = Math.max(u0, Math.max(a.u, b.u, c.u) - 1),
     v1 = Math.max(v0, Math.max(a.v, b.v, c.v) - 1);
   m.texture(tex, u0, v0, u1, v1, Math.min(a.x, b.x, c.x), Math.min(a.y, b.y, c.y));
+  return out;
 }
 
 const log2 = (n: number) => 31 - Math.clz32(n);

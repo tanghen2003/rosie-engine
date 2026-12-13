@@ -42,12 +42,17 @@ type Prim = [
 // A point in view space and on the picture; z < 0 marks one nearer than `near`.
 type ScreenPoint = { x: number; y: number; z: number };
 type NearMode = 'drop' | 'clip' | 'subdivide';
+// How a four-cornered face becomes two triangles: 'fan' (corners 0-1-2 and 0-2-3, the
+// default) or 'hardware' (0-1-3 and 1-3-2: the era's GPU took a quad's corners in Z order
+// and drew triangles 1-2-3 and 2-3-4, so the other diagonal; it changes how textures swim).
+type QuadSplit = 'fan' | 'hardware';
 type RendererOptions = {
   buckets?: number;
   zShift?: number;
   near?: NearMode;
   subdivideSize?: number; // pixels (default 64)
   subdivideLevels?: number; // default 2
+  quadSplit?: QuadSplit; // default 'fan'
 };
 type Viewport = { x: number; y: number; w: number; h: number };
 type RenderOptions = { viewport?: Viewport };
@@ -55,12 +60,14 @@ type RenderOptions = { viewport?: Viewport };
 type FaceDraw = { mode: PolyMode; tex?: PolyTexture; semi?: SemiMode; ground: boolean };
 
 const NEAR_MODES: readonly NearMode[] = ['drop', 'clip', 'subdivide'];
+const QUAD_SPLITS: readonly QuadSplit[] = ['fan', 'hardware'];
 
 class PolyRenderer {
   readonly ot: OrderingTable<Prim>;
   nearMode: NearMode;
   subdivideSize: number;
   subdivideLevels: number;
+  quadSplit: QuadSplit;
   private readonly ground: Prim[] = [];
   // Counts for the last render, billboards included: faces looked at and drawn, and those
   // left out for facing away, reaching nearer than `near`, or lying off the picture.
@@ -82,12 +89,15 @@ class PolyRenderer {
     this.nearMode = o.near ?? 'drop';
     this.subdivideSize = o.subdivideSize ?? 64;
     this.subdivideLevels = o.subdivideLevels ?? 2;
+    this.quadSplit = o.quadSplit ?? 'fan';
     this.checkOptions();
   }
 
   private checkOptions(): void {
     if (!NEAR_MODES.includes(this.nearMode))
       throw new RangeError(`near mode ${String(this.nearMode)}`);
+    if (!QUAD_SPLITS.includes(this.quadSplit))
+      throw new RangeError(`quad split ${String(this.quadSplit)}`);
     const { subdivideSize: size, subdivideLevels: levels } = this;
     if (!Number.isInteger(size) || size < 1) throw new RangeError(`subdivide size ${size}`);
     if (!Number.isInteger(levels) || levels < 0) throw new RangeError(`subdivide levels ${levels}`);
@@ -255,13 +265,19 @@ class PolyRenderer {
     return !(v.every((q) => q.y < y) || v.every((q) => q.y >= y + h));
   }
 
-  // Splits a polygon into a fan of triangles and files them in the ground pass or the
+  // Splits a polygon into triangles (a fan, or a quad split the quadSplit way) and files them in the ground pass or the
   // ordering table by their average depth.
   private file(f: readonly ViewCorner[], pts: readonly ScreenPoint[], d: FaceDraw): void {
     const v: PolyVertex[] = f.map((c, k) => ({ ...c, x: pts[k]!.x, y: pts[k]!.y }));
     const tris: Prim[] = [];
-    for (let k = 1; k + 1 < v.length; k++)
-      tris.push([d.mode, v[0]!, v[k]!, v[k + 1]!, d.tex, d.semi]);
+    if (v.length === 4 && this.quadSplit === 'hardware')
+      tris.push(
+        [d.mode, v[0]!, v[1]!, v[3]!, d.tex, d.semi],
+        [d.mode, v[1]!, v[3]!, v[2]!, d.tex, d.semi],
+      );
+    else
+      for (let k = 1; k + 1 < v.length; k++)
+        tris.push([d.mode, v[0]!, v[k]!, v[k + 1]!, d.tex, d.semi]);
     if (d.ground) this.ground.push(...tris);
     else {
       const z = Math.trunc(pts.reduce((s, q) => s + q.z, 0) / pts.length);
@@ -347,4 +363,4 @@ function faceDraw(mesh: Mesh, colors: readonly CornerColor[]): FaceDraw {
   return { mode: same ? 'flat' : 'gouraud', semi: mat.blending, ground };
 }
 
-export { PolyRenderer, RendererOptions, RenderOptions, Viewport, NearMode, ScreenPoint };
+export { PolyRenderer, RendererOptions, RenderOptions, Viewport, NearMode, QuadSplit, ScreenPoint };
