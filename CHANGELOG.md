@@ -185,6 +185,14 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   while they play and go on across a seek. A song without a loop keys off its notes at
   its end. `renderSnesSong` renders a song for tests and tools.
   Tests: `tests/synthetic/snes-dsp-song.test.mjs`.
+- snes/dsp (fidelity A4): build-time sample tools. `encodeBrr` (integer and
+  deterministic: every filter and shift per block, nibbles chosen against the exact
+  decoder, filter 0 on the first and loop blocks, loop start on a 16-sample boundary, a loop
+  repeated until it ends on a block so it never plays padding), `resamplePcm` (integer
+  linear), `readWav` (8- / 16-bit PCM, also WAVE_FORMAT_EXTENSIBLE, to mono) and
+  `snesAramReport` (how the 64 KiB are shared, without throwing when they do not fit).
+  New command `rosie-brr in.wav out.brr [--rate N] [--loop SAMPLE]` in `packages/snes/bin`.
+  Tests: `tests/synthetic/snes-brr-encode.test.mjs`.
 
 **Changed**
 

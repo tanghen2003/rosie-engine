@@ -448,6 +448,9 @@ modulation and an echo with an 8-tap FIR in the same audio RAM, in integer maths
 Songs are data (`SnesSong`: BRR instruments and notes by frame); `snesAramLayout` places
 them in audio RAM and `SnesDspSource` plays them as a pure function of (track, frame), so
 a seek after a rewind or rollback gives the same samples as playing on.
+Samples come from WAV files through `rosie-brr in.wav out.brr [--rate N] [--loop SAMPLE]`
+(or `encodeBrr` / `readWav` / `resamplePcm`), and `snesAramReport` lists what each part of
+audio RAM uses, for a build log.
 
 ### `@rosie-engine/web`: browser host pieces
 

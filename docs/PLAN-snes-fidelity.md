@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/snes` 更接近 SNES
 
-狀態（2026-12-13）：P0、P1、A1、A2、A3 完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`、`snes/a1-dsp-voices`、`snes/a2-dsp-echo`、`snes/a3-dsp-sequencer`）。A3 的瀏覽器播放端（`packages/web` 的 PCM sink）等主 session 核准 API 後再加。
+狀態（2026-12-13）：P0、P1、A1–A4 完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`、`snes/a1-dsp-voices`、`snes/a2-dsp-echo`、`snes/a3-dsp-sequencer`、`snes/a4-dsp-tools`）。A3 的瀏覽器播放端（`packages/web` 的 PCM sink）等主 session 核准 API 後再加。
 
 相關計劃：
 
