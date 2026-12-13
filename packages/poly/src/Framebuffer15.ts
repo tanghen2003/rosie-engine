@@ -57,9 +57,9 @@ class Framebuffer15 {
 
   // Fills the picture with one BGR555 color and resets the counts.
   clear(color: number): void {
+    if (this.meter && !this.meter.allow()) return; // past an enforced budget: not drawn
     this.pixels.fill(color);
     if (this.meter) {
-      this.meter.allow(); // the first primitive of a frame: always within a budget
       this.meter.fill(0, this.pixels.length);
       this.meter.cover(0, this.pixels.length);
     }
