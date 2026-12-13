@@ -14,6 +14,10 @@
     "./audio": {
       "types": "./dist/audio.d.ts",
       "default": "./dist/audio.js"
+    },
+    "./console": {
+      "types": "./dist/console.d.ts",
+      "default": "./dist/console.js"
     }
   },
   "files": [

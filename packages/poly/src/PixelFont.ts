@@ -159,6 +159,7 @@ class PixelFont {
           const t = this.sheet;
           fb.meter.texture(t, 0, 0, this.width - 1, this.height - 1, gx, gy);
         }
+        fb.gpu?.area(gx, gy, gx + gw, gy + gh);
         (this.masks.get(ch) ?? this.masks.get(' ') ?? this.blank).forEach((bits, ry) => {
           for (let rx = 0; rx < this.width; rx++)
             if (bits & (top >> rx))

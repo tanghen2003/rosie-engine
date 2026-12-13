@@ -50,6 +50,19 @@ breaking changes are listed under **Breaking**.
   (`VirtualSpu.changes`); nearest or linear interpolation). `load` refuses blocks with a
   shift past 12 or an unknown filter. `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
   Tests: `tests/synthetic/poly-spu.test.mjs`.
+- poly GPU console (F4), new entry point `@rosie-engine/poly/console`: `VirtualGpu` (1024 x
+  512 units of video memory in `GpuVram`, read-only from outside (`units`) so every write
+  is recorded, a draw area opened as a `Framebuffer15` with
+  `begin` / `end`, textures read from VRAM through a decode cache (`GpuTextures`) so a
+  color table written between primitives shows from the next one, the mask bit
+  (`GpuMask`, `setMask`), `upload` / `write` / `read` / `fill` / `copy`, a display area,
+  copy-on-write snapshots in 64 x 64 blocks), `PolyConsole` (a `RasterOutput` and
+  `SnapshottableOutput` with one or two pictures; snapshots leave the pictures out unless
+  `keepPictures`) and `vramPicture` (a debug view of VRAM). The drawing functions take the
+  GPU's hooks through `Framebuffer15.gpu` (`GpuHooks`), null on the direct path, whose
+  pixels do not change. Tests: `tests/synthetic/poly-gpu.test.mjs`, and Moonlit Gallery's
+  tour drawn through the console matches its recorded pictures
+  (`demos/moonlit-gallery/test/console.test.mjs`).
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`

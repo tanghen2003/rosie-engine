@@ -53,4 +53,13 @@ type PolyMode =
 // How a semi-transparent primitive mixes into the picture.
 type SemiMode = 'blend' | 'add' | 'subtract' | 'quarter';
 
-export { PolyVertex, PolyTexture, PolyMode, SemiMode };
+// What a VirtualGpu (@rosie-engine/poly/console) puts on the Framebuffer15 it draws into:
+// drawing asks it for each texture as video memory holds it, tells it the rectangle (ends
+// exclusive) each primitive may draw in, and the rectangle a fill or clear writes.
+type GpuHooks = {
+  texture(tex: PolyTexture): PolyTexture;
+  area(x0: number, y0: number, x1: number, y1: number): void;
+  fill(x0: number, y0: number, x1: number, y1: number): void;
+};
+
+export { PolyVertex, PolyTexture, PolyMode, SemiMode, GpuHooks };
