@@ -231,7 +231,7 @@ declare class SnesDspVoice {
     readonly envelope: SnesEnvelope;
     on: boolean;
     out: number;
-    keyOn(aram: Uint8Array, start: number): void;
+    keyOn(aram: Uint8Array, start: number): boolean;
     keyOff(): void;
     interpolated(): number;
     advance(aram: Uint8Array, pitch: number, loopAddr: number): boolean;

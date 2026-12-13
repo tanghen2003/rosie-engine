@@ -104,8 +104,8 @@ class SnesDsp {
     for (let i = 0; i < 8; i++)
       if (mask & (1 << i)) {
         const v = this.voices[i]!;
-        v.keyOn(this.aram, this.sampleAddress(v.regs.sample).start);
         this.endx &= ~(1 << i);
+        if (v.keyOn(this.aram, this.sampleAddress(v.regs.sample).start)) this.endx |= 1 << i;
       }
   }
 

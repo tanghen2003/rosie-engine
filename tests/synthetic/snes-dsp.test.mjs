@@ -119,7 +119,8 @@ function stepsUntil(env, bytes, done, max = 1 << 20) {
   const [a1, a2] = adsrBytes({ attack: 0, decay: 7, sustainLevel: 3, sustainRate: 31 });
   e.keyOn();
   const t = stepsUntil(e, [a1, a2], (x) => x.mode !== 'attack');
-  eq(t, 62 * 2048 + 1, 'attack 0: 63 steps of 32, every 2048 samples');
+  eq(t, 63 * 2048 + 1, 'attack 0: 64 steps of 32, every 2048 samples, past 0x7ff');
+  eq(e.level, 0x7ff, 'attack clamps at 0x7ff');
   const d = stepsUntil(e, [a1, a2], (x) => x.mode === 'sustain');
   ok(d > 0 && e.level >> 8 <= 3, 'decay stops at the sustain level');
   stepsUntil(e, [a1, a2], (x) => x.level === 0);
@@ -152,14 +153,22 @@ const SQUARE = block(
   head(10, 0, true, true),
   [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8],
 );
-const ONESHOT = block(head(11, 0, false, true), [1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, -1, -2]);
+// A one-shot: a block of sound, then an end block (end without loop), which is never
+// heard: the voice stops when its header is decoded.
+const ONESHOT = [
+  ...block(head(11, 0), [1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, -1, -2]),
+  ...block(head(11, 0, false, true), Array(16).fill(7)),
+];
+const ENDONLY = block(head(11, 0, false, true), Array(16).fill(7));
 function dspWithSamples() {
   const dsp = new SnesDsp();
   dsp.dir = 2;
   dsp.writeAram(0x1000, SQUARE);
   dsp.writeAram(0x1100, ONESHOT);
+  dsp.writeAram(0x1200, ENDONLY);
   dsp.setSample(0, 0x1000);
   dsp.setSample(1, 0x1100);
+  dsp.setSample(2, 0x1200);
   for (const v of dsp.voices) Object.assign(v.regs, { volLeft: 127, volRight: 127, gain: 0x7f });
   return dsp;
 }
@@ -182,12 +191,27 @@ function dspWithSamples() {
     dsp.render(L, R, 1);
     eq([dsp.endx & 1, dsp.voices[0].on], [1, false], `pitch ${pitch}: ended after ${n}`);
   }
+  // A sample that is one end block is silent from key on.
+  dsp.voices[0].regs.sample = 2;
+  dsp.keyOn(1);
+  eq([dsp.endx & 1, dsp.voices[0].on], [1, false], 'an end block alone ends at key on');
+  dsp.render(L, R, 16);
+  ok(
+    L.subarray(0, 16).every((x) => x === 0),
+    'and is not heard',
+  );
   // A looping sample keeps playing.
   dsp.voices[1].regs.sample = 0;
   dsp.voices[1].regs.pitch = 0x1000;
   dsp.keyOn(2);
   dsp.render(L, R, 64);
   ok(dsp.voices[1].on && L.some((s) => s > 0) && L.some((s) => s < 0), 'loops');
+  ok(
+    Array.from({ length: 16 }, () => (dsp.render(L, R, 1), dsp.voices[1].interpolated())).every(
+      (s) => (s & 1) === 0,
+    ),
+    'interpolation clears the low bit',
+  );
   eq(dsp.envx(1), 0x7f, 'ENVX of full direct gain');
   // Volumes: right silent, left half.
   dsp.voices[1].regs.volRight = 0;
@@ -252,7 +276,7 @@ function passage(dsp, left, right, from, to) {
     L.filter((s) => s !== 0).length > N / 2 && R.some((s, i) => s !== L[i]),
     'sound in both channels',
   );
-  eq(hash, '8404914b04b5afd4', 'fixed hash of one second');
+  eq(hash, 'f6d3e5f5847c90b3', 'fixed hash of one second');
   const b = dspWithSamples(),
     L2 = new Int16Array(N),
     R2 = new Int16Array(N);
