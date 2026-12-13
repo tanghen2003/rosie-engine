@@ -22,6 +22,7 @@ export * from './VectorGlyphs.js';
 export * from './VectorFont.js';
 export * from './PolyScreen.js';
 export * from './Draw2d.js';
+export * from './TileLayer2d.js';
 export * from './Animation.js';
 export * from './RenderTarget.js';
 export * from './PolyImport.js';

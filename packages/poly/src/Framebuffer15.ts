@@ -3,6 +3,10 @@
 // the last clear, and converts to RGBA for a canvas. While a HardwareCheck has a meter on
 // it, the drawing functions record what they draw there.
 import { FILL_SEMI } from './PolyLimits.js';
+import { SemiMode } from './PolyTypes.js';
+import { blend15 } from './PolySpans.js';
+
+const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
 import type { PolyMeter } from './HardwareCheck.js';
 
 // A BGR555 color from 8-bit channels (the low 3 bits of each are dropped).
@@ -92,18 +96,36 @@ class Framebuffer15 {
   }
 
   // Fills a w x h rectangle with one color, clipped: bars and panels over the 3D picture.
-  rect(x: number, y: number, w: number, h: number, color: number): void {
+  // With `semi`, the color is mixed into the picture instead (a tinted panel).
+  rect(x: number, y: number, w: number, h: number, color: number, semi?: SemiMode): void {
+    const k = semi === undefined ? 0 : SEMI[semi];
+    if (k === undefined) throw new RangeError(`semi mode ${String(semi)}`);
     const x0 = Math.max(this.cx0, x),
       x1 = Math.min(this.cx1, x + w);
     if (this.meter && !this.meter.allow()) return;
     if (x0 >= x1) return;
     const y0 = Math.max(this.cy0, y),
-      y1 = Math.min(this.cy1, y + h);
+      y1 = Math.min(this.cy1, y + h),
+      p = this.pixels;
     for (let yy = y0; yy < y1; yy++) {
-      this.pixels.fill(color, yy * this.width + x0, yy * this.width + x1);
-      this.meter?.cover(yy * this.width + x0, yy * this.width + x1);
+      const r = yy * this.width;
+      if (k) for (let i = r + x0; i < r + x1; i++) p[i] = blend15(p[i]!, color, k);
+      else {
+        p.fill(color, r + x0, r + x1);
+        this.meter?.cover(r + x0, r + x1);
+      }
     }
-    if (this.meter && y1 > y0) this.meter.fill(0, (x1 - x0) * (y1 - y0));
+    if (this.meter && y1 > y0) this.meter.fill(k ? FILL_SEMI : 0, (x1 - x0) * (y1 - y0));
+  }
+
+  // Fills a w x h rectangle with one color the way the era's GPU fill did: the clip
+  // rectangle does not apply, only the picture's edges. For clearing a part of the picture
+  // that a viewport or clip leaves out.
+  fill(x: number, y: number, w: number, h: number, color: number): void {
+    const [cx0, cy0, cx1, cy1] = [this.cx0, this.cy0, this.cx1, this.cy1];
+    this.resetClip();
+    this.rect(x, y, w, h, color);
+    [this.cx0, this.cy0, this.cx1, this.cy1] = [cx0, cy0, cx1, cy1];
   }
 
   // Halves the brightness of a w x h rectangle (default the whole picture), clipped: behind

@@ -31,7 +31,7 @@ import { ViewCorner, clipNear, split } from './PolyClip.js';
 import { Camera, Scene, checkCamera } from './Scene.js';
 import type { PolyMeter } from './HardwareCheck.js';
 
-type Prim = [
+type Tri = [
   mode: PolyMode,
   a: PolyVertex,
   b: PolyVertex,
@@ -39,6 +39,9 @@ type Prim = [
   tex?: PolyTexture,
   semi?: SemiMode,
 ];
+// A 2D drawing queued with drawAt, called with the framebuffer when its turn comes.
+type Draw2d = (fb: Framebuffer15) => void;
+type Prim = Tri | Draw2d;
 // A point in view space and on the picture; z < 0 marks one nearer than `near`.
 type ScreenPoint = { x: number; y: number; z: number };
 type NearMode = 'drop' | 'clip' | 'subdivide';
@@ -68,7 +71,9 @@ class PolyRenderer {
   subdivideSize: number;
   subdivideLevels: number;
   quadSplit: QuadSplit;
-  private readonly ground: Prim[] = [];
+  private readonly ground: Tri[] = [];
+  // 2D drawings queued for the next render, with their view depths.
+  private readonly queued: [number, Draw2d][] = [];
   // Counts for the last render, billboards included: faces looked at and drawn, and those
   // left out for facing away, reaching nearer than `near`, or lying off the picture.
   faces = 0;
@@ -150,6 +155,14 @@ class PolyRenderer {
     return vz < this.near ? { x: 0, y: 0, z: -1 } : this.toScreen(vx, vy, vz);
   }
 
+  // Queues a 2D drawing (sprites, lines, text) for the next render, drawn in the ordering
+  // table at view depth z among the faces: nearer faces cover it, farther ones it covers.
+  // project() gives the depth of a world point (after setCamera for this frame's camera).
+  drawAt(z: number, draw: Draw2d): void {
+    if (!Number.isInteger(z)) throw new RangeError(`depth ${z}`);
+    this.queued.push([z, draw]);
+  }
+
   render(scene: Scene, camera: Camera, fb: Framebuffer15, o: RenderOptions = {}): void {
     const vp = o.viewport;
     this.checkOptions();
@@ -172,7 +185,12 @@ class PolyRenderer {
       for (const c of n.children) walk(c);
     };
     walk(scene);
-    const draw = ([mode, a, b, c, tex, semi]: Prim) => triangle(fb, mode, a, b, c, tex, semi);
+    for (const [z, fn] of this.queued) this.ot.add(z, fn);
+    this.queued.length = 0;
+    const draw = (p: Prim) => {
+      if (typeof p === 'function') p(fb);
+      else triangle(fb, p[0], p[1], p[2], p[3], p[4], p[5]);
+    };
     for (const p of this.ground) draw(p);
     this.ot.draw(draw);
     if (vp) fb.resetClip();
@@ -269,7 +287,7 @@ class PolyRenderer {
   // ordering table by their average depth.
   private file(f: readonly ViewCorner[], pts: readonly ScreenPoint[], d: FaceDraw): void {
     const v: PolyVertex[] = f.map((c, k) => ({ ...c, x: pts[k]!.x, y: pts[k]!.y }));
-    const tris: Prim[] = [];
+    const tris: Tri[] = [];
     if (v.length === 4 && this.quadSplit === 'hardware')
       tris.push(
         [d.mode, v[0]!, v[1]!, v[3]!, d.tex, d.semi],

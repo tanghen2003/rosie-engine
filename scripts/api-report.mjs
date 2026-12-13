@@ -101,6 +101,7 @@ const EXPERIMENTAL = new Set([
   'PolyLimits',
   'HardwareCheck',
   'VramLayout',
+  'TileLayer2d',
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',
