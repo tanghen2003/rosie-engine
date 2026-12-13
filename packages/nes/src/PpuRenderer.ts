@@ -15,21 +15,24 @@
 //   meets an opaque background pixel, with both enabled and outside the left-8 clipping,
 //   never on the picture's last column (x 255 at the default width). `sprite0Hit` holds it
 //   after each render (null when there was none), for ports that place a split there.
-// - Sprite overflow flag: `spriteOverflow` holds the first line the hardware's (buggy)
-//   sprite evaluation finds overflowing (it sets the flag while drawing the line before),
-//   or null (see NesSpriteEval).
 // - Greyscale and emphasis (mask bits) change every colour, backdrop included; `system`
 //   may hold 64 colours or 512 (eight emphasis sets), see NesEmphasis.
-// - Line writes (ppu.lineWrites): mask, pattern tables and palette from a line on.
+// - Line writes (ppu.lineWrites): mask, pattern tables and palette from a line on, walked
+//   with the PPU's line cursor; without writes, lines use the PPU's own registers.
+// The sprite overflow flag is not computed here: nesSpriteOverflow(ppu) gives it.
 // Not modelled: changes in the middle of a line.
 import { VirtualPpu, PPU_MAX_WIDTH, PpuControl, PpuMask } from './VirtualPpu.js';
-import { PpuLineCursor } from './PpuLineWrites.js';
-import { nesSpriteOverflow } from './NesSpriteEval.js';
+import type { PpuLineCursor } from './PpuLineWrites.js';
 import { maskedColor } from './NesEmphasis.js';
 
 type Rgb = readonly number[];
 // The registers a line is drawn with: the PPU's own, or a PpuLineCursor's.
-type LineRegs = { readonly mask: PpuMask; readonly control: PpuControl; readonly chr: Uint8Array };
+type LineRegs = {
+  readonly mask: PpuMask;
+  readonly control: PpuControl;
+  readonly chr: Uint8Array;
+  readonly palette: Uint8Array;
+};
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
 // true: 8 per line, as on hardware. false: no limit. A number: that many per line (1..64).
 type SpriteLimit = boolean | number;
@@ -146,13 +149,11 @@ class PpuRenderer {
   private readonly line = new Uint8Array(PPU_MAX_WIDTH); // palette RAM index 0..31
   private readonly sprites = newSpriteLine();
   private readonly lut = new Uint32Array(32);
-  private readonly regs = new PpuLineCursor();
+  private cursor: PpuLineCursor | null = null;
   // Sprites dropped because a line was already full (for diagnostics).
   droppedSprites = 0;
   // Where sprite 0 first hit the background in the last frame, or null.
   sprite0Hit: { x: number; y: number } | null = null;
-  // The first line on which the sprite overflow flag was set in the last frame, or null.
-  spriteOverflow: number | null = null;
 
   render(
     ppu: VirtualPpu,
@@ -166,14 +167,14 @@ class PpuRenderer {
     const perLine = spritesPerLineLimit(options.spriteLimit ?? true);
     this.droppedSprites = 0;
     this.sprite0Hit = null;
-    this.spriteOverflow = nesSpriteOverflow(ppu);
     // Registers line by line: the frame's state plus the line writes so far.
-    const regs = this.regs.start(ppu);
+    const cursor = ppu.lineWrites.length ? (this.cursor ??= ppu.newLineCursor()!).start(ppu) : null;
+    const regs: LineRegs = cursor ?? ppu;
     this.fillLut(regs, system);
     const aligned = out.byteOffset % 4 === 0;
     const words = aligned ? new Uint32Array(out.buffer, out.byteOffset, width * height) : undefined;
     for (let y = 0; y < height; y++) {
-      if (regs.advance(y)) this.fillLut(regs, system);
+      if (cursor?.advance(y)) this.fillLut(regs, system);
       const scroll = options.scanlineScroll?.(y) ?? ppu.scrollAt(y);
       nesBackgroundLine(ppu, y, scroll.x, scroll.y, width, this.bgColor, regs);
       this.line.set(this.bgColor.subarray(0, width));
@@ -184,7 +185,7 @@ class PpuRenderer {
   }
 
   // The 32 palette cells resolved to packed RGBA, under the mask's greyscale and emphasis.
-  private fillLut(regs: PpuLineCursor, system: readonly Rgb[]): void {
+  private fillLut(regs: LineRegs, system: readonly Rgb[]): void {
     const lut = this.lut;
     for (let i = 0; i < 32; i++) {
       const rgb = maskedColor(system, regs.palette[i]!, regs.mask);
@@ -215,7 +216,7 @@ class PpuRenderer {
     out: Uint8ClampedArray,
     words: Uint32Array | undefined,
     indices: Uint8Array | undefined,
-    regs: PpuLineCursor,
+    regs: LineRegs,
   ): void {
     const line = this.line,
       lut = this.lut;

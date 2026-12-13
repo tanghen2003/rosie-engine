@@ -10,9 +10,10 @@ breaking changes are listed under **Breaking**.
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`
   (the default) reproduces the evaluation bug that reads tile, attribute and X bytes as Y
-  after 8 sprites are found, `'ideal'` the first line with more than 8. `PpuRenderer`,
-  `NesConsole` and `drawNesTo` report it after each render as `spriteOverflow`, always
-  against the hardware's 8 per line whatever `spriteLimit` is. Not part of snapshots.
+  after 8 sprites are found, `'ideal'` the first line with more than 8. Always against the
+  hardware's 8 per line, whatever `spriteLimit` a renderer draws with. Computed when called
+  (call it after a render), not by the renderers, so games that never read it do not bundle
+  it. Not part of snapshots.
 - nes: greyscale and colour emphasis (`docs/PLAN-nes-fidelity.md` F2). `PpuMask` takes
   optional `greyscale` (colour index & 0x30) and `emphasis` (0..7: red, green, blue);
   `PpuRenderer` and `drawNesTo` draw them, backdrop included. The system palette may now
@@ -23,11 +24,14 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
 - nes: line writes (`docs/PLAN-nes-fidelity.md` F3). `VirtualPpu.setLineWrites` takes
   `PpuLineWrite`s, plain data like the SNES's HDMA: `mask` (any mask field), `control`
   (background or sprite pattern table) and `palette` (one palette RAM cell), each from the
-  start of its line to the end of the frame. `PpuRenderer` draws them; `drawNesTo` picks a
+  start of its line to the end of the frame. A PPU takes them only with the option
+  `lineWrites: NES_LINE_WRITES` (otherwise it refuses them, and snapshots holding some), so
+  games without them do not bundle the check and the cursor. `PpuRenderer` draws them; `drawNesTo` picks a
   frame with line writes line by line (colour changes as `paletteLines`, which
   `STYLE_NES_STRICT` reports). The overflow flag for a line follows the mask of the line before (when it is evaluated). Snapshots hold
   `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
-  `PpuLineCursor`, and `nesSpriteLine` takes the line's registers. Changes in the middle of
+  `PpuLineCursor` (`VirtualPpu.newLineCursor`), and `nesSpriteLine` takes the line's
+  registers. Changes in the middle of
   a line stay out of scope.
 - nes: the sound chip's waveforms in a new entry point, `@rosie-engine/nes/apu`
   (`docs/PLAN-nes-fidelity.md` F5). `NesApuSynth` plays scores (`NesApuScore`: register
@@ -56,6 +60,10 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   window, so the renderers read it as before; with a ROM, writes to the pattern space throw.
   Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM; `restore`
   checks the whole snapshot (`ChrBanks.checkSnapshot` included) before it changes anything.
+- `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
+  in Chromium, Firefox and WebKit through Playwright and compares each frame with the
+  Node recording, so determinism is checked across JavaScript engines. A CI workflow
+  runs it on each push to `main` and each pull request.
 - core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
   16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
   `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
@@ -107,7 +115,7 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   punctuation (`?`, `,`, `/`, `+`, `=`, brackets and more) in `FONT_3X5`;
   `AnimationClip.apply` remembers the objects it moves. A negative scale mirrors a figure
   (documented). Tests: `tests/synthetic/poly-tools.test.mjs`.
-- `seedRandom`, `nextRandom` and `randomBelow` (core, experimental): a seeded xorshift32
+- `seedRandom`, `nextRandom` and `randomBelow` (core, stable): a seeded xorshift32
   generator kept in the game state as one integer. Lantern Duel and Cinder Tide use it in
   place of their own copies (the same numbers, so their states are unchanged).
 - The poly demos use the new tools: Cinder Tide draws its turned sprites with
@@ -146,6 +154,16 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   Plan: `docs/PLAN-nes-limits-demo.md`.
 - `scripts/demo-media.mjs`: per-game `every` and `delay` for animations, and
   `--only=<game>`.
+
+**Changed**
+
+- Stable now (were experimental): `ReplaySession`, `BehaviorRecorder` (`recordBehavior`,
+  `firstBehaviorDifference`, `fnv32`) and `SeededRandom`. Every game host and the poly demos
+  run on `ReplaySession`, every golden suite on `BehaviorRecorder`, and neither has had a breaking
+  change since 0.14.0; `SeededRandom` cannot change without changing every replay that
+  uses it. The README's Stability section now sorts the packages into a primary tier
+  (core, nes, web) and extensions (snes, render2d, poly, experimental as a whole) and says
+  when a module becomes stable.
 
 ## 0.15.0
 

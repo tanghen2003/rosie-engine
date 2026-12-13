@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/nes` 更接近 NES
 
-狀態（2026-12-13）：F1–F5 完成（分支 `nes-fidelity-f1` 到 `f5`，順序 F1、F2、F3、F5、F4）；F5 的播放端用三台主機共用的 `PcmSource`（`NesApuPcm implements PcmSource`，分支 `nes-fidelity-f5c`，依賴 #32）；F5c 完成：Firefly Night 的合成音色開關（`PcmStreamSink`）和 `demo-media --wav`。待決定照建議處理：palette 的 line write 不畫黑線；CHR bank 先做任意等大的 bank。F4 的做法：`VirtualPpu.chr` 保持為「目前 map 進來的 8 KiB 視窗」，換 bank 時複製那一塊，所以 renderer 的 hot loop 完全不用改。
+狀態（2026-12-13）：F1–F5 完成（分支 `nes-fidelity-f1` 到 `f5`，順序 F1、F2、F3、F5、F4）；F5 的播放端用三台主機共用的 `PcmSource`（`NesApuPcm implements PcmSource`，分支 `nes-fidelity-f5c`）；F5c 完成：Firefly Night 的合成音色開關（`PcmStreamSink`）和 `demo-media --wav`。待決定照建議處理：palette 的 line write 不畫黑線；CHR bank 先做任意等大的 bank。F4 的做法：`VirtualPpu.chr` 保持為「目前 map 進來的 8 KiB 視窗」，換 bank 時複製那一塊，所以 renderer 的 hot loop 完全不用改。Bundle（分支 `nes-fidelity-size`）：overflow 改成呼叫 `nesSpriteOverflow(ppu)` 才算，line writes 要 PPU 選項 `lineWrites: NES_LINE_WRITES`，沒用到的遊戲不打包這些程式；`build:game` 97.4 → 94.5 kB（main 92.8）。
 
 相關計劃：`PLAN-limits.md`（可選的硬體限制，預設等於硬體）、`PLAN-nes-limits-demo.md`（Firefly Night，讓人看到限制）、`PLAN-render2d.md`（render2d 的 NES 翻譯要和 `PpuRenderer` 像素相同）。SNES 和 poly 各有一份同類的計劃。
 
@@ -72,7 +72,7 @@ F1–F3 合計約 2 週，畫面從約 85% 到約 95%（剩下的是 cycle 層�
   ): number | null;
   ```
   演算法（hardware）：對每條線，先照 OAM 順序找 8 個在範圍內的 sprite；之後 `m = 0`，每次讀 `oam[n * 4 + m]` 當 Y，在範圍內就設旗標，不在就 `n++`、`m = (m + 1) & 3`。
-- `PpuRenderer.spriteOverflow: number | null`、`NesConsole.spriteOverflow`，和 `sprite0Hit` 一樣在 render 之後可讀。`NesStageDraw`（render2d）也給同一個值，呼叫同一個函式。
+- ~~`PpuRenderer.spriteOverflow`、`NesConsole.spriteOverflow`~~：改成遊戲在 render 之後自己呼叫 `nesSpriteOverflow(ppu)`（結果一樣，只看 PPU 狀態），renderer 不算，沒讀旗標的遊戲就不打包這段。
 - 判斷用的永遠是硬體的 8 個，不管 `spriteLimit`：放寬了每行數量，旗標仍然回報「真機上這裡會溢出」，符合 `PLAN-limits.md` 原則 4（硬體檢查）。
 - 大畫面（ROSIE 的擴充）：m = 0 時用 9-bit Y（`oamYHigh`），讀到其他 byte 時只用 8 bits。寫在 comment 裡。
 - 更新 `PpuRenderer.ts` 開頭和 README 的「Not modelled」。
@@ -141,7 +141,7 @@ type PpuLineWrite =
   | { line: number; target: 'control'; backgroundTable?: 0 | 1; spriteTable?: 0 | 1 }
   | { line: number; target: 'palette'; index: number; value: number }   // 見〈待決定〉
   | { line: number; target: 'chrBank'; slot: number; bank: number };    // F4 才有
-ppu.setLineWrites(writes: readonly PpuLineWrite[]): void;  // line 1..height-1，不遞減
+ppu.setLineWrites(writes: readonly PpuLineWrite[]): void;  // line 1..height-1，不遞減；要 PPU 選項 lineWrites: NES_LINE_WRITES
 ppu.lineWrites: readonly PpuLineWrite[];
 ppu.stateAt(line)  // 那條線生效的 mask / control / palette，給兩個 renderer 共用
 ```
