@@ -27,7 +27,7 @@ const allowed = {
 const entries = {
   core: ['index.ts', 'retro.ts', 'lint.ts'],
   nes: ['index.ts', 'render2d.ts'],
-  snes: ['index.ts', 'render2d.ts'],
+  snes: ['index.ts', 'render2d.ts', 'dsp.ts'],
   web: ['index.ts'],
   render2d: ['index.ts'],
   poly: ['index.ts'],

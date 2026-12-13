@@ -409,6 +409,11 @@ Not modelled: hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace. HDMA
 are plain data that apply from their line onward. Like the NES APU, the sound unit holds
 commands, not waveforms.
 
+`@rosie-engine/snes/dsp` (a separate entry point) models the sound DSP for a
+sample-accurate path: `SnesDsp` plays BRR samples from 64 KiB of audio RAM on eight
+voices with pitch, interpolation, ADSR / GAIN envelopes and volumes, in integer maths at
+32 kHz, so its output can be hashed in tests. It does not run SPC700 programs.
+
 ### `@rosie-engine/web`: browser host pieces
 
 | Module          | Purpose                                                                                                                                                                                                                                                                                                                                       |
@@ -520,7 +525,7 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 | `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                                                       |
 | `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                                                     |
 | `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                                         |
-| `snes-video`, `snes-wide`, `snes-debug`, `snes-modes`, `hardware-features`                                                                                                                 | SNES video, wide pictures, debug views, direct color / EXTBG / HDMA mode switches, windows; NES sprite-0 hit            |
+| `snes-video`, `snes-wide`, `snes-debug`, `snes-modes`, `snes-dsp`, `hardware-features`                                                                                                     | SNES video, wide pictures, debug views, direct color / EXTBG / HDMA mode switches, the DSP, windows; NES sprite-0 hit   |
 | `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                                              |
 | `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                                                      |
 | `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load                            |
