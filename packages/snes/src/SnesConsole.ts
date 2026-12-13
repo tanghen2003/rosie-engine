@@ -39,14 +39,19 @@ class SnesConsole implements RasterOutput, SnapshottableOutput {
   spriteDropOrder: SnesSpriteDropOrder = 'rosie';
 
   // RasterOutput: the picture size, for hosts that draw any console the same way.
-  // 256x224 unless `options` ask for a bigger picture (see VirtualSnesPpu).
+  // 256x224 unless `options` ask for a bigger picture (see VirtualSnesPpu); twice as wide
+  // with `hires`.
   readonly width: number;
   readonly height: number;
+  // Width / height of one output pixel: 0.5 with `hires` (its pixels are half as wide as
+  // tall), else 1. A host can scale the picture by it.
+  readonly pixelAspect: number;
 
   constructor(options: VirtualSnesPpuOptions = {}) {
     this.ppu = new VirtualSnesPpu(options);
-    this.width = this.ppu.width;
+    this.width = this.ppu.hires ? this.ppu.width * 2 : this.ppu.width;
     this.height = this.ppu.height;
+    this.pixelAspect = this.ppu.hires ? 0.5 : 1;
     this.frame = new Uint8ClampedArray(this.width * this.height * 4);
   }
 

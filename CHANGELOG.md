@@ -133,6 +133,12 @@ breaking changes are listed under **Breaking**.
   too; `optEntry` and `writeOffsetColumns` helpers. The render2d translation draws these
   rows as per-line planes (`SnesStageOpt`) with the same pixels. Tests:
   `tests/synthetic/snes-opt.test.mjs` (with a per-pixel reference), `render2d-snes`.
+- snes (fidelity P4): hi-res. `VirtualSnesPpuOptions.hires` / `SnesConsole({ hires: true })`
+  (picture 2 * width wide, `SnesConsole.pixelAspect` 0.5), BG modes 5 and 6 (16-pixel-wide
+  tiles, sub / main half-pixels interleaved; mode 6 with offset-per-tile), `ppu.pseudoHires`
+  (snapshot only when set; `hires` too, checked on restore). A normal console shows the
+  main half-pixels of modes 5 / 6. The render2d translation draws a hires PPU as the
+  renderer's frame (one true-color image). Tests: `tests/synthetic/snes-hires.test.mjs`.
 
 **Changed**
 

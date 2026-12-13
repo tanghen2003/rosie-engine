@@ -388,7 +388,7 @@ scanline. The APU model holds commands, not waveforms.
 
 | Area            | Modules                                                                                                                                                                                                                                                                                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Virtual console | `SnesConsole` (video + audio + renderer as one 256x224 output), `VirtualSnesPpu` (64 KiB VRAM in words, 256-color CGRAM, 128-sprite OAM via `setSprites`, BG modes 0-4 and 7 (2 and 4 with offset-per-tile), 8x8 and 16x16 BG tiles, map sizes up to 64x64, main/sub screens, color math, master brightness, mosaic, Mode 7 registers, `setHdma` per-scanline writes), `SnesRenderer` |
+| Virtual console | `SnesConsole` (video + audio + renderer as one 256x224 output), `VirtualSnesPpu` (64 KiB VRAM in words, 256-color CGRAM, 128-sprite OAM via `setSprites`, BG modes 0-7 (2, 4 and 6 with offset-per-tile; 5 and 6 hi-res), 8x8 and 16x16 BG tiles, map sizes up to 64x64, main/sub screens, color math, master brightness, mosaic, Mode 7 registers, `setHdma` per-scanline writes), `SnesRenderer` |
 | Tiles & color   | `encodeTile`/`decodeTile`/`tilePixel` (2, 4 and 8 bpp planar), `mapEntry`/`readMapEntry`, `SnesTileBank` (deduplicates tiles, mirrored ones included), `sliceTiles`, `rgb15`/`toRgb15`/`rgb24`/`mixRgb15` (BGR555)                                                                                                                                   |
 | Mode 7          | `mode7Words` (pack the 128x128 plane), `mode7Matrix` (rotate and zoom), `mode7Perspective` (a perspective floor as one matrix per line through HDMA)                                                                                                                                                                                                 |
 | Sound & input   | `VirtualSnesAudio` (eight-voice command model; `AudioSync` from core plays it), `SNES_PAD`/`SNES_BUTTON` (12 buttons), `SNES_KEYBOARD`, `SNES_GAMEPAD`                                                                                                                                                                                               |
@@ -410,6 +410,12 @@ a time over, as the PPU does, instead of the back ones (`'rosie'`, the default).
 Offset-per-tile: in modes 2 and 4, BG3's tilemap is a table of scroll offsets for BG1 /
 BG2, one per 8-pixel column (column scrolling, waves, falling columns). `optEntry` makes
 an entry and `writeOffsetColumns(ppu, columns)` writes them where the PPU reads them.
+
+Hi-res: `new SnesConsole({ hires: true })` draws a picture twice as wide (512x224;
+`pixelAspect` 0.5). Modes 5 and 6 use 16-pixel-wide tiles and interleave the sub screen
+(even half-pixels) with the main screen (odd); `ppu.pseudoHires` interleaves any mode;
+other lines draw each pixel twice, so a game can switch to mode 5 for fine text with an
+HDMA `'mode'` write. Sprites, windows and mosaic stay in 256-pixel units.
 
 Direct color (`ppu.directColor`: 8bpp layers take BGR555 from the pixel and the map
 entry's palette bits) and EXTBG (`ppu.extBg`: Mode 7's BG2 with per-pixel priority) are

@@ -37,6 +37,8 @@ const BG_BPP: Record<BgMode, readonly number[]> = {
   2: [4, 4, 0, 0],
   3: [8, 4, 0, 0],
   4: [8, 2, 0, 0],
+  5: [4, 2, 0, 0],
+  6: [4, 0, 0, 0],
   7: [8, 0, 0, 0],
 };
 const SNES_LINE_SPRITES = 32;

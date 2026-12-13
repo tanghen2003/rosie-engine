@@ -38,7 +38,7 @@ declare function drawMode7Line(ppu: VirtualSnesPpu, m: Mode7Regs, y: number, wid
 ### snesTileLine (experimental)
 
 ```ts
-declare function drawTileLine(vram: Uint16Array, mode: BgMode, layer: BgLayer, l: number, bpp: number, sx: number, sy: number, y: number, width: number, ix: Uint8Array, pr: Uint8Array, pal?: Uint8Array | null, x0?: number): void;
+declare function drawTileLine(vram: Uint16Array, mode: BgMode, layer: BgLayer, l: number, bpp: number, sx: number, sy: number, y: number, width: number, ix: Uint8Array, pr: Uint8Array, pal?: Uint8Array | null, x0?: number, hires?: boolean): void;
 ```
 
 ## SnesColor
@@ -109,6 +109,7 @@ declare class SnesConsole implements RasterOutput, SnapshottableOutput {
     spriteDropOrder: SnesSpriteDropOrder;
     readonly width: number;
     readonly height: number;
+    readonly pixelAspect: number;
     constructor(options?: VirtualSnesPpuOptions);
     renderHook: ((frame: Uint8ClampedArray) => void) | null;
     render(): Uint8ClampedArray;
@@ -440,7 +441,7 @@ type BgLayer = {
 ### BgMode (experimental)
 
 ```ts
-type BgMode = 0 | 1 | 2 | 3 | 4 | 7;
+type BgMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 ```
 
 ### ColorMath (experimental)
@@ -1011,6 +1012,8 @@ type SnesPpuSnapshot = {
     window?: WindowRegs;
     directColor?: boolean;
     extBg?: boolean;
+    hires?: boolean;
+    pseudoHires?: boolean;
     width?: number;
     oamXHigh?: number[];
     height?: number;
@@ -1049,6 +1052,8 @@ declare class VirtualSnesPpu {
         cgram: number;
         oam: number;
     };
+    readonly hires: boolean;
+    pseudoHires: boolean;
     constructor(options?: VirtualSnesPpuOptions);
     get wide(): boolean;
     get tall(): boolean;
@@ -1076,6 +1081,7 @@ declare class VirtualSnesPpu {
 type VirtualSnesPpuOptions = {
     width?: number;
     height?: number;
+    hires?: boolean;
 };
 ```
 

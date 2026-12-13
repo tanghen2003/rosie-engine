@@ -124,15 +124,26 @@ function mathPixel(line: ComposedLine, m: MathLine, x: number): number {
     }
     c = Math.min(31, r) | (Math.min(31, g) << 5) | (Math.min(31, b) << 10);
   }
-  const bright = m.bright;
-  if (bright < 15) {
-    const k = bright + 1;
-    c =
-      (((c & 31) * k) >> 4) |
-      (((((c >> 5) & 31) * k) >> 4) << 5) |
-      (((((c >> 10) & 31) * k) >> 4) << 10);
-  }
-  return c;
+  return dim(c, m.bright);
+}
+
+// Master brightness (0..15) on a BGR555 color.
+function dim(c: number, bright: number): number {
+  if (bright >= 15) return c;
+  const k = bright + 1;
+  return (
+    (((c & 31) * k) >> 4) |
+    (((((c >> 5) & 31) * k) >> 4) << 5) |
+    (((((c >> 10) & 31) * k) >> 4) << 10)
+  );
+}
+
+// The sub screen's own color at x (its backdrop is the fixed color), with brightness: the
+// even half-pixels of hi-res output. Color math does not apply to it here.
+function subPixel(line: ComposedLine, m: MathLine, x: number): number {
+  const i = line.subColor[x]!;
+  const sd = m.direct ? line.subDirect[x]! : 0;
+  return dim(i ? (sd ? sd & 0x7fff : m.cgram[i]!) : m.fixed, m.bright);
 }
 
 // Writes one BGR555 color as RGBA pixel i (through `words` when the buffer is aligned).
@@ -169,6 +180,39 @@ function emitMathLine(
   }
 }
 
+// How a line of a hi-res PPU (or a hi-res mode on a normal one) is output, `width` being
+// the PPU's width in pixels:
+//   'double'      line composed at width; each pixel twice (2 * width out)
+//   'interleave'  line composed at width; sub then main color per pixel (pseudo hi-res)
+//   'hires'       line composed at 2 * width (modes 5, 6): even x sub, odd x main
+//   'odd'         line composed at 2 * width on a normal PPU: the odd (main) half-pixels
+type HiresKind = 'double' | 'interleave' | 'hires' | 'odd';
+function emitHiresLine(
+  out: Uint8ClampedArray,
+  words: Uint32Array | undefined,
+  row: number,
+  width: number,
+  line: ComposedLine,
+  m: MathLine,
+  colors: Uint16Array | undefined,
+  kind: HiresKind,
+): void {
+  const put = (i: number, c: number) => {
+    if (colors) colors[row + i] = c;
+    putPixel(out, words, row + i, c);
+  };
+  if (kind === 'odd') for (let x = 0; x < width; x++) put(x, mathPixel(line, m, x * 2 + 1));
+  else if (kind === 'hires')
+    for (let x = 0; x < width * 2; x++)
+      put(x, x & 1 ? mathPixel(line, m, x) : subPixel(line, m, x));
+  else
+    for (let x = 0; x < width; x++) {
+      const c = mathPixel(line, m, x);
+      put(x * 2, kind === 'double' ? c : subPixel(line, m, x));
+      put(x * 2 + 1, c);
+    }
+}
+
 // One line of a single color (forced blank, brightness 0).
 function emitSolidLine(
   out: Uint8ClampedArray,
@@ -194,5 +238,7 @@ export {
   mathPixel,
   putPixel,
   emitMathLine,
+  HiresKind,
+  emitHiresLine,
   emitSolidLine,
 };

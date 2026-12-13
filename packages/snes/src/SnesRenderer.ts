@@ -39,6 +39,7 @@ import {
   LAYER_BPP,
   layerBpp,
   lineRegs,
+  LineRegs,
   applyHdma,
 } from './SnesLineRegs.js';
 import { newBgLineBuffers, drawBgLine } from './SnesBgLine.js';
@@ -61,6 +62,7 @@ import {
   ComposedLine,
   directColor,
   emitMathLine,
+  emitHiresLine,
   emitSolidLine,
 } from './SnesColorMath.js';
 
@@ -74,23 +76,42 @@ type SnesRenderOptions = {
   colors?: Uint16Array;
 };
 
+// Line buffers hold up to 2 * SNES_MAX_WIDTH half-pixels (hi-res modes).
+const LINE_MAX = SNES_MAX_WIDTH * 2;
+
+// What every line of one frame shares.
+type FrameState = {
+  ppu: VirtualSnesPpu;
+  out: Uint8ClampedArray;
+  words: Uint32Array | undefined;
+  colors: Uint16Array | undefined;
+  // Output pixels per line (2 * width on a hires PPU).
+  outW: number;
+  regs: LineRegs;
+  limits: { sprites: number; slivers: number };
+  hide: number;
+  order: SnesSpriteDropOrder;
+  mosaic: number;
+  windowsUsed: boolean;
+};
+
 class SnesRenderer {
   // Line buffers, sized for the widest picture; a frame uses the first `w` entries.
   // Per layer: CGRAM index (0 = transparent) and the tile priority bit.
-  private readonly bg = newBgLineBuffers();
+  private readonly bg = newBgLineBuffers(LINE_MAX);
   private readonly obj = newSnesSpriteLine();
-  private readonly mainDepth = new Int8Array(SNES_MAX_WIDTH);
-  private readonly subDepth = new Int8Array(SNES_MAX_WIDTH);
+  private readonly mainDepth = new Int8Array(LINE_MAX);
+  private readonly subDepth = new Int8Array(LINE_MAX);
   private readonly line: ComposedLine = {
-    mainColor: new Uint8Array(SNES_MAX_WIDTH),
-    mainSource: new Uint8Array(SNES_MAX_WIDTH),
-    subColor: new Uint8Array(SNES_MAX_WIDTH),
+    mainColor: new Uint8Array(LINE_MAX),
+    mainSource: new Uint8Array(LINE_MAX),
+    subColor: new Uint8Array(LINE_MAX),
     // Per pixel of the line: bit n = layer n (BG1..BG4, OBJ, color) is inside its window.
-    win: new Uint8Array(SNES_MAX_WIDTH),
-    mainDirect: new Uint16Array(SNES_MAX_WIDTH),
-    subDirect: new Uint16Array(SNES_MAX_WIDTH),
+    win: new Uint8Array(LINE_MAX),
+    mainDirect: new Uint16Array(LINE_MAX),
+    subDirect: new Uint16Array(LINE_MAX),
   };
-  private readonly subSource = new Uint8Array(SNES_MAX_WIDTH);
+  private readonly subSource = new Uint8Array(LINE_MAX);
   private readonly cgram = new Uint16Array(256);
   // Width of the frame being rendered.
   private w = SNES_WIDTH;
@@ -104,84 +125,108 @@ class SnesRenderer {
   render(ppu: VirtualSnesPpu, out: Uint8ClampedArray, options: SnesRenderOptions = {}): void {
     const width = ppu.width,
       height = ppu.height;
-    this.w = width;
-    if (out.length < width * height * 4) throw new RangeError('output too small');
-    const limits = snesLineLimits(options.spriteLimit ?? true);
-    const hide = options.hideLayers ?? 0;
-    const order = options.spriteDropOrder ?? 'rosie';
+    const outW = ppu.hires ? width * 2 : width;
+    if (out.length < outW * height * 4) throw new RangeError('output too small');
     this.droppedSprites = 0;
     resetSnesSpriteFlags(this.spriteFlags, height);
-    const cgram = this.cgram;
-    cgram.set(ppu.cgram);
-    const regs = lineRegs(ppu);
-    const words =
-      out.byteOffset % 4 === 0
-        ? new Uint32Array(out.buffer, out.byteOffset, width * height)
-        : undefined;
-    const math = ppu.colorMath;
-    const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
+    this.cgram.set(ppu.cgram);
     const winRegs = ppu.window;
-    const windowsUsed = winRegs.layers.some((l) => l.w1 || l.w2);
-    const line = this.line;
-
+    const f: FrameState = {
+      ppu,
+      out,
+      words:
+        out.byteOffset % 4 === 0
+          ? new Uint32Array(out.buffer, out.byteOffset, outW * height)
+          : undefined,
+      colors: options.colors,
+      outW,
+      regs: lineRegs(ppu),
+      limits: snesLineLimits(options.spriteLimit ?? true),
+      hide: options.hideLayers ?? 0,
+      order: options.spriteDropOrder ?? 'rosie',
+      mosaic: Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize))),
+      windowsUsed: winRegs.layers.some((l) => l.w1 || l.w2),
+    };
     for (let y = 0; y < height; y++) {
-      applyHdma(ppu, y, regs, cgram);
-      const row = y * width;
-      if (ppu.forceBlank || regs.bright === 0) {
-        emitSolidLine(out, words, row, width, 0, options.colors);
-        continue;
-      }
-      const { main, sub } = regs;
-      const shown = (main | sub) & ~hide;
-      const useSub = math.subScreen && math.layers !== 0;
-      const depth = cachedDepth(regs.mode, regs.bg3Priority, ppu.extBg);
-      const bpp = layerBpp(regs.mode, ppu.extBg);
-      drawBgLine(ppu, y, shown, bpp, mosaic, regs, width, this.bg);
-      // Direct color applies to BG1 when it has 8bpp tiles (mode 3, Mode 7).
-      const direct = ppu.directColor && bpp[0] === 8;
-      const objShown = (shown & 16) !== 0;
-      if ((main | sub) & 16) {
-        const dropped = snesSpriteLine(ppu, y, limits, width, this.obj, order);
-        if (objShown) this.droppedSprites += dropped;
-        setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
-      }
-      if (windowsUsed) windowLine(winRegs, regs.spans, width, line.win);
-      else line.win.fill(0);
+      applyHdma(ppu, y, f.regs, this.cgram);
+      if (ppu.forceBlank || f.regs.bright === 0)
+        emitSolidLine(out, f.words, y * outW, outW, 0, f.colors);
+      else this.drawLine(f, y);
+    }
+  }
 
+  // One visible line: backgrounds, sprites, windows, both screens, then output.
+  private drawLine(f: FrameState, y: number): void {
+    const { ppu, regs, hide } = f;
+    const width = ppu.width,
+      math = ppu.colorMath,
+      winRegs = ppu.window,
+      line = this.line;
+    const { main, sub } = regs;
+    const shown = (main | sub) & ~hide;
+    // Hi-res modes compose at 2 * width (BG in half-pixels; sprites, windows in pixels).
+    const hiMode = regs.mode === 5 || regs.mode === 6;
+    this.w = hiMode ? width * 2 : width;
+    const interleave = ppu.hires && (hiMode || ppu.pseudoHires);
+    const useSub = math.subScreen && math.layers !== 0;
+    const depth = cachedDepth(regs.mode, regs.bg3Priority, ppu.extBg);
+    const bpp = layerBpp(regs.mode, ppu.extBg);
+    drawBgLine(ppu, y, shown, bpp, f.mosaic, regs, width, this.bg);
+    // Direct color applies to BG1 when it has 8bpp tiles (mode 3, Mode 7).
+    const direct = ppu.directColor && bpp[0] === 8;
+    const objShown = (shown & 16) !== 0;
+    if ((main | sub) & 16) {
+      const dropped = snesSpriteLine(ppu, y, f.limits, width, this.obj, f.order);
+      if (objShown) this.droppedSprites += dropped;
+      setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
+    }
+    if (f.windowsUsed) windowLine(winRegs, regs.spans, width, line.win);
+    else line.win.fill(0);
+    const s = hiMode ? 1 : 0;
+    const mainMask = main & ~hide;
+    this.compose(
+      line.mainColor,
+      this.mainDepth,
+      line.mainSource,
+      mainMask,
+      depth,
+      bpp,
+      objShown,
+      winRegs.main,
+      s,
+    );
+    if (useSub || interleave)
       this.compose(
-        line.mainColor,
-        this.mainDepth,
-        line.mainSource,
-        main & ~hide,
+        line.subColor,
+        this.subDepth,
+        direct ? this.subSource : null,
+        sub & ~hide,
         depth,
         bpp,
         objShown,
-        winRegs.main,
+        winRegs.sub,
+        s,
       );
-      if (useSub)
-        this.compose(
-          line.subColor,
-          this.subDepth,
-          direct ? this.subSource : null,
-          sub & ~hide,
-          depth,
-          bpp,
-          objShown,
-          winRegs.sub,
-        );
-      if (direct) this.directLine(regs.mode === 7, useSub);
-      const m = {
-        cgram,
-        direct,
-        fixed: regs.fixed,
-        bright: regs.bright,
-        useSub,
-        math,
-        clip: winRegs.clip,
-        prevent: winRegs.prevent,
-      };
-      emitMathLine(out, words, row, width, line, m, options.colors);
+    if (direct) this.directLine(regs.mode === 7, useSub);
+    const m = {
+      cgram: this.cgram,
+      direct,
+      fixed: regs.fixed,
+      bright: regs.bright,
+      useSub,
+      math,
+      clip: winRegs.clip,
+      prevent: winRegs.prevent,
+    };
+    const row = y * f.outW;
+    if (!ppu.hires && !hiMode) {
+      emitMathLine(f.out, f.words, row, width, line, m, f.colors);
+      return;
     }
+    // The color window in half-pixels for a line composed at 2 * width.
+    if (hiMode) for (let x = width * 2 - 1; x >= 0; x--) line.win[x] = line.win[x >> 1]!;
+    const kind = !ppu.hires ? 'odd' : hiMode ? 'hires' : interleave ? 'interleave' : 'double';
+    emitHiresLine(f.out, f.words, row, width, line, m, f.colors, kind);
   }
 
   // Fills mainDirect / subDirect where the pixel comes from BG1, for direct color.
@@ -211,6 +256,7 @@ class SnesRenderer {
     bpp: readonly number[],
     objShown: boolean,
     windowed: number,
+    s = 0,
   ) {
     const win = this.line.win;
     color.fill(0);
@@ -225,7 +271,7 @@ class SnesRenderer {
       const cut = windowed & (1 << l);
       for (let x = 0; x < this.w; x++) {
         const c = ix[x]!;
-        if (!c || win[x]! & cut) continue;
+        if (!c || win[x >> s]! & cut) continue;
         const d = pr[x] ? d1 : d0;
         if (d > dep[x]!) {
           dep[x] = d;
@@ -238,10 +284,11 @@ class SnesRenderer {
       const ix = this.obj.index,
         pr = this.obj.prio;
       const cut = windowed & 16;
+      // Sprites are in pixels: on a line composed in half-pixels each covers two.
       for (let x = 0; x < this.w; x++) {
-        const c = ix[x]!;
-        if (!c || win[x]! & cut) continue;
-        const d = depth[8 + pr[x]!]!;
+        const c = ix[x >> s]!;
+        if (!c || win[x >> s]! & cut) continue;
+        const d = depth[8 + pr[x >> s]!]!;
         if (d > dep[x]!) {
           dep[x] = d;
           color[x] = c;
