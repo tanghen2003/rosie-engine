@@ -49,6 +49,9 @@ const OTHER = NES_PAD.bindings({
   'pad-start': 'Start',
 });
 const END_TAIL = 60; // frames of the result screen included in a replay
+// Frames per second of the game loop, its AudioSync and the synth's PcmStreamSink, which
+// must agree (the sink turns AudioSync's seconds back into frames).
+const FPS = 60;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('screen');
@@ -100,7 +103,7 @@ const session = new ReplaySession<State, GameEvent, NesConsole, FrameInput>({
   output: newConsole(),
   createOutput: bareConsole, // a replay restores the console snapshot
   seed: crypto.getRandomValues(new Uint32Array(1))[0]!,
-  frameMs: 1000 / 60,
+  frameMs: 1000 / FPS,
   readInput: () => mapper.sampleFrame(),
   idleInput: { held: 0 },
   isRunStart: (events) => events.some((e) => e.type === 'start'),
@@ -108,20 +111,20 @@ const session = new ReplaySession<State, GameEvent, NesConsole, FrameInput>({
   endTail: END_TAIL,
 });
 
-let sync = new AudioSync(sink, 60);
+let sync = new AudioSync(sink, FPS);
 const resetAudio = () => {
   sink.stopSfx();
-  sync = new AudioSync(sink, 60);
+  sync = new AudioSync(sink, FPS);
 };
 // Switches sink: the old one stops, the new one picks the music up at the same frame.
 synthToggle.addEventListener('change', () => {
   sink.stopMusic();
   sink.stopSfx();
-  synth ??= new PcmStreamSink(new NesApuPcm(new NesApuSynth(synthBank())), { fps: 60 });
+  synth ??= new PcmStreamSink(new NesApuPcm(new NesApuSynth(synthBank())), { fps: FPS });
   sink = synthToggle.checked ? synth : chip;
   applyMute();
   sink.unlock();
-  sync = new AudioSync(sink, 60);
+  sync = new AudioSync(sink, FPS);
 });
 session.onReplayEnd = (r) => {
   const n = (x: number) => x.toLocaleString();
