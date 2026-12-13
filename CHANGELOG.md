@@ -59,6 +59,9 @@ breaking changes are listed under **Breaking**.
   counts, dims its panels with `dim(x, y, w, h)`, uses the built-in font and one renderer
   per ordering-table size. Their pictures changed (re-recorded `expected.json`); their
   states did not.
+- README pictures of the poly demos: `npm run media` now also renders Harbor Night,
+  Lantern Duel, Cinder Tide and Moonlit Gallery from their bots (stills, and animations at
+  320x240), shown under the poly section.
 - `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
   state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
   and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget
