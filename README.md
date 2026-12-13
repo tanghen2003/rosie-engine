@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
@@ -201,7 +202,10 @@ MIT licence.
 Firefly Night is a catching game that keeps the console's limits on, and gets busier until
 it runs into each of them. A panel beside the screen shows what the hardware is doing and
 can switch the limits off; the switches are recorded in the tape like any input, so replays
-and Verify show them on the same frame.
+and Verify show them on the same frame. Another switch plays the sound through the sound
+chip's synthesized waveforms (`@rosie-engine/nes/apu`, streamed by `PcmStreamSink`) instead
+of Web Audio voices; `node scripts/demo-media.mjs --wav` writes the golden tape's sound
+that way to a WAV file.
 
 | Limit                       | In the game                                                                                                                                                          | How it is modelled                                                                                                                                                                                                                                           |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -223,8 +227,8 @@ four-screen VRAM, which has room for every row and column on screen (right).
 | Vertical mirroring, panning up: 31 rows on screen, 30 in VRAM                        | <img src="docs/media/firefly-night-edge-vertical.png" alt="Panning up with vertical mirroring: the bottom edge shows sky over the soil" width="256">      | <img src="docs/media/firefly-night-edge-vertical-four.png" alt="The same frame with four-screen VRAM: the soil is whole" width="256">   |
 | Horizontal mirroring, scrolling: 33 columns on screen, 32 in VRAM (left 8 px masked) | <img src="docs/media/firefly-night-edge-horizontal.png" alt="Scrolling with horizontal mirroring: the tree at the right edge turns into sky" width="256"> | <img src="docs/media/firefly-night-edge-horizontal-four.png" alt="The same frame with four-screen VRAM: the tree is whole" width="256"> |
 
-Not modelled: the CPU itself (costs are estimates, not counted cycles), the sprite overflow
-flag and its hardware bug, changes in the middle of a scanline, OAM decay, and the APU's
+Not modelled: the CPU itself (costs are estimates, not counted cycles), changes in the
+middle of a scanline, OAM decay, and the APU's
 real waveforms and timing (the browser plays a light chip-sound approximation).
 
 ## Commands
@@ -233,6 +237,7 @@ real waveforms and timing (the browser plays a light chip-sound approximation).
 npm test           # tsc -b, every engine and game suite in parallel, API check
 npm run check      # lint + test + format check
 npm run check:fast # the same without the golden tapes, for quick checks while working
+npm run test:browsers # the golden tapes in Chromium, Firefox and WebKit (Playwright)
 npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run media      # re-render the README's screenshots and animations into docs/media
@@ -249,8 +254,8 @@ npm run golden:firefly  # the same for Firefly Night
 
 Packages: `@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`,
 `@rosie-engine/web`, `@rosie-engine/render2d` (called `@retro-engine/*` before 0.13.0).
-Licence: the engine packages are MIT (see the `LICENSE` file in each). `CHANGELOG.md` lists
-every change and migration note.
+Licence: the engine is MIT (see `LICENSE`, and the copy in each package); the games and
+demos are not covered. `CHANGELOG.md` lists every change and migration note.
 
 ## Repository layout
 
@@ -321,7 +326,9 @@ const MyGame: GameModule<State, GameEvent, NesConsole, FrameInput> = {
 ## Determinism rules
 
 A run must replay identically on any machine and in any browser (replays, Verify, golden
-tapes, and later networking all depend on it). In `init`, `step`, `snapshot`, `restore` and
+tapes, and later networking all depend on it). `npm run test:browsers` replays every
+game's golden tapes in Chromium, Firefox and WebKit and checks each frame against the
+recording made under Node. In `init`, `step`, `snapshot`, `restore` and
 everything they call:
 
 - No `Math.random`: keep a generator in the state, seeded from the run's start. Core's
@@ -373,35 +380,99 @@ planned to drop them in 2.0.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Virtual console | `NesConsole` (video + audio + renderer as one output; `spriteLimit`), `VirtualPpu` (CHR, nametables with every mirroring mode, palette RAM, OAM, scroll, `setScrollSplits`), `TileLayer` (the background in tile coordinates on the 64x60 plane: `set`/`get`, `setRow`, `setColumn`, `fill`, `drawMap`, `drawBlock` metatiles, `setPalette`/`fillPalette`; wraps and packs attributes for you), `SpriteList` (sprites and metasprites by screen position and named flips), `setTile`/`tilePixel` (tile graphics drawn as text), `setPalettes` (palettes by name), `PpuRenderer`, `VirtualApu` (music and effect state; `AudioSync` sends changes to an `AudioSink`) |
 | Video helpers   | `NesNametableLayout`, `NametableMemory`, `NesVramQueue`, `NesChrRam`, `NesPaletteRam`, `ChrTileAtlas`, `SpriteAtlas`, `SheetRenderer`, `NesSpriteRaster`, `NesOamBuilder`, `OamMemory`, `GraphicsPrimitives`                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Sound chip      | `@rosie-engine/nes/apu` (experimental, its own entry): `NesApuSynth` plays the console's sound commands as PCM with the 2A03's rules (two pulses with duty, envelope and sweep, triangle with its linear counter, noise with its 15-bit shift register, DMC delta samples, frame counter, the non-linear mixer); scores are register writes per video frame; `scoreFromNotes` writes one from notes                                                                                                                                                                                                                                                                 |
 | Timing & input  | `NesFrameClock` (NTSC/PAL constants and frame counters), `NesController` (button bits, default bindings)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Debug views     | `PpuDebugViews`: nametable plane, pattern tables, palette RAM, scroll segments, sprite boxes and sprites per line, as RGBA buffers and plain data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Testing         | `observeNesConsole`: one golden observation per frame (pixel hash, events, music, effect)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Sprite-0 hit is reported after each render (`renderer.sprite0Hit`: where sprite 0 first met the
-background), for ports that place a split there.
+background), for ports that place a split there. The sprite overflow flag is computed when
+asked: `nesSpriteOverflow(ppu)` gives the first line where the hardware sets it, with its
+evaluation bug that reads tile, attribute or X bytes as Y (`'ideal'` gives the bug-free
+line), so games that never read it do not bundle it.
 
-Not modelled: the sprite overflow flag, colour emphasis and greyscale,
-mid-scanline register changes, and mapper features (bank switching, IRQ). Splits are per
-scanline. The APU model holds commands, not waveforms.
+The mask's greyscale and colour emphasis bits (`mask.greyscale`, `mask.emphasis`) change
+every colour, backdrop included. The system palette may hold 64 colours (the emphasis sets
+are then derived, an approximation) or 512 (eight measured sets, used as they are).
+
+Mid-frame register changes are plain data from the start of a line, as games make them in
+the horizontal blank: scroll through `setScrollSplits`, and mask, pattern tables and palette
+through `setLineWrites` (the same shape as the SNES's `setHdma`, kept in snapshots). A PPU
+takes them with the option `lineWrites: NES_LINE_WRITES`
+(`new NesConsole(palette, 'vertical', { lineWrites: NES_LINE_WRITES })`), so games without
+them do not bundle their check and cursor. In render2d, colour line writes (palette,
+greyscale, emphasis) become `paletteLines`, which `STYLE_NES_STRICT` reports, so such a
+frame is outside STRICT; layer, clipping and pattern table writes stay inside it.
+
+A CHR ROM larger than the 8 KiB of pattern tables can be switched in banks of 1, 2, 4 or 8
+KiB (`new NesConsole(palette, 'vertical', { chr: new ChrBanks({ rom, bankSize }) })`, `setChrBank`, and
+`{ target: 'chrBank' }` line writes to switch under a status bar), as mapper boards do;
+snapshots hold the bank numbers and the ROM's hash, not the ROM.
+
+Not modelled: changes in the middle of a line, and the rest of a mapper (program banks,
+its IRQ counter: scroll splits and line writes stand for what it is used for).
+`VirtualApu` holds sound commands, not waveforms; `NesApuSynth` turns them into PCM on the
+playback side (a pure function of the command state, so rewinds sound the same), without
+the DMC's CPU cycle theft or the APU's interrupts.
 
 ### `@rosie-engine/snes`: virtual SNES hardware (experimental)
 
-| Area            | Modules                                                                                                                                                                                                                                                                                                                                              |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Virtual console | `SnesConsole` (video + audio + renderer as one 256x224 output), `VirtualSnesPpu` (64 KiB VRAM in words, 256-color CGRAM, 128-sprite OAM via `setSprites`, BG modes 0/1/3/7, 8x8 and 16x16 BG tiles, map sizes up to 64x64, main/sub screens, color math, master brightness, mosaic, Mode 7 registers, `setHdma` per-scanline writes), `SnesRenderer` |
-| Tiles & color   | `encodeTile`/`decodeTile`/`tilePixel` (2, 4 and 8 bpp planar), `mapEntry`/`readMapEntry`, `SnesTileBank` (deduplicates tiles, mirrored ones included), `sliceTiles`, `rgb15`/`toRgb15`/`rgb24`/`mixRgb15` (BGR555)                                                                                                                                   |
-| Mode 7          | `mode7Words` (pack the 128x128 plane), `mode7Matrix` (rotate and zoom), `mode7Perspective` (a perspective floor as one matrix per line through HDMA)                                                                                                                                                                                                 |
-| Sound & input   | `VirtualSnesAudio` (eight-voice command model; `AudioSync` from core plays it), `SNES_PAD`/`SNES_BUTTON` (12 buttons), `SNES_KEYBOARD`, `SNES_GAMEPAD`                                                                                                                                                                                               |
+| Area            | Modules                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Virtual console | `SnesConsole` (video + audio + renderer as one 256x224 output), `VirtualSnesPpu` (64 KiB VRAM in words, 256-color CGRAM, 128-sprite OAM via `setSprites`, BG modes 0-7 (2, 4 and 6 with offset-per-tile; 5 and 6 hi-res), 8x8 and 16x16 BG tiles, map sizes up to 64x64, main/sub screens, color math, master brightness, mosaic, Mode 7 registers, `setHdma` per-scanline writes), `SnesRenderer` |
+| Tiles & color   | `encodeTile`/`decodeTile`/`tilePixel` (2, 4 and 8 bpp planar), `mapEntry`/`readMapEntry`, `SnesTileBank` (deduplicates tiles, mirrored ones included), `sliceTiles`, `rgb15`/`toRgb15`/`rgb24`/`mixRgb15` (BGR555)                                                                                                                                                                                 |
+| Mode 7          | `mode7Words` (pack the 128x128 plane), `mode7Matrix` (rotate and zoom), `mode7Perspective` (a perspective floor as one matrix per line through HDMA)                                                                                                                                                                                                                                               |
+| Sound & input   | `VirtualSnesAudio` (eight-voice command model; `AudioSync` from core plays it), `SNES_PAD`/`SNES_BUTTON` (12 buttons), `SNES_KEYBOARD`, `SNES_GAMEPAD`                                                                                                                                                                                                                                             |
 
 Windows: `ppu.window` holds two spans (moved per line through HDMA `target: 'window'`),
 per-layer settings (enable, invert, or/and/xor/xnor), main and sub screen masks, and the
 color window (`clip` to black, `prevent` math). Debug views: `drawSnesCgram`,
 `drawSnesTiles`, `drawSnesBgMap` (the Mode 7 plane too), `snesSpriteBoxes`,
-`snesSpritesPerLine`; `observeSnesConsole` makes golden observations like the NES one.
+`snesSpritesPerLine`, `snesSpriteLoad` / `drawSnesSpriteLoad` (sprites and slivers per
+line against the hardware limits); `observeSnesConsole` makes golden observations like the
+NES one.
 
-Not modelled: hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace,
-direct color, EXTBG. HDMA writes are plain data that apply from their line onward. Like
-the NES APU, the sound unit holds commands, not waveforms.
+Sprite limits as the hardware has them: `renderer.spriteFlags` reports range over (more
+than 32 sprites on a line) and time over (more than 34 slivers) per line, whatever
+`spriteLimit` draws. `ppu.obj.firstSprite` rotates sprite priority (evaluation starts
+there), and `SnesConsole.spriteDropOrder = 'hardware'` drops the front sprites' slivers on
+a time over, as the PPU does, instead of the back ones (`'rosie'`, the default).
+
+Offset-per-tile: in modes 2 and 4, BG3's tilemap is a table of scroll offsets for BG1 /
+BG2, one per 8-pixel column (column scrolling, waves, falling columns). `optEntry` makes
+an entry and `writeOffsetColumns(ppu, columns)` writes them where the PPU reads them.
+
+Hi-res: `new SnesConsole({ hires: true })` draws a picture twice as wide (512x224;
+`pixelAspect` 0.5). Modes 5 and 6 use 16-pixel-wide tiles and interleave the sub screen
+(even half-pixels) with the main screen (odd); `ppu.pseudoHires` interleaves any mode;
+other lines draw each pixel twice, so a game can switch to mode 5 for fine text with an
+HDMA `'mode'` write. Sprites, windows and mosaic stay in 256-pixel units.
+Interlace: `new SnesConsole({ interlace: true })` weaves both fields into a picture twice
+as tall (256x448, or 512x448 with `hires`). `ppu.bgInterlace` gives modes 5 / 6 a BG line
+per field (true 448-line detail); `ppu.objInterlace` shows every other sprite row, so
+sprites look half as tall. HDMA lines stay field lines.
+
+Direct color (`ppu.directColor`: 8bpp layers take BGR555 from the pixel and the map
+entry's palette bits) and EXTBG (`ppu.extBg`: Mode 7's BG2 with per-pixel priority) are
+off by default. HDMA can switch the BG mode (`target: 'mode'`) and a layer's tilemap or
+tile address (`target: 'bgRegs'`) from a line on, e.g. a Mode 7 floor above a mode 1
+status bar. Plan: `docs/PLAN-snes-fidelity.md`.
+
+Not modelled: hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace. HDMA writes
+are plain data that apply from their line onward. Like the NES APU, the sound unit holds
+commands, not waveforms.
+
+`@rosie-engine/snes/dsp` (a separate entry point) models the sound DSP for a
+sample-accurate path: `SnesDsp` plays BRR samples from 64 KiB of audio RAM on eight
+voices with pitch, interpolation, ADSR / GAIN envelopes and volumes, noise, pitch
+modulation and an echo with an 8-tap FIR in the same audio RAM, in integer maths at
+32 kHz, so its output can be hashed in tests. It does not run SPC700 programs.
+Songs are data (`SnesSong`: BRR instruments and notes by frame); `snesAramLayout` places
+them in audio RAM and `SnesDspSource` plays them as a pure function of (track, frame), so
+a seek after a rewind or rollback gives the same samples as playing on.
+Samples come from WAV files through `rosie-brr in.wav out.brr [--rate N] [--loop SAMPLE]`
+(or `encodeBrr` / `readWav` / `resamplePcm`), and `snesAramReport` lists what each part of
+audio RAM uses, for a build log.
 
 ### `@rosie-engine/web`: browser host pieces
 
@@ -546,7 +617,7 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 | `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                                                       |
 | `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                                                     |
 | `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                                         |
-| `snes-video`, `snes-wide`, `snes-debug`, `hardware-features`                                                                                                                               | SNES video, wide pictures, debug views, windows; NES sprite-0 hit                                                       |
+| `snes-video`, `snes-wide`, `snes-debug`, `snes-modes`, `snes-dsp`, `hardware-features`                                                                                                     | SNES video, wide pictures, debug views, direct color / EXTBG / HDMA mode switches, the DSP, windows; NES sprite-0 hit   |
 | `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                                              |
 | `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                                                      |
 | `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load                            |
@@ -585,12 +656,30 @@ and low-end devices.
 
 ## Stability
 
-`api/core.api.md`, `api/core-retro.api.md`, `api/core-lint.api.md`, `api/nes.api.md` and `api/web.api.md` list every export with its
-declaration and one of three labels:
+The packages are in two tiers:
+
+| Package                  | Tier      | Status                                                                                                                          |
+| ------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `@rosie-engine/core`     | Primary   | Mostly stable. Experimental: `RollbackSession`, `Animation`, `LruCache`, `MusicLoop`, `SoundArbiter`, `MaskedTileLookup`        |
+| `@rosie-engine/nes`      | Primary   | Mostly stable. Experimental: debug views, observations, sprite and CHR atlases, `SheetRenderer`, `NesSpriteRaster`, `NesAssets` |
+| `@rosie-engine/web`      | Primary   | Mostly stable. Experimental: `BroadcastLink`, `DebugOverlay`, `SaveSlots`                                                       |
+| `@rosie-engine/snes`     | Extension | Experimental as a whole: one game (Saltwind Saga) so far                                                                        |
+| `@rosie-engine/render2d` | Extension | Experimental as a whole: one game (Glowmoth Hollow) so far                                                                      |
+| `@rosie-engine/poly`     | Extension | Experimental as a whole: demos only                                                                                             |
+
+The primary tier is what the engine promises: the deterministic loop, replay and
+verification, and the virtual NES, all checked by golden tapes. The extensions are tested
+too, but their APIs may still change.
+
+The reports in `api/` (one per entry point) list every export with its declaration and one
+of three labels:
 
 - **stable**: kept compatible within a major version.
 - **experimental**: may change in a minor version; the CHANGELOG says how.
 - **deprecated**: kept for existing games, marked `@deprecated` with what to use instead.
+
+A module becomes stable when games or demos use it in more than one place, its tests cover
+it, and its API has not had a breaking change for at least one minor version.
 
 The reports are generated (`npm run api`) and checked by `npm test`, so an API change is
 always a reviewed diff. Snapshots carry a `version`; older ones keep restoring and newer
