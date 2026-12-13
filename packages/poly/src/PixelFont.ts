@@ -5,6 +5,8 @@
 // lacks draw as spaces.
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 import { FILL_TEXTURE } from './PolyLimits.js';
+import { polyTexture } from './PolyRaster.js';
+import type { PolyTexture } from './PolyTypes.js';
 
 const FONT_3X5: Readonly<Record<string, string>> = {
   A: '.#. #.# ### #.# #.#',
@@ -73,6 +75,9 @@ class PixelFont {
   // Each glyph's rows as bit masks, the left column highest.
   private readonly masks = new Map<string, number[]>();
   private readonly blank: number[];
+  // The glyphs as the hardware would hold them: a 16-color texture, 16 glyphs a row. Made
+  // on first use; only the hardware check uses it (it counts towards video memory).
+  private sheetTexture: PolyTexture | null = null;
 
   constructor(glyphs: Readonly<Record<string, string>> = FONT_3X5) {
     let size: number[] | null = null;
@@ -91,6 +96,28 @@ class PixelFont {
     if (!size) throw new RangeError('font with no glyphs');
     [this.width, this.height] = size as [number, number];
     this.blank = new Array<number>(this.height).fill(0);
+  }
+
+  // The glyph sheet and the texel at the top left of each glyph.
+  get sheet(): PolyTexture {
+    if (this.sheetTexture) return this.sheetTexture;
+    const up = (n: number) => {
+      let p = 1;
+      while (p < n) p <<= 1;
+      return p;
+    };
+    const w = up(16 * this.width),
+      h = up(Math.ceil(this.masks.size / 16) * this.height),
+      texels = new Uint8Array(w * h),
+      top = 1 << (this.width - 1);
+    [...this.masks.values()].forEach((rows, i) =>
+      rows.forEach((bits, ry) => {
+        for (let rx = 0; rx < this.width; rx++)
+          if (bits & (top >> rx))
+            texels[((i >> 4) * this.height + ry) * w + (i & 15) * this.width + rx] = 1;
+      }),
+    );
+    return (this.sheetTexture = polyTexture(w, h, texels, [[255, 255, 255]]));
   }
 
   // Width in pixels of a text at a scale: glyphs and one-column gaps, no trailing gap.
@@ -126,11 +153,12 @@ class PixelFont {
           gy = y + off!,
           gw = this.width * s,
           gh = this.height * s;
-        if (
-          fb.meter &&
-          !fb.meter.sprite(gx, gy, gw, gh, FILL_TEXTURE, fb.clippedArea(gx, gy, gw, gh))
-        )
-          return;
+        if (fb.meter) {
+          if (!fb.meter.sprite(gx, gy, gw, gh, FILL_TEXTURE, fb.clippedArea(gx, gy, gw, gh)))
+            return;
+          const t = this.sheet;
+          fb.meter.texture(t, 0, 0, this.width - 1, this.height - 1, gx, gy);
+        }
         fb.gpu?.area(gx, gy, gx + gw, gy + gh);
         (this.masks.get(ch) ?? this.masks.get(' ') ?? this.blank).forEach((bits, ry) => {
           for (let rx = 0; rx < this.width; rx++)

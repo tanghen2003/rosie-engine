@@ -155,7 +155,8 @@ function randomFrame(n) {
 
 // --- a rendered scene, with the hardware check on ---
 {
-  const { pc, placed } = consoleWith();
+  // Double buffered, as the strict check assumes for pictures up to 256 rows.
+  const { pc, placed } = consoleWith({ double: true });
   const build = (tex) => {
     const scene = new Scene();
     scene.background = rgb15(20, 20, 60);
