@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict';
 import { GameHarness, replayHashes, firstDivergence } from '@rosie-engine/core';
 import { NesConsole, TileLayer, VirtualApu, channelMask, spritesPerLine } from '@rosie-engine/nes';
-import { FireflyNight, prepareConsole, SYSTEM_PALETTE } from '../dist/index.js';
+import { FireflyNight, prepareConsole, SYSTEM_PALETTE, synthBank } from '../dist/index.js';
+import { NesApuSynth } from '@rosie-engine/nes/apu';
+import { SFX, SONGS } from '../dist/content/sound.js';
 import { restoreState, snapshotState } from '../dist/sim/state.js';
 import { buildSprites } from '../dist/present/sprites.js';
 import { playEvents, sfxLog } from '../dist/present/audio.js';
@@ -313,6 +315,28 @@ eq(
   ok(!edgeDiffers(0, 8), 'on screen the left 8 px are masked either way');
   ok(edgeDiffers(253, 256), 'the right edge differs from four-screen VRAM, which has no error');
   ok(!edgeDiffers(8, 240), 'and the rest of the screen is the same');
+}
+
+// The synth switch's bank: every song and effect, as chip scores that play and are heard.
+{
+  const bank = synthBank();
+  eq(Object.keys(bank.songs), Object.keys(SONGS), 'one score per song');
+  eq(Object.keys(bank.sfx), Object.keys(SFX), 'one score per effect');
+  eq(
+    [bank.songs.night.frames, bank.songs.night.loop],
+    [64 * 15, 0],
+    'night: 64 steps of 15 frames, looping',
+  );
+  const synth = new NesApuSynth(bank);
+  for (const id of Object.keys(SONGS)) {
+    const pcm = synth.renderMusic(id, 0, 120);
+    ok(Math.max(...pcm) - Math.min(...pcm) > 1000, `song ${id} is heard`);
+  }
+  for (const id of Object.keys(SFX)) {
+    const pcm = synth.renderSfx(id, 0, synth.sfxFrames(id));
+    ok(Math.max(...pcm) - Math.min(...pcm) > 1000, `effect ${id} is heard`);
+  }
+  eq(synthBank(), bank, 'the same bank every time');
 }
 
 console.log(
