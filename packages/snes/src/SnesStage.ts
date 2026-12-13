@@ -25,8 +25,9 @@
 // palette), and HDMA 'mode' / 'bgRegs' switches draw each run of rows with its own maps: a
 // frame may then use more than four maps, which STYLE_SNES_STRICT's backgroundLayers
 // reports although the console has four layers.
-// A hi-res PPU (modes 5, 6, pseudo hi-res) is drawn as the reference renderer's frame, one
-// true-color image: the Stage cannot interleave main and sub screen half-pixels.
+// A hi-res or interlace PPU, or a frame with a row in mode 5 / 6, is drawn as the
+// reference renderer's frame, one true-color image: the Stage cannot interleave main and
+// sub screen half-pixels.
 // Modes 2 and 4 (offset-per-tile) draw BG1 / BG2 as per-line planes (SnesStageOpt) with the
 // renderer's own line function, since a tilemap scrolls per row, not per 8-pixel column.
 // Known difference: with mosaic, a change by HDMA of a mosaic layer's scroll or Mode 7
@@ -116,7 +117,7 @@ class SnesStageDraw {
   private hiresImage: Image2d | null = null;
 
   draw(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions = {}): void {
-    if (ppu.hires || usesHiResMode(ppu)) {
+    if (ppu.hires || ppu.interlace || usesHiResMode(ppu)) {
       this.rendererFrame(ppu, stage, o);
       return;
     }
@@ -156,12 +157,12 @@ class SnesStageDraw {
     }
   }
 
-  // A hi-res PPU, or rows in modes 5 / 6 (which compose in half-pixels, even on a
-  // normal-width picture): the reference renderer's frame as one true-color image, as the
-  // Stage's composite works in whole pixels.
+  // A hi-res or interlace PPU, or rows in modes 5 / 6 (which compose in half-pixels, even
+  // on a normal-width picture): the reference renderer's frame as one true-color image, as
+  // the Stage's composite works in whole pixels and whole rows.
   private rendererFrame(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions): void {
     const W = ppu.hires ? ppu.width * 2 : ppu.width,
-      H = ppu.height;
+      H = ppu.interlace ? ppu.height * 2 : ppu.height;
     if (stage.width !== W || stage.height !== H)
       throw new RangeError(`the Stage is ${stage.width}x${stage.height}, the PPU ${W}x${H}`);
     stage.view();
@@ -174,7 +175,7 @@ class SnesStageDraw {
     const bytes = new Uint8ClampedArray(img.pixels.buffer, img.pixels.byteOffset, W * H * 4);
     r.render(ppu, bytes, o);
     this.droppedSprites = r.droppedSprites;
-    resetSnesSpriteFlags(this.spriteFlags, H);
+    resetSnesSpriteFlags(this.spriteFlags, ppu.height);
     this.spriteFlags.lines.set(r.spriteFlags.lines);
     this.spriteFlags.rangeOver = r.spriteFlags.rangeOver;
     this.spriteFlags.timeOver = r.spriteFlags.timeOver;

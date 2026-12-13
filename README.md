@@ -447,6 +447,10 @@ Hi-res: `new SnesConsole({ hires: true })` draws a picture twice as wide (512x22
 (even half-pixels) with the main screen (odd); `ppu.pseudoHires` interleaves any mode;
 other lines draw each pixel twice, so a game can switch to mode 5 for fine text with an
 HDMA `'mode'` write. Sprites, windows and mosaic stay in 256-pixel units.
+Interlace: `new SnesConsole({ interlace: true })` weaves both fields into a picture twice
+as tall (256x448, or 512x448 with `hires`). `ppu.bgInterlace` gives modes 5 / 6 a BG line
+per field (true 448-line detail); `ppu.objInterlace` shows every other sprite row, so
+sprites look half as tall. HDMA lines stay field lines.
 
 Direct color (`ppu.directColor`: 8bpp layers take BGR555 from the pixel and the map
 entry's palette bits) and EXTBG (`ppu.extBg`: Mode 7's BG2 with per-pixel priority) are
