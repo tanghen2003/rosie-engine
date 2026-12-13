@@ -313,6 +313,11 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   two envelope register words into an `Adsr`, counting the samples each phase takes with
   the hardware's integer steps (linear and exponential, rates capped at ten seconds). The
   sustain phase's own slope is dropped and one curve serves decay and release.
+- poly: `VramImport` reads the era's own texture data without conversion: `VramImage` (a
+  rectangle of 16-bit video-memory units), `textureFromVram` (4, 8 or 16 bits a texel,
+  addressed as a page and (u, v), padded to powers of two with texel 0), `clutFromVram`,
+  `clutPosition` / `clutWord` (a clut word's corner and back), and `readTim` /
+  `timTexture` for TIM files (4, 8 and 16 bits; 24-bit and mixed refused).
 
 **Changed**
 

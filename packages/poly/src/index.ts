@@ -27,3 +27,4 @@ export * from './TileLayer2d.js';
 export * from './Animation.js';
 export * from './RenderTarget.js';
 export * from './PolyImport.js';
+export * from './VramImport.js';

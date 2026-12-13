@@ -137,6 +137,7 @@ const EXPERIMENTAL = new Set([
   'TileLayer2d',
   'BlockAdpcm',
   'SpuEnvelope',
+  'VramImport',
   'VirtualSpu',
   'SpuReverb',
   'SpuMixer',
