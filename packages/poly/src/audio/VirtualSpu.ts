@@ -9,6 +9,9 @@
 // - play(sound, o): keys a voice on, a free one or one taken from a lower (or equal, the
 //   oldest first) priority; -1 when every voice outranks the request. keyOff releases it
 //   (its envelope's release), stop silences it at once.
+// - setPitch / setVolume: change a sounding voice from this frame on (a sequencer's pitch
+//   bend, volume and pan). The sample position carries on without a jump: the voice keeps
+//   where the change happened (`seg`), counted from its key on.
 // - tick(): one video frame on; voices whose sample ended, or whose release ran out, free.
 // - Music: the same one-track model as the console audio of the other packages
 //   (playMusic, stopMusic, a frame position), for hosts that play recorded music.
@@ -45,6 +48,9 @@ type SpuVoice = {
   on: number; // the frame it was keyed on
   order: number; // how many voices were keyed on before it: the oldest has the lowest
   off: number | null; // the frame it was released, or null while held
+  // The last pitch change: output samples after key on, and the sample position (4.12)
+  // there. Absent: the pitch has not changed since key on.
+  seg?: { at: number; pos: number };
 };
 type SpuPlayOptions = {
   pitch?: number;
@@ -205,6 +211,25 @@ class VirtualSpu {
     return best;
   }
 
+  setPitch(voice: number, pitch: number): void {
+    const v = this.s.voices[voice];
+    if (!v) return;
+    checkPitch(pitch);
+    if (pitch === v.pitch) return;
+    const rate = this.sounds.get(v.sound)!.sample.rate,
+      at = (this.s.frame - v.on) * this.samplesPerFrame;
+    v.seg = { at, pos: voicePosition(v, pitchStep(v.pitch, rate), at) };
+    v.pitch = pitch;
+    this.edits++;
+  }
+
+  setVolume(voice: number, volume: number | readonly [number, number]): void {
+    const v = this.s.voices[voice];
+    if (!v) return;
+    v.volume = volumeOf(volume);
+    this.edits++;
+  }
+
   keyOff(voice: number): void {
     const v = this.s.voices[voice];
     if (v && v.off === null) {
@@ -225,7 +250,12 @@ class VirtualSpu {
     const spf = this.samplesPerFrame,
       step = pitchStep(v.pitch, info.sample.rate);
     let end = Infinity;
-    if (info.loopStart < 0) end = v.on + Math.ceil(Math.ceil((info.length * 4096) / step) / spf);
+    if (info.loopStart < 0) {
+      const total = info.length * 4096,
+        g = v.seg,
+        t = g ? g.at + Math.ceil(Math.max(0, total - g.pos) / step) : Math.ceil(total / step);
+      end = v.on + Math.ceil(t / spf);
+    }
     if (v.off !== null) end = Math.min(end, v.off + Math.ceil(v.adsr.release / spf));
     return end;
   }
@@ -278,20 +308,36 @@ class VirtualSpu {
   }
 }
 
+function checkPitch(pitch: number): void {
+  if (!Number.isInteger(pitch) || pitch < 1 || pitch > 16383)
+    throw new RangeError(`pitch ${pitch}: an integer 1..16383 (4096 = as recorded)`);
+}
+
+// A volume option as [left, right], checked.
+function volumeOf(volume: number | readonly [number, number] | undefined): [number, number] {
+  const vol = typeof volume === 'number' ? [volume, volume] : (volume ?? [128, 128]);
+  if (vol.length !== 2 || vol.some((x) => !Number.isInteger(x) || x < 0 || x > 128))
+    throw new RangeError(`volume ${String(vol)}: one or two integers 0..128 (128 = full)`);
+  return [vol[0]!, vol[1]!];
+}
+
+// The sample position (4.12) of a voice t output samples after key on, `step` its
+// pitchStep.
+function voicePosition(v: Readonly<SpuVoice>, step: number, t: number): number {
+  const g = v.seg;
+  return g ? g.pos + (t - g.at) * step : t * step;
+}
+
 // The voice a play request makes, checked.
 function voiceOf(sound: string, o: SpuPlayOptions, frame: number, order: number): SpuVoice {
   const pitch = o.pitch ?? 4096;
-  if (!Number.isInteger(pitch) || pitch < 1 || pitch > 16383)
-    throw new RangeError(`pitch ${pitch}: an integer 1..16383 (4096 = as recorded)`);
-  const vol = typeof o.volume === 'number' ? [o.volume, o.volume] : (o.volume ?? [128, 128]);
-  if (vol.length !== 2 || vol.some((x) => !Number.isInteger(x) || x < 0 || x > 128))
-    throw new RangeError(`volume ${String(vol)}: one or two integers 0..128 (128 = full)`);
+  checkPitch(pitch);
   const adsr = { ...(o.adsr ?? ADSR_HOLD) };
   checkAdsr(adsr);
   return {
     sound,
     pitch,
-    volume: [vol[0]!, vol[1]!],
+    volume: volumeOf(o.volume),
     adsr,
     reverb: !!o.reverb,
     priority: o.priority ?? 0,
@@ -316,6 +362,7 @@ export {
   SpuOptions,
   SoundInfo,
   pitchStep,
+  voicePosition,
   SPU_VOICES,
   SPU_RATE,
   SOUND_RAM,

@@ -318,6 +318,18 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   addressed as a page and (u, v), padded to powers of two with texel 0), `clutFromVram`,
   `clutPosition` / `clutWord` (a clut word's corner and back), and `readTim` /
   `timTexture` for TIM files (4, 8 and 16 bits; 24-bit and mixed refused).
+- poly: sequenced music in `@rosie-engine/poly/audio`. `SpuSequencer` plays a `SpuSong`
+  (MIDI-like events in ticks: note on and off, program, controller, pitch bend, tempo; an
+  optional loop) through a `SpuBank` (programs of tones: sound, key range, root key, fine
+  tuning, volume, pan, envelope, bend range) on a VirtualSpu's voices. Its state is plain
+  data with `snapshot` / `restore`; events land on frames, the tick clock keeps its
+  remainder. Controllers 7, 10, 11, 120, 121 and 123; the sustain pedal is left out.
+  `readSeq` reads SEQ files (loop marks from controller 99 values 20 and 30; SEP files are
+  not read). `tonePitch` and `toneVolume` are the integer arithmetic it uses.
+- poly: `VirtualSpu.setPitch` and `setVolume` change a sounding voice from the current
+  frame on. A pitch change records where it happened (`SpuVoice.seg`), so the sample
+  position carries on without a jump in the mixer and in the end of a sound that does not
+  loop. Voices that never change pitch are as before (golden tapes unchanged).
 
 **Changed**
 

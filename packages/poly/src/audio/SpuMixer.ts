@@ -3,7 +3,8 @@
 // Integer only, so the same state gives the same samples on every engine; tests hash them.
 //
 // A voice's sound at any moment is worked out from the state alone: its sample position
-// from the samples elapsed since key on and the pitch, its level from the envelope
+// from the samples elapsed since key on (or since its last pitch change) and the pitch,
+// its level from the envelope
 // (SpuEnvelope). Samples are decoded once, on first use, and kept: a loop plays the
 // decoded samples again. So the mixer has no voice state to lose; only the reverb's delay
 // lines carry over between frames, and they are cleared when the frames do not follow on
@@ -90,6 +91,8 @@ class SpuMixer {
       pcm = this.pcm(v.sound, info),
       step = pitchStep(v.pitch, info.sample.rate),
       t0 = (frame - v.on) * n,
+      segAt = v.seg?.at ?? 0,
+      segPos = v.seg?.pos ?? 0,
       off = v.off === null ? null : (v.off - v.on) * n,
       [vl, vr] = v.volume,
       linear = this.interpolation === 'linear';
@@ -98,7 +101,7 @@ class SpuMixer {
         env = envelopeAt(v.adsr, t, off);
       if (!env) continue;
       // Past 2^31 a shift would wrap: divide instead.
-      const pos = t * step,
+      const pos = segPos + (t - segAt) * step,
         whole = Math.floor(pos / 4096),
         at = place(whole, info);
       if (at < 0) break;
