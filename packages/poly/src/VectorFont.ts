@@ -164,6 +164,7 @@ function stamp(fb: Framebuffer15, r: Raster, x: number, y: number, color: number
     !fb.meter.sprite(ox, oy, r.w, r.h, FILL_TEXTURE | FILL_SEMI, fb.clippedArea(ox, oy, r.w, r.h))
   )
     return;
+  fb.gpu?.area(ox, oy, ox + r.w, oy + r.h);
   for (let j = Math.max(0, fb.cy0 - oy); j < Math.min(r.h, fb.cy1 - oy); j++) {
     const row = (oy + j) * fb.width;
     for (let i = Math.max(0, fb.cx0 - ox); i < Math.min(r.w, fb.cx1 - ox); i++) {

@@ -3,7 +3,7 @@
 // the last clear, and converts to RGBA for a canvas. While a HardwareCheck has a meter on
 // it, the drawing functions record what they draw there.
 import { FILL_SEMI } from './PolyLimits.js';
-import { SemiMode } from './PolyTypes.js';
+import { GpuHooks, SemiMode } from './PolyTypes.js';
 import { blend15 } from './PolySpans.js';
 
 const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
@@ -23,6 +23,8 @@ class Framebuffer15 {
   dither = true;
   // Set by HardwareCheck.begin, cleared by end: counts for the hardware check.
   meter: PolyMeter | null = null;
+  // Set while a VirtualGpu draws into this picture; null for the direct path.
+  gpu: GpuHooks | null = null;
   // The clip rectangle (x0, y0 inclusive, x1, y1 exclusive): drawing stops at its edges.
   cx0 = 0;
   cy0 = 0;
@@ -61,6 +63,7 @@ class Framebuffer15 {
 
   // Fills the picture with one BGR555 color and resets the counts.
   clear(color: number): void {
+    this.gpu?.fill(0, 0, this.width, this.height);
     this.pixels.fill(color);
     if (this.meter) {
       this.meter.allow(); // the first primitive of a frame: always within a budget
@@ -107,6 +110,7 @@ class Framebuffer15 {
     const y0 = Math.max(this.cy0, y),
       y1 = Math.min(this.cy1, y + h),
       p = this.pixels;
+    this.gpu?.area(x0, y0, x1, y1);
     for (let yy = y0; yy < y1; yy++) {
       const r = yy * this.width;
       if (k) for (let i = r + x0; i < r + x1; i++) p[i] = blend15(p[i]!, color, k);
@@ -122,10 +126,14 @@ class Framebuffer15 {
   // rectangle does not apply, only the picture's edges. For clearing a part of the picture
   // that a viewport or clip leaves out.
   fill(x: number, y: number, w: number, h: number, color: number): void {
-    const [cx0, cy0, cx1, cy1] = [this.cx0, this.cy0, this.cx1, this.cy1];
+    const [cx0, cy0, cx1, cy1] = [this.cx0, this.cy0, this.cx1, this.cy1],
+      g = this.gpu;
+    g?.fill(x, y, x + w, y + h);
+    this.gpu = null; // no mask stops a fill
     this.resetClip();
     this.rect(x, y, w, h, color);
     [this.cx0, this.cy0, this.cx1, this.cy1] = [cx0, cy0, cx1, cy1];
+    this.gpu = g;
   }
 
   // Halves the brightness of a w x h rectangle (default the whole picture), clipped: behind
@@ -140,6 +148,7 @@ class Framebuffer15 {
       if (!this.meter.allow()) return;
       if (x1 > x0 && y1 > y0) this.meter.fill(FILL_SEMI, (x1 - x0) * (y1 - y0));
     }
+    this.gpu?.area(x0, y0, x1, y1);
     for (let yy = y0; yy < y1; yy++)
       for (let i = yy * this.width + x0; i < yy * this.width + x1; i++)
         p[i] = (p[i]! >> 1) & 0x3def;

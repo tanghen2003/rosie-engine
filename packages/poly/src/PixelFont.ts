@@ -131,6 +131,7 @@ class PixelFont {
           !fb.meter.sprite(gx, gy, gw, gh, FILL_TEXTURE, fb.clippedArea(gx, gy, gw, gh))
         )
           return;
+        fb.gpu?.area(gx, gy, gx + gw, gy + gh);
         (this.masks.get(ch) ?? this.masks.get(' ') ?? this.blank).forEach((bits, ry) => {
           for (let rx = 0; rx < this.width; rx++)
             if (bits & (top >> rx))

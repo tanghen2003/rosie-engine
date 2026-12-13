@@ -85,12 +85,14 @@ function sprite(
     u0 = o.u ?? 0,
     v0 = o.v ?? 0,
     k = semiMode(o.semi);
+  if (fb.gpu) tex = fb.gpu.texture(tex);
   const { texels, clut, shift, ox = 0, oy = 0 } = tex,
     tw = tex.w - 1,
     th = tex.h - 1,
     m = o.color,
     fill = o.fill;
   if (fb.meter && !meterSprite(fb, tex, x, y, u0, v0, w, h, k)) return;
+  fb.gpu?.area(x, y, x + w, y + h);
   for (let yy = Math.max(fb.cy0, y); yy < Math.min(fb.cy1, y + h); yy++) {
     const tv = v0 + (o.flipY ? h - 1 - (yy - y) : yy - y),
       row = ((oy + (tv & th)) << shift) | ox,
@@ -159,6 +161,10 @@ function transformSprite(
   const steps = [ux, vx, uy, vy] as const,
     k = semiMode(o.semi);
   if (fb.meter && !meterTransform(fb, tex, o, w, h, xs, ys, k)) return;
+  if (fb.gpu) {
+    tex = fb.gpu.texture(tex);
+    fb.gpu.area(x0, Math.floor(Math.min(...ys)), x1, y1);
+  }
   for (let yy = Math.max(fb.cy0, Math.floor(Math.min(...ys))); yy < y1; yy++) {
     // The texel under the center of pixel (x0, yy), in 16.16 from the part's corner.
     const dx = x0 - x,
@@ -292,6 +298,7 @@ function segment(
     !m.sprite(lx, ly, Math.abs(x1 - x0) + 1, Math.abs(y1 - y0) + 1, k ? FILL_SEMI : 0, n + 1 - from)
   )
     return;
+  fb.gpu?.area(lx, ly, Math.max(x0, x1) + 1, Math.max(y0, y1) + 1);
   for (let i = from; i <= n; i++) {
     const x = n ? x0 + Math.round(((x1 - x0) * i) / n) : x0,
       y = n ? y0 + Math.round(((y1 - y0) * i) / n) : y0;

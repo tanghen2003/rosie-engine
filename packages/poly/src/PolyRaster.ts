@@ -62,6 +62,11 @@ function triangle(
   if (a.y > b.y) [a, b] = [b, a];
   if (b.y > c.y) [b, c] = [c, b];
   if (a.y > b.y) [a, b] = [b, a];
+  const g = fb.gpu;
+  if (g) {
+    if (tex) tex = g.texture(tex);
+    g.area(Math.min(a.x, b.x, c.x), a.y, Math.max(a.x, b.x, c.x), c.y);
+  }
   const { width: W, cx0, cy0, cx1, cy1 } = fb;
   const y0 = Math.max(a.y, cy0),
     y1 = Math.min(c.y, cy1);
