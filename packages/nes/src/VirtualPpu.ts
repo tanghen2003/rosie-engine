@@ -25,9 +25,10 @@
 //   screen at the right of that range); on a tall one Y has nine (`oamYHigh`, 0..511).
 //   At 256x240 X and Y are one byte each, as on hardware.
 // Line writes: `setLineWrites` takes mask, pattern table and palette changes from the start
-// of a scanline, as plain data kept in snapshots (see PpuLineWrites).
+// of a scanline, as plain data kept in snapshots (see PpuLineWrites). They need the option
+// `lineWrites: NES_LINE_WRITES`, so games without them do not bundle that code.
 import { NesOamEntry } from './OamMemory.js';
-import { PpuLineWrite, checkLineWrites, paletteCell } from './PpuLineWrites.js';
+import type { PpuLineWrite, LineWriteSupport, PpuLineCursor } from './PpuLineWrites.js';
 import type { ChrBanks, ChrBanksSnapshot } from './ChrBanks.js';
 
 type NesMirroring = 'horizontal' | 'vertical' | 'single0' | 'single1' | 'four';
@@ -78,7 +79,14 @@ type PpuSnapshot = {
 };
 // `chr`: a CHR ROM switched in banks (a ChrBanks of its own; it is not bundled unless a
 // game makes one); without it, 8 KiB of pattern RAM.
-type VirtualPpuOptions = { width?: number; height?: number; chr?: ChrBanks };
+// `lineWrites`: NES_LINE_WRITES (PpuLineWrites) to take line writes; without it the PPU
+// refuses them, and snapshots that hold some.
+type VirtualPpuOptions = {
+  width?: number;
+  height?: number;
+  chr?: ChrBanks;
+  lineWrites?: LineWriteSupport;
+};
 
 const PPU_WIDTH = 256;
 const PPU_HEIGHT = 240;
@@ -101,6 +109,13 @@ const MIRROR_MAP: Record<NesMirroring, readonly [number, number, number, number]
   four: [0, 1, 2, 3],
 };
 
+// Palette RAM cell of a palette address or index: 32 cells repeating, and 0x10, 0x14, 0x18,
+// 0x1C are the same cells as 0x00, 0x04, 0x08, 0x0C.
+function paletteCell(index: number): number {
+  const i = index & 31;
+  return (i & 0x13) === 0x10 ? i & 0x0f : i;
+}
+
 function wrap(v: number, size: number): number {
   return ((Math.trunc(v) % size) + size) % size;
 }
@@ -108,25 +123,16 @@ function wrap(v: number, size: number): number {
 // The mask as snapshots hold it: greyscale and emphasis only when on, so snapshots of
 // games that never use them stay as they were.
 function snapshotMask(m: PpuMask): PpuMask {
-  const s: PpuMask = {
-    showBackground: m.showBackground,
-    showSprites: m.showSprites,
-    backgroundLeft: m.backgroundLeft,
-    spritesLeft: m.spritesLeft,
-  };
-  if (m.greyscale) s.greyscale = true;
-  if (m.emphasis) s.emphasis = m.emphasis & 7;
-  return s;
+  const { greyscale, emphasis, ...s } = m;
+  const out: PpuMask = s;
+  if (greyscale) out.greyscale = true;
+  if (emphasis) out.emphasis = emphasis & 7;
+  return out;
 }
 function restoreMask(m: PpuMask, s: PpuMask): void {
-  m.showBackground = s.showBackground;
-  m.showSprites = s.showSprites;
-  m.backgroundLeft = s.backgroundLeft;
-  m.spritesLeft = s.spritesLeft;
-  if (s.greyscale) m.greyscale = true;
-  else delete m.greyscale;
-  if (s.emphasis) m.emphasis = s.emphasis & 7;
-  else delete m.emphasis;
+  delete m.greyscale;
+  delete m.emphasis;
+  Object.assign(m, snapshotMask(s));
 }
 
 class VirtualPpu {
@@ -157,6 +163,7 @@ class VirtualPpu {
   scrollY = 0;
   private splits: ScrollSplit[] = [];
   private writes: PpuLineWrite[] = [];
+  private readonly lineSupport: LineWriteSupport | null;
   // CHR ROM banks, or null for plain pattern RAM (the default).
   readonly chrBanks: ChrBanks | null;
   // Bumped on every change to that region; renderers can use them to skip work.
@@ -181,6 +188,7 @@ class VirtualPpu {
     if (this.tall) this.oamYHigh.fill(1);
     this.chrBanks = options.chr ?? null;
     this.chrBanks?.attach(this.chr);
+    this.lineSupport = options.lineWrites ?? null;
   }
 
   // Shows CHR ROM bank `bank` in pattern slot `slot` (needs the `chr` option).
@@ -370,7 +378,15 @@ class VirtualPpu {
   // Replaces the line writes: each from the start of its line (1..height-1, not
   // decreasing) to the end of the frame. Pass [] to clear. They persist until replaced.
   setLineWrites(writes: readonly PpuLineWrite[]): void {
-    this.writes = checkLineWrites(writes, this.height, this.chrBanks);
+    if (!writes.length) this.writes = [];
+    else if (!this.lineSupport)
+      throw new RangeError('line writes need the PPU option lineWrites: NES_LINE_WRITES');
+    else this.writes = this.lineSupport.check(writes, this.height, this.chrBanks);
+  }
+
+  // A new cursor over the line writes, for renderers; null without the lineWrites option.
+  newLineCursor(): PpuLineCursor | null {
+    return this.lineSupport?.cursor() ?? null;
   }
 
   snapshot(): PpuSnapshot {
@@ -453,6 +469,7 @@ export {
   PPU_MAX_HEIGHT,
   WIDE_PLANE_FROM,
   SCROLL_PLANE_WIDTH,
+  paletteCell,
   SCROLL_PLANE_HEIGHT,
   VirtualPpu,
 };

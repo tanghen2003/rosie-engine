@@ -4,7 +4,7 @@
 // clips, layers off, a wide and tall picture; then caching, options and errors.
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
-import { NesConsole } from '@rosie-engine/nes';
+import { NesConsole, NES_LINE_WRITES } from '@rosie-engine/nes';
 import {
   drawNesTo,
   nesStageDraw,
@@ -12,6 +12,9 @@ import {
   STYLE_NES_STRICT,
 } from '@rosie-engine/nes/render2d';
 import { Stage, StageGl, rgba, checkOnly } from '@rosie-engine/render2d';
+
+// The PPU option that turns line writes on (randomize sets some).
+const LW = { lineWrites: NES_LINE_WRITES };
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
@@ -125,7 +128,7 @@ function strict(con, name) {
 // ---- random states ----
 for (const mirroring of ['horizontal', 'vertical', 'single0', 'single1', 'four'])
   for (let k = 0; k < 6; k++) {
-    const nes = new NesConsole(system, mirroring);
+    const nes = new NesConsole(system, mirroring, LW);
     randomize(nes);
     nes.spriteLimit = [true, false, 3][k % 3];
     compare(nes, `${mirroring} ${k}`);
@@ -135,7 +138,11 @@ for (const [w, h] of [
   [432, 240],
   [640, 360],
 ]) {
-  const nes = new NesConsole(system, 'vertical', { width: w, height: h });
+  const nes = new NesConsole(system, 'vertical', {
+    width: w,
+    height: h,
+    ...LW,
+  });
   for (let k = 0; k < 3; k++) {
     randomize(nes);
     nes.spriteLimit = 20;
@@ -148,7 +155,7 @@ ok(withWrites >= 8, `random states with line writes (${withWrites})`);
 
 // ---- sprite-0 hit, by hand: the hardware-features cases, through drawTo ----
 {
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   const ppu = nes.ppu;
   ppu.write(0x0010 + 2, [0b00010000]); // tile 1: one opaque pixel at (3, 2)
   ppu.write(0x0020, [0xff, 0xff]); // tile 2: opaque rows 0 and 1
@@ -204,7 +211,7 @@ ok(withWrites >= 8, `random states with line writes (${withWrites})`);
 
 // ---- the sprite rules, by hand ----
 {
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   const ppu = nes.ppu;
   ppu.chr.fill(0xff, 0, 32); // tiles 0 and 1: colour 3 everywhere
   ppu.vram.fill(0);
@@ -235,7 +242,7 @@ ok(withWrites >= 8, `random states with line writes (${withWrites})`);
   // line instead); the rest must draw one image per sprite.
   const paths = { images: 0, lines: 0, none: 0 };
   for (let n = 0; n < 160; n++) {
-    const nes = new NesConsole(system, ['horizontal', 'vertical', 'single0', 'four'][n % 4]);
+    const nes = new NesConsole(system, ['horizontal', 'vertical', 'single0', 'four'][n % 4], LW);
     randomize(nes, { sprites16: n % 3 === 0 });
     const ppu = nes.ppu;
     const oam = Array.from({ length: 256 }, () => 0xff);
@@ -258,7 +265,7 @@ ok(withWrites >= 8, `random states with line writes (${withWrites})`);
   ok(paths.images > 100, `most sparse states draw one image per sprite (${paths.images})`);
   ok(paths.lines > 0, 'some fall back to line by line');
   // The one case the layers cannot express: the lower OAM index behind the background.
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   randomize(nes);
   nes.ppu.mask.showSprites = true;
   nes.ppu.setOamEntries([
@@ -301,7 +308,7 @@ ok(withWrites >= 8, `random states with line writes (${withWrites})`);
       },
     },
   );
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   randomize(nes);
   nes.ppu.setOamEntries([
     { slot: 0, x: 40, y: 40, tile: 1, attr: 0 },
@@ -335,7 +342,7 @@ ok(withWrites >= 8, `random states with line writes (${withWrites})`);
 
 // ---- caching and the GPU ----
 {
-  const nes = new NesConsole(system);
+  const nes = new NesConsole(system, 'vertical', LW);
   randomize(nes);
   nes.ppu.mask.showBackground = true;
   const stage = new Stage(256, 240);

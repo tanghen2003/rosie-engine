@@ -22,7 +22,6 @@
 //   mask's greyscale and emphasis (maskedColor).
 // - Sprite-0 hit: found while picking sprites, against the background's own pixels (the
 //   same tiles and scroll the tilemap draws), with PpuRenderer's rules; in sprite0Hit.
-// - Sprite overflow flag: nesSpriteOverflow, as PpuRenderer; in spriteOverflow.
 // - Line writes (mask, pattern table or palette from a line on): the whole frame is picked
 //   line by line instead (NesLineDraw, in NesStageLines).
 //
@@ -40,7 +39,6 @@ import {
 } from '@rosie-engine/render2d';
 import { VirtualPpu } from './VirtualPpu.js';
 import { chrTileset, tileFrame } from './NesAssets.js';
-import { nesSpriteOverflow } from './NesSpriteEval.js';
 import { maskedColor } from './NesEmphasis.js';
 import { NesLineDraw } from './NesStageLines.js';
 import {
@@ -84,8 +82,6 @@ class NesStageDraw {
   droppedSprites = 0;
   // Where sprite 0 first hit the background in the last drawTo, or null (as PpuRenderer).
   sprite0Hit: { x: number; y: number } | null = null;
-  // The first line on which the sprite overflow flag was set, as PpuRenderer reports it.
-  spriteOverflow: number | null = null;
   // Pages decoded so far (cache misses), for tests and tuning.
   decodedPages = 0;
   // How the last drawTo drew sprites: one image each, picked line by line, or none.
@@ -101,7 +97,6 @@ class NesStageDraw {
     const base = o.layer ?? 0;
     stage.view();
     stage.clip();
-    this.spriteOverflow = nesSpriteOverflow(ppu);
     if (ppu.lineWrites.length) {
       this.drawLines(ppu, system, stage, o, base);
       return;

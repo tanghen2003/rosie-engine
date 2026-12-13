@@ -18,8 +18,9 @@
 //   bug reads in place of Y gets that sprite's ninth bit too, so unused sprites (moved to
 //   511) stay off every line.
 // The flag is a result of the frame, like sprite-0 hit, not state: it is not in snapshots.
-import { VirtualPpu } from './VirtualPpu.js';
-import { PpuLineCursor } from './PpuLineWrites.js';
+// Renderers do not compute it (games that never read it do not bundle this module): call
+// nesSpriteOverflow(ppu) after a frame is drawn, before the PPU state changes.
+import type { VirtualPpu } from './VirtualPpu.js';
 
 type SpriteOverflowModel = 'hardware' | 'ideal';
 
@@ -32,11 +33,11 @@ function nesSpriteOverflow(
 ): number | null {
   if (model !== 'hardware' && model !== 'ideal') throw new RangeError(`overflow model ${model}`);
   const { oam, oamYHigh } = ppu;
-  const regs = new PpuLineCursor().start(ppu),
-    mask = regs.mask;
+  const cursor = ppu.lineWrites.length ? ppu.newLineCursor()!.start(ppu) : null,
+    mask = (cursor ?? ppu).mask;
   const h = ppu.control.spriteHeight;
   for (let y = 1; y <= ppu.height; y++) {
-    regs.advance(y);
+    cursor?.advance(y);
     if (!mask.showBackground && !mask.showSprites) continue;
     // A sprite whose OAM Y is `v` covers lines v + 1 .. v + h.
     const on = (v: number) => y - 1 - v >= 0 && y - 1 - v < h;
