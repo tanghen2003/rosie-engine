@@ -1,6 +1,6 @@
 // poly (experimental) audio: the block ADPCM format, volume envelopes, the VirtualSpu
 // command model (voices, priorities, sound memory, snapshots, the AudioSync shape) and the
-// integer mixer with its reverb, and SpuPcmSource (core's PcmSource). Synthetic sounds only; a hash chain of mixed frames pins
+// integer mixer with its reverb, adsrFromRegisters (the era's envelope registers), and SpuPcmSource (core's PcmSource). Synthetic sounds only; a hash chain of mixed frames pins
 // the whole path.
 import assert from 'node:assert/strict';
 import { AudioSync, fixedSin, fnv32 } from '@rosie-engine/core';
@@ -11,6 +11,8 @@ import {
   envelopeAt,
   checkAdsr,
   ADSR_HOLD,
+  adsrFromRegisters,
+  ADSR_MAX_SAMPLES,
   VirtualSpu,
   SpuMixer,
   SpuPcmSource,
@@ -439,6 +441,62 @@ function run(frames, interpolation, from = null, reverb = true) {
     quiet.seekMusic(null, live.frame); // stopMusic
     ok(silent(pull(quiet, 2)[0]), 'nothing playing: silence');
   }
+}
+
+// adsrFromRegisters: hand-counted hardware steps.
+{
+  const A = adsrFromRegisters;
+  // Linear attack, shift 0, step 7: +14336 a sample, full on the third (clamped). Sustain
+  // level 15 is full, so no decay; linear release, shift 0: -16384, 32767 -> 16383 -> 0.
+  eq(A(0x000f, 0), { attack: 3, decay: 0, sustain: 32767, release: 2, curve: 'linear' });
+  // Shift 11: +7 every sample, 4681 steps; shift 13: every fourth sample.
+  eq(A(0x2c0f, 0).attack, 4681, 'linear attack, shift 11');
+  eq(A(0x340f, 0).attack, 18724, 'linear attack, shift 13');
+  // Exponential: +7 a sample up to past 0x6000 (3511 steps), then a step every 4 samples
+  // (1170 steps): 3511 + 4680.
+  eq(A(0xac0f, 0).attack, 8191, 'exponential attack, shift 11');
+  // Sustain level 7: 0x4000. Decay shift 0, -8 << 11 scaled by the level: one step,
+  // 32767 -> 16383. Then the curve is 'exp'.
+  eq(A(0x0007, 0), { attack: 3, decay: 1, sustain: 16384, release: 1, curve: 'exp' });
+  // Exponential release, shift 0, halves the level: 15 steps from 32767 to 0.
+  eq(A(0x000f, 0x0020), { attack: 3, decay: 0, sustain: 32767, release: 15, curve: 'exp' });
+  // Shift 31 waits past the cap for its first step.
+  eq(A(0x7c0f, 0).attack, ADSR_MAX_SAMPLES, 'slowest attack: the cap');
+  throws(() => A(0x10000, 0), /adsr1 65536: 0\.\.0xffff/);
+  throws(() => A(0, -1), /adsr2 -1/);
+  throws(() => A(0.5, 0), /adsr1 0\.5/);
+  // Every rate of each field: a valid Adsr, and a slower shift never gives a shorter time.
+  const field = (k, regs) => regs.map(([a1, a2]) => A(a1, a2)[k]);
+  const rising = (xs, m) =>
+    ok(
+      xs.every((x, i) => i === 0 || x >= xs[i - 1]),
+      m,
+    );
+  for (const mode of [0, 0x8000]) {
+    const atk = field(
+      'attack',
+      [...Array(32).keys()].map((sh) => [mode | (sh << 10) | 0x30f, 0]),
+    );
+    rising(atk, `attack ${mode ? 'exp' : 'linear'} grows with the shift`);
+  }
+  rising(
+    field(
+      'decay',
+      [...Array(16).keys()].map((sh) => [(sh << 4) | 3, 0]),
+    ),
+    'decay',
+  );
+  for (const mode of [0, 0x20])
+    rising(
+      field(
+        'release',
+        [...Array(32).keys()].map((sh) => [3, mode | sh]),
+      ),
+      'release',
+    );
+  for (let a1 = 0; a1 <= 0xffff; a1 += 257)
+    for (let a2 = 0; a2 <= 0xffff; a2 += 4099) checkAdsr(A(a1, a2));
+  checks++;
 }
 
 console.log(`PASS poly-spu (${checks} checks)`);

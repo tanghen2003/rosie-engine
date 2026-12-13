@@ -309,6 +309,11 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   in `@rosie-engine/snes/render2d`; `SnesDspSource` implements core's `PcmSource`, so web's
   `PcmStreamSink` plays it.
 
+- poly: `adsrFromRegisters(adsr1, adsr2)` in `@rosie-engine/poly/audio` turns the era's
+  two envelope register words into an `Adsr`, counting the samples each phase takes with
+  the hardware's integer steps (linear and exponential, rates capped at ten seconds). The
+  sustain phase's own slope is dropped and one curve serves decay and release.
+
 **Changed**
 
 - snes: `SnesRenderer`, `VirtualSnesPpu` and `SnesStage` are split by step so the SNES
