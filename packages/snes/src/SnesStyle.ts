@@ -42,4 +42,27 @@ const STYLE_SNES_STRICT: Style = {
   backgroundLayers: { mode: 'enforce', limit: 4 },
 };
 
-export { STYLE_SNES, STYLE_SNES_STRICT };
+// STYLE_SNES for the wide and tall pictures: hi-res (SnesConsole `hires`, 512 half-pixels
+// wide), interlace (`interlace`, 448 or 478 rows) or both. 16 colors per tile and two
+// backgrounds, as modes 5 and 6 have. Note: SnesStage draws a hi-res or interlace frame
+// (and any frame with a row in mode 5 / 6) as one true-color image, so on that path
+// `colorsPerTile` and `backgroundLayers` have nothing to check; they apply to frames drawn
+// by other code at these sizes.
+const STYLE_SNES_HIRES: Style = {
+  ...STYLE_SNES,
+  resolution: {
+    mode: 'enforce',
+    sizes: [
+      [SNES_WIDTH * 2, SNES_HEIGHT],
+      [SNES_WIDTH * 2, 239],
+      [SNES_WIDTH * 2, SNES_HEIGHT * 2],
+      [SNES_WIDTH * 2, 478],
+      [SNES_WIDTH, SNES_HEIGHT * 2],
+      [SNES_WIDTH, 478],
+    ],
+  },
+  colorsPerTile: { mode: 'enforce', limit: 16 },
+  backgroundLayers: { mode: 'enforce', limit: 2 },
+};
+
+export { STYLE_SNES, STYLE_SNES_STRICT, STYLE_SNES_HIRES };

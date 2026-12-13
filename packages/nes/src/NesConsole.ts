@@ -28,6 +28,7 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
   readonly width: number;
   readonly height: number;
 
+  // `systemPalette`: 64 colours, or 512 (eight emphasis sets of 64; see NesEmphasis).
   constructor(
     readonly systemPalette: readonly Rgb[],
     mirroring: NesMirroring = 'vertical',

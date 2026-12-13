@@ -24,6 +24,7 @@ function drawSnesTo(snes: SnesConsole, stage: Stage, o: { layer?: number } = {})
   snesStageDraw(snes).draw(snes.ppu, stage, {
     hideLayers: snes.renderOptions.hideLayers,
     spriteLimit: snes.spriteLimit,
+    spriteDropOrder: snes.spriteDropOrder,
     ...o,
   });
 }
@@ -45,5 +46,8 @@ function useSnesRender2d(snes: SnesConsole, on = true): void {
 }
 
 export { snesStageDraw, drawSnesTo, useSnesRender2d };
-export { STYLE_SNES, STYLE_SNES_STRICT } from './SnesStyle.js';
+export { STYLE_SNES, STYLE_SNES_STRICT, STYLE_SNES_HIRES } from './SnesStyle.js';
 export { SnesStageDraw, SnesStageOptions } from './SnesStage.js';
+export { Rows as SnesStageRows, stageRows as snesStageRows } from './SnesStageRows.js';
+export { SnesStageTiles } from './SnesStageTiles.js';
+export { SnesStageOpt, OptPlane as SnesOptPlane } from './SnesStageOpt.js';
