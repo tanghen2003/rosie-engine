@@ -7,6 +7,10 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
+  in Chromium, Firefox and WebKit through Playwright and compares each frame with the
+  Node recording, so determinism is checked across JavaScript engines. A CI workflow
+  runs it on each push to `main` and each pull request.
 - core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
   16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
   `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
