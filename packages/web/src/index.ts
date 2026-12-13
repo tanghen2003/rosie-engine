@@ -4,4 +4,5 @@ export * from './CanvasOutput.js';
 export * from './ChipAudioSink.js';
 export * from './DebugOverlay.js';
 export * from './DomInput.js';
+export * from './PcmStreamSink.js';
 export * from './SaveSlots.js';
