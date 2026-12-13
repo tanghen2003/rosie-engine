@@ -36,7 +36,9 @@ The Hardware panel beside the screen charts sprites per scanline (level with the
 OAM use, each frame's estimated cycles and lag frames, and who has each sound channel. It
 can switch the sprite limit, the flicker order, slowdown and the cartridge's VRAM, lay
 the attribute grid over the screen, and hide the top and bottom 8 lines as a TV did. The switches go into the recorded input as host commands, so replays and
-Verify show them on the same frame.
+Verify show them on the same frame. One more switch plays the sound through the NES sound
+chip's synthesized waveforms (`present/synth.ts` turns the music and effects into chip
+scores for `NesApuSynth`); it is the page's only, as sound is not part of the game's state.
 
 ```sh
 npm run build:firefly    # → games/firefly-night/dist-web/index.html (one self-contained page)
@@ -55,7 +57,8 @@ src/content/   data only: pixel art as text and palettes (art.ts), the night's p
 src/sim/       rules: state and host commands, the child, the view, the parts of the
                night, fireflies, moths, slowdown (cpu.ts)
 src/present/   state → virtual NES: the scrolling garden and the jar's light, the score line
-               and banners on scroll splits, OAM in flicker order, sound requests
+               and banners on scroll splits, OAM in flicker order, sound requests, the
+               sound as chip scores for the synth switch (synth.ts)
 src/host/      the browser page: input, the hardware panel, the attribute grid, replay and
                the determinism check
 test/          a bot that catches fireflies; rules, replay, flicker, slowdown, light and

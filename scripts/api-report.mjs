@@ -22,6 +22,7 @@ const ENTRIES = [
   ['core-lint', 'core', 'lint', '@rosie-engine/core/lint'],
   ['nes', 'nes', 'index', '@rosie-engine/nes'],
   ['nes-render2d', 'nes', 'render2d', '@rosie-engine/nes/render2d'],
+  ['nes-apu', 'nes', 'apu', '@rosie-engine/nes/apu'],
   ['snes', 'snes', 'index', '@rosie-engine/snes'],
   ['snes-render2d', 'snes', 'render2d', '@rosie-engine/snes/render2d'],
   ['snes-dsp', 'snes', 'dsp', '@rosie-engine/snes/dsp'],
@@ -31,16 +32,13 @@ const ENTRIES = [
 ];
 
 const EXPERIMENTAL = new Set([
-  // core
-  'ReplaySession',
-  'BehaviorRecorder',
+  // core (ReplaySession, BehaviorRecorder and SeededRandom became stable after 0.15.0)
   'Animation',
   'LruCache',
   'MusicLoop',
   'SoundArbiter',
   'MaskedTileLookup',
   'RollbackSession', // 0.14.0
-  'SeededRandom',
   // nes
   'PpuDebugViews',
   'NesObservation',
@@ -48,8 +46,20 @@ const EXPERIMENTAL = new Set([
   'SpriteAtlas',
   'ChrTileAtlas',
   'NesSpriteRaster',
+  'NesSpriteEval', // sprite overflow flag
+  'NesEmphasis', // greyscale and colour emphasis
+  'PpuLineWrites', // register writes from the start of a line
+  'NesStageLines', // render2d translation of frames with line writes
+  'Apu2A03', // the sound chip's waveforms (nes/apu)
+  'ApuTables',
+  'ApuChannels',
+  'ApuDmc',
+  'NesApuSynth',
+  'ApuNotes',
+  'NesApuPcm',
+  'ChrBanks', // CHR ROM bank switching
   'NesAssets',
-  // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
+  // snes (new in 0.14.0; the whole package is experimental: one game so far)
   'SnesColor',
   'SnesConsole',
   'SnesController',
@@ -84,7 +94,7 @@ const EXPERIMENTAL = new Set([
   'BroadcastLink',
   'DebugOverlay',
   'SaveSlots',
-  // render2d (new; the whole package is experimental until a game ships on it)
+  // render2d (the whole package is experimental: one game so far)
   'Image2d',
   'BitmapFont',
   'Stage',
