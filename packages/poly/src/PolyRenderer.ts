@@ -29,6 +29,7 @@ import {
 } from './PolyLighting.js';
 import { ViewCorner, clipNear, split } from './PolyClip.js';
 import { Camera, Scene, checkCamera } from './Scene.js';
+import type { PolyMeter } from './HardwareCheck.js';
 
 type Prim = [
   mode: PolyMode,
@@ -73,6 +74,8 @@ class PolyRenderer {
   private vp: Viewport = { x: 0, y: 0, w: 320, h: 240 };
   private focal = 256;
   private near = 32;
+  // The framebuffer's meter during a render (see HardwareCheck).
+  private meter: PolyMeter | null = null;
 
   constructor(o: RendererOptions = {}) {
     this.ot = new OrderingTable(o.buckets ?? 1024, o.zShift ?? 2);
@@ -141,6 +144,7 @@ class PolyRenderer {
     const vp = o.viewport;
     this.checkOptions();
     this.setCamera(camera, fb.width, fb.height, vp);
+    this.meter = fb.meter;
     if (vp) fb.setClip(vp.x, vp.y, vp.w, vp.h);
     if (scene.background !== null) {
       if (vp) fb.rect(vp.x, vp.y, vp.w, vp.h, scene.background);
@@ -218,6 +222,7 @@ class PolyRenderer {
       if (deeper) return this.emitAll(split(f), d, level + 1);
       if (this.nearMode !== 'clip') return false;
       f = clipNear(f, this.near);
+      this.meter?.extension('near-plane clipping');
       if (f.length < 3) return false;
     }
     const pts = f.map((c) => this.toScreen(c.x, c.y, c.z));

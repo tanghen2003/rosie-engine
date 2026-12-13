@@ -7,6 +7,7 @@
 // spaces. All the steps are plain arithmetic, so the pixels are the same everywhere.
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 import { blend15 } from './PolySpans.js';
+import { FILL_SEMI, FILL_TEXTURE } from './PolyLimits.js';
 import { SANS_STROKES, StrokeGlyph } from './VectorGlyphs.js';
 
 type VectorFontOptions = {
@@ -151,10 +152,14 @@ function dist2(s: readonly number[], x: number, y: number): number {
 
 // Copies a glyph to the picture with its pen at (x, y), clipped: solid pixels in color,
 // edges mixed half and half.
+// For the hardware check, a glyph is one textured, semi-transparent sprite (the consoles
+// drew text from glyphs kept in a texture).
 function stamp(fb: Framebuffer15, r: Raster, x: number, y: number, color: number): void {
   const ox = x + r.dx,
     oy = y + r.dy,
     p = fb.pixels;
+  if (fb.meter && r.w)
+    fb.meter.sprite(ox, oy, r.w, r.h, FILL_TEXTURE | FILL_SEMI, fb.clippedArea(ox, oy, r.w, r.h));
   for (let j = Math.max(0, fb.cy0 - oy); j < Math.min(r.h, fb.cy1 - oy); j++) {
     const row = (oy + j) * fb.width;
     for (let i = Math.max(0, fb.cx0 - ox); i < Math.min(r.w, fb.cx1 - ox); i++) {

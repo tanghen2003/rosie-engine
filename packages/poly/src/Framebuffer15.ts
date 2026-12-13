@@ -1,6 +1,9 @@
 // A picture of 15-bit colors (BGR555: 5 bits each of red, green and blue, red lowest), the
 // color depth of the 32-bit consoles' frame buffers. Counts what was drawn into it since
-// the last clear, and converts to RGBA for a canvas.
+// the last clear, and converts to RGBA for a canvas. While a HardwareCheck has a meter on
+// it, the drawing functions record what they draw there.
+import { FILL_SEMI } from './PolyLimits.js';
+import type { PolyMeter } from './HardwareCheck.js';
 
 // A BGR555 color from 8-bit channels (the low 3 bits of each are dropped).
 const rgb15 = (r: number, g: number, b: number): number =>
@@ -14,6 +17,8 @@ class Framebuffer15 {
   filled = 0;
   // Gouraud and shaded colors are dithered down to 5 bits unless this is off.
   dither = true;
+  // Set by HardwareCheck.begin, cleared by end: counts for the hardware check.
+  meter: PolyMeter | null = null;
   // The clip rectangle (x0, y0 inclusive, x1, y1 exclusive): drawing stops at its edges.
   cx0 = 0;
   cy0 = 0;
@@ -39,6 +44,13 @@ class Framebuffer15 {
     this.cy1 = Math.max(this.cy0, Math.min(this.height, y + h));
   }
 
+  // The pixels of a w x h rectangle at (x, y) that lie inside the clip rectangle.
+  clippedArea(x: number, y: number, w: number, h: number): number {
+    const cw = Math.min(this.cx1, x + w) - Math.max(this.cx0, x),
+      ch = Math.min(this.cy1, y + h) - Math.max(this.cy0, y);
+    return cw > 0 && ch > 0 ? cw * ch : 0;
+  }
+
   resetClip(): void {
     [this.cx0, this.cy0, this.cx1, this.cy1] = [0, 0, this.width, this.height];
   }
@@ -46,6 +58,11 @@ class Framebuffer15 {
   // Fills the picture with one BGR555 color and resets the counts.
   clear(color: number): void {
     this.pixels.fill(color);
+    if (this.meter) {
+      this.meter.primitives++;
+      this.meter.fill(0, this.pixels.length);
+      this.meter.cover(0, this.pixels.length);
+    }
     this.triangles = 0;
     this.filled = 0;
   }
@@ -78,9 +95,15 @@ class Framebuffer15 {
   rect(x: number, y: number, w: number, h: number, color: number): void {
     const x0 = Math.max(this.cx0, x),
       x1 = Math.min(this.cx1, x + w);
+    if (this.meter) this.meter.primitives++;
     if (x0 >= x1) return;
-    for (let yy = Math.max(this.cy0, y); yy < Math.min(this.cy1, y + h); yy++)
+    const y0 = Math.max(this.cy0, y),
+      y1 = Math.min(this.cy1, y + h);
+    for (let yy = y0; yy < y1; yy++) {
       this.pixels.fill(color, yy * this.width + x0, yy * this.width + x1);
+      this.meter?.cover(yy * this.width + x0, yy * this.width + x1);
+    }
+    if (this.meter && y1 > y0) this.meter.fill(0, (x1 - x0) * (y1 - y0));
   }
 
   // Halves the brightness of a w x h rectangle (default the whole picture), clipped: behind
@@ -88,10 +111,16 @@ class Framebuffer15 {
   dim(x = 0, y = 0, w = this.width, h = this.height): void {
     const p = this.pixels,
       x0 = Math.max(this.cx0, x),
-      x1 = Math.min(this.cx1, x + w);
-    for (let yy = Math.max(this.cy0, y); yy < Math.min(this.cy1, y + h); yy++)
+      x1 = Math.min(this.cx1, x + w),
+      y0 = Math.max(this.cy0, y),
+      y1 = Math.min(this.cy1, y + h);
+    for (let yy = y0; yy < y1; yy++)
       for (let i = yy * this.width + x0; i < yy * this.width + x1; i++)
         p[i] = (p[i]! >> 1) & 0x3def;
+    if (this.meter) {
+      this.meter.primitives++;
+      if (x1 > x0 && y1 > y0) this.meter.fill(FILL_SEMI, (x1 - x0) * (y1 - y0));
+    }
   }
 }
 

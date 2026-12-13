@@ -9,6 +9,7 @@ import { fixedCos, fixedSin } from '@rosie-engine/core';
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 import { PolyTexture, SemiMode } from './PolyTypes.js';
 import { DITHER, NO_DITHER, blend15 } from './PolySpans.js';
+import { FILL_SEMI, FILL_TEXTURE } from './PolyLimits.js';
 
 type Color = readonly number[];
 const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
@@ -43,6 +44,23 @@ function put(fb: Framebuffer15, i: number, c: number, k: number): void {
   fb.pixels[i] = k && c & 0x8000 ? blend15(fb.pixels[i]!, c, k) : c & 0x7fff;
 }
 
+// Records a textured rectangle for the hardware check.
+function meterSprite(
+  fb: Framebuffer15,
+  tex: PolyTexture,
+  x: number,
+  y: number,
+  u: number,
+  v: number,
+  w: number,
+  h: number,
+  k: number,
+): void {
+  const m = fb.meter!;
+  m.sprite(x, y, w, h, FILL_TEXTURE | (k ? FILL_SEMI : 0), fb.clippedArea(x, y, w, h));
+  m.texture(tex, u, v, u + w - 1, v + h - 1, x, y);
+}
+
 function semiMode(semi: SemiMode | undefined): number {
   const k = semi ? SEMI[semi] : 0;
   if (k === undefined) throw new RangeError(`semi mode ${String(semi)}`);
@@ -67,15 +85,22 @@ function sprite(
     th = tex.h - 1,
     m = o.color,
     fill = o.fill;
+  if (fb.meter) meterSprite(fb, tex, x, y, u0, v0, w, h, k);
   for (let yy = Math.max(fb.cy0, y); yy < Math.min(fb.cy1, y + h); yy++) {
     const tv = v0 + (o.flipY ? h - 1 - (yy - y) : yy - y),
       row = ((oy + (tv & th)) << shift) | ox,
-      line = yy * fb.width;
-    for (let xx = Math.max(fb.cx0, x); xx < Math.min(fb.cx1, x + w); xx++) {
+      line = yy * fb.width,
+      xa = Math.max(fb.cx0, x),
+      xb = Math.min(fb.cx1, x + w);
+    let holes = 0;
+    for (let xx = xa; xx < xb; xx++) {
       const tu = u0 + (o.flipX ? w - 1 - (xx - x) : xx - x);
       const c = clut[texels[row + (tu & tw)]!]!;
       if (c) put(fb, line + xx, ink(c, m, fill), k);
+      else holes++;
     }
+    // A row with no transparent texel, drawn opaque, replaces what was there.
+    if (fb.meter && !holes && !k && xa < xb) fb.meter.cover(line + xa, line + xb);
   }
 }
 
@@ -128,6 +153,7 @@ function transformSprite(
     y1 = Math.min(fb.cy1, Math.ceil(Math.max(...ys)));
   const steps = [ux, vx, uy, vy] as const,
     k = semiMode(o.semi);
+  if (fb.meter) meterTransform(fb, tex, o, w, h, xs, ys, k);
   for (let yy = Math.max(fb.cy0, Math.floor(Math.min(...ys))); yy < y1; yy++) {
     // The texel under the center of pixel (x0, yy), in 16.16 from the part's corner.
     const dx = x0 - x,
@@ -136,6 +162,32 @@ function transformSprite(
       v = Math.trunc(py * 65536) + dx * vx + dy * vy + ((vx + vy) >> 1);
     transformRow(fb, tex, o, w, h, yy, x0, x1, u, v, steps, k);
   }
+}
+
+// Records a turned sprite for the hardware check: two triangles' worth, filling about its
+// own area (w x h times the scales, at most its box on the picture).
+function meterTransform(
+  fb: Framebuffer15,
+  tex: PolyTexture,
+  o: TransformOptions,
+  w: number,
+  h: number,
+  xs: readonly number[],
+  ys: readonly number[],
+  k: number,
+): void {
+  const m = fb.meter!,
+    x = Math.floor(Math.min(...xs)),
+    y = Math.floor(Math.min(...ys)),
+    bw = Math.ceil(Math.max(...xs)) - x,
+    bh = Math.ceil(Math.max(...ys)) - y;
+  const area = Math.trunc(
+    (w * h * Math.abs(((o.scaleX ?? 4096) * (o.scaleY ?? 4096)) / 4096)) / 4096,
+  );
+  const box = fb.clippedArea(x, y, bw, bh);
+  m.sprite(x, y, bw, bh, FILL_TEXTURE | (k ? FILL_SEMI : 0), Math.min(area, box));
+  m.primitives++;
+  m.texture(tex, o.u ?? 0, o.v ?? 0, (o.u ?? 0) + w - 1, (o.v ?? 0) + h - 1, x, y);
 }
 
 // One row of a transformed sprite: pixels x0 .. x1 - 1, starting at texel (u, v) in 16.16.
@@ -185,6 +237,11 @@ function line(
   const plain = a === b || (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
   const flat = rgb15(a[0]!, a[1]!, a[2]!),
     dt = fb.dither ? DITHER : NO_DITHER;
+  if (fb.meter) {
+    const lx = Math.min(x0, x1),
+      ly = Math.min(y0, y1);
+    fb.meter.sprite(lx, ly, Math.abs(x1 - x0) + 1, Math.abs(y1 - y0) + 1, k ? FILL_SEMI : 0, n + 1);
+  }
   for (let i = 0; i <= n; i++) {
     const x = n ? x0 + Math.round(((x1 - x0) * i) / n) : x0,
       y = n ? y0 + Math.round(((y1 - y0) * i) / n) : y0;

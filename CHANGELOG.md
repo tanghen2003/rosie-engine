@@ -7,6 +7,16 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- poly hardware check (`docs/PLAN-poly-fidelity.md`, F1): `HardwareCheck` puts a
+  `PolyMeter` on a `Framebuffer15` (`fb.meter`) for a frame; the rasterizer, `sprite`,
+  `transformSprite`, `line`, `rect`, `dim`, the fonts and the renderer record into it, and
+  `end()` reports one `PolyViolation` per broken rule of a `PolyLimits` (`resolution`,
+  `primitives`, `fill`, `polygonSize`, `screenRange`, `textureSize`, `extensions`,
+  `keptPicture`). Presets `POLY_LIMITS_STRICT` and `POLY_LIMITS_LOOSE`;
+  `Framebuffer15.clippedArea`. Reports only: no pixel changes, and nothing is recorded
+  without a meter. `scripts/poly-hardware-report.mjs` runs the demos' bots under the strict
+  check. Tests: `tests/synthetic/poly-limits.test.mjs`.
+
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

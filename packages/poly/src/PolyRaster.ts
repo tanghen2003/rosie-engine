@@ -14,6 +14,8 @@
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 import { PolyMode, PolyTexture, PolyVertex, SemiMode } from './PolyTypes.js';
 import * as S from './PolySpans.js';
+import type { PolyMeter } from './HardwareCheck.js';
+import { FILL_SEMI, FILL_TEXTURE } from './PolyLimits.js';
 
 // Per mode: the span loop, what it interpolates, whether it needs a texture, and the
 // semi-transparency of the one-color modes.
@@ -51,6 +53,8 @@ function triangle(
     if (!k) k = SEMI[semi];
   }
   const fill = mode === 'flat' && k ? S.spanSemi : entry[0];
+  const m = fb.meter;
+  if (m) meterTriangle(m, mode, a, b, c, entry[2] ? tex : undefined);
   if (a.y > b.y) [a, b] = [b, a];
   if (b.y > c.y) [b, c] = [c, b];
   if (a.y > b.y) [a, b] = [b, a];
@@ -64,6 +68,9 @@ function triangle(
     dac = c.y - a.y,
     dt = fb.dither ? S.DITHER : S.NO_DITHER,
     need = entry[1];
+  let n = 0;
+  // Opaque untextured rows replace what was there (for the hardware check's keptPicture).
+  const covers = m && !k && !entry[2];
   for (let y = y0; y < y1; y++) {
     const upper = y < b.y,
       s0 = upper ? a : b,
@@ -75,9 +82,34 @@ function triangle(
     const x0 = sp.xl < cx0 ? cx0 : sp.xl,
       x1 = sp.xr > cx1 ? cx1 : sp.xr;
     if (x0 >= x1) continue;
-    fb.filled += x1 - x0;
+    n += x1 - x0;
     fill(px, y * W, x0, x1, x0 - sp.xl, len, dt, (y & 3) << 2, flat, tex, k);
+    if (covers) m.cover(y * W + x0, y * W + x1);
   }
+  fb.filled += n;
+  if (m) m.fill((entry[2] ? FILL_TEXTURE : 0) | (k ? FILL_SEMI : 0), n);
+}
+
+// Records a triangle for the hardware check: its corners, its texture coordinates (up to
+// the last texel drawn) and a fog color mixed into a texture, which the hardware could not
+// do in one pass.
+function meterTriangle(
+  m: PolyMeter,
+  mode: PolyMode,
+  a: PolyVertex,
+  b: PolyVertex,
+  c: PolyVertex,
+  tex: PolyTexture | undefined,
+): void {
+  m.primitives++;
+  m.corners(a, b, c);
+  if (mode === 'texture-fog') m.extension('fog mixed into textures');
+  if (!tex) return;
+  const u0 = Math.min(a.u, b.u, c.u),
+    v0 = Math.min(a.v, b.v, c.v);
+  const u1 = Math.max(u0, Math.max(a.u, b.u, c.u) - 1),
+    v1 = Math.max(v0, Math.max(a.v, b.v, c.v) - 1);
+  m.texture(tex, u0, v0, u1, v1, Math.min(a.x, b.x, c.x), Math.min(a.y, b.y, c.y));
 }
 
 const log2 = (n: number) => 31 - Math.clz32(n);
