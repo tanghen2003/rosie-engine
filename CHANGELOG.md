@@ -29,6 +29,20 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
   `PpuLineCursor`, and `nesSpriteLine` takes the line's registers. Changes in the middle of
   a line stay out of scope.
+- nes: the sound chip's waveforms in a new entry point, `@rosie-engine/nes/apu`
+  (`docs/PLAN-nes-fidelity.md` F5). `NesApuSynth` plays scores (`NesApuScore`: register
+  writes per video frame, with a loop) for the console's sound commands as 16-bit PCM:
+  `renderMusic`, `renderSfx`, `sfxFrames`, and `frame(state)` for one frame of any
+  `AudioCommandState` (`VirtualApu`). `Apu2A03` is the chip: two pulses (duty, envelope,
+  sweep and its muting), triangle (linear counter), noise (15-bit shift register, both
+  modes), DMC (delta samples from up to 16 KiB of sample memory), the 4- and 5-step frame
+  counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
+  locked to video frames (48 kHz by default: 800 per frame at 60 fps, PAL 960 at 50); each
+  chip counts from its power-on level, so silence is 0; seeking replays from keyframes, so a
+  position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
+  from notes. `NesApuPcm` streams the synth to a host in the shared PCM source shape
+  (`seekMusic`, `startSfx`, `setMutedChannels`, `render` into left and right, with an
+  integer DC blocker). Games that do not import the entry are unchanged.
 - `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
   in Chromium, Firefox and WebKit through Playwright and compares each frame with the
   Node recording, so determinism is checked across JavaScript engines. A CI workflow

@@ -22,6 +22,7 @@ const ENTRIES = [
   ['core-lint', 'core', 'lint', '@rosie-engine/core/lint'],
   ['nes', 'nes', 'index', '@rosie-engine/nes'],
   ['nes-render2d', 'nes', 'render2d', '@rosie-engine/nes/render2d'],
+  ['nes-apu', 'nes', 'apu', '@rosie-engine/nes/apu'],
   ['snes', 'snes', 'index', '@rosie-engine/snes'],
   ['snes-render2d', 'snes', 'render2d', '@rosie-engine/snes/render2d'],
   ['web', 'web', 'index', '@rosie-engine/web'],
@@ -48,6 +49,13 @@ const EXPERIMENTAL = new Set([
   'NesEmphasis', // greyscale and colour emphasis
   'PpuLineWrites', // register writes from the start of a line
   'NesStageLines', // render2d translation of frames with line writes
+  'Apu2A03', // the sound chip's waveforms (nes/apu)
+  'ApuTables',
+  'ApuChannels',
+  'ApuDmc',
+  'NesApuSynth',
+  'ApuNotes',
+  'NesApuPcm',
   'NesAssets',
   // snes (new in 0.14.0; the whole package is experimental: one game so far)
   'SnesColor',
