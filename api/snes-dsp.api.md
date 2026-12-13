@@ -59,7 +59,7 @@ declare function decodeBrrBlock(src: ArrayLike<number>, at: number, hist: Int32A
 ### encodeBrr (experimental)
 
 ```ts
-declare function encodeBrr(pcm: ArrayLike<number>, o?: EncodeBrrOptions): Uint8Array;
+declare function encodeBrr(input: ArrayLike<number>, o?: EncodeBrrOptions): Uint8Array;
 ```
 
 ### EncodeBrrOptions (experimental)
