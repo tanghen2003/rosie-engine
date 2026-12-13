@@ -14,11 +14,19 @@
     "./render2d": {
       "types": "./dist/render2d.d.ts",
       "default": "./dist/render2d.js"
+    },
+    "./dsp": {
+      "types": "./dist/dsp.d.ts",
+      "default": "./dist/dsp.js"
     }
+  },
+  "bin": {
+    "rosie-brr": "bin/rosie-brr.mjs"
   },
   "files": [
     "dist/**/*.js",
     "dist/**/*.d.ts",
+    "bin/*.mjs",
     "LICENSE"
   ],
   "dependencies": {
