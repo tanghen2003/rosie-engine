@@ -37,7 +37,8 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   sweep and its muting), triangle (linear counter), noise (15-bit shift register, both
   modes), DMC (delta samples from up to 16 KiB of sample memory), the 4- and 5-step frame
   counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
-  locked to video frames (800 per frame by default); seeking replays from keyframes, so a
+  locked to video frames (48 kHz by default: 800 per frame at 60 fps, PAL 960 at 50); each
+  chip counts from its power-on level, so silence is 0; seeking replays from keyframes, so a
   position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
   from notes. `NesApuPcm` streams the synth to a host in the shared PCM source shape
   (`seekMusic`, `startSfx`, `setMutedChannels`, `render` into left and right, with an
