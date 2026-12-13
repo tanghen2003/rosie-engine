@@ -69,7 +69,9 @@ function fixedCos(angle: number): number {
 }
 
 // The angle (0..ANGLE_UNITS-1) of the vector (x, y); (0, 0) gives 0. x and y are integers
-// in any common unit (pixels, subpixels), up to 2^31 in size.
+// in any common unit (pixels, subpixels), up to 2^31 in size. To one of N directions (N a
+// power of two up to ANGLE_UNITS / 2), rounded to the nearest: with s = log2(ANGLE_UNITS / N),
+// ((fixedAtan2(y, x) + (1 << (s - 1))) >> s) & (N - 1); for 32 directions s is 7.
 function fixedAtan2(y: number, x: number): number {
   checkInteger(x, 'x');
   checkInteger(y, 'y');

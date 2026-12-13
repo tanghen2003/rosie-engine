@@ -3,7 +3,22 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
-## Unreleased
+## 0.16.0
+
+poly: a third output, the 32-bit consoles, as a new experimental package. 3D written like
+three.js with integer maths and an ordering table, the era's 2D (sprites, tile layers),
+semi-transparency and the hardware check; its GPU as a virtual device with 1 MiB of video
+memory (`@rosie-engine/poly/console`); its sound unit with an integer mixer, sequenced
+music and the era's own SEQ, VAB and TIM data (`@rosie-engine/poly/audio`). Three demos
+run on it. The consoles get closer to the hardware: the NES sprite overflow flag, colour
+emphasis, line writes, CHR banks and the sound chip's waveforms; the SNES direct color,
+offset-per-tile, hi-res, interlace and a DSP model that plays songs. core and web stream
+sample-accurate sound (`PcmSource`, `PcmStreamSink`). A fourth sample game, Firefly
+Night, shows the NES limits. `ReplaySession`, `BehaviorRecorder` and `SeededRandom` are
+stable.
+
+Nothing is removed or renamed: games on 0.15.0 build unchanged and draw the same pixels.
+Their tapes and golden files are unchanged.
 
 **Added**
 
@@ -309,6 +324,37 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   in `@rosie-engine/snes/render2d`; `SnesDspSource` implements core's `PcmSource`, so web's
   `PcmStreamSink` plays it.
 
+- poly: `adsrFromRegisters(adsr1, adsr2)` in `@rosie-engine/poly/audio` turns the era's
+  two envelope register words into an `Adsr`, counting the samples each phase takes with
+  the hardware's integer steps (linear and exponential, rates capped at ten seconds). The
+  sustain phase's own slope is dropped and one curve serves decay and release.
+- poly: `VramImport` reads the era's own texture data without conversion: `VramImage` (a
+  rectangle of 16-bit video-memory units), `textureFromVram` (4, 8 or 16 bits a texel,
+  addressed as a page and (u, v), padded to powers of two with texel 0), `clutFromVram`,
+  `clutPosition` / `clutWord` (a clut word's corner and back), and `readTim` /
+  `timTexture` for TIM files (4, 8 and 16 bits; 24-bit and mixed refused).
+- poly: sequenced music in `@rosie-engine/poly/audio`. `SpuSequencer` plays a `SpuSong`
+  (MIDI-like events in ticks: note on and off, program, controller, pitch bend, tempo; an
+  optional loop) through a `SpuBank` (programs of tones: sound, key range, root key, fine
+  tuning, volume, pan, envelope, bend range) on a VirtualSpu's voices. Its state is plain
+  data with `snapshot` / `restore`; events land on frames, the tick clock keeps its
+  remainder. Controllers 7, 10, 11, 120, 121 and 123; the sustain pedal is left out.
+  `readSeq` reads SEQ files (loop marks from controller 99 values 20 and 30; SEP files are
+  not read). `tonePitch` and `toneVolume` are the integer arithmetic it uses.
+- `examples/poly-color-cycle.mjs`: color cycling with a shared color table, on the direct
+  path (one `clut` array) and through `PolyConsole` (one table place in VRAM, rewritten
+  with `gpu.write`); it checks that both draw the same pixels, and a synthetic suite runs
+  it.
+- poly: `readVab` reads VAB instrument files (header and body together or apart) into a
+  `SpuBank` and its samples, named by `name(n)`: tones keep their key range, center key,
+  fine tune, upward bend range and reverb flag; volume and pan combine the tone's, the
+  program's and the bank's; envelopes go through `adsrFromRegisters`. Vibrato, portamento
+  and priorities are left out.
+- poly: `VirtualSpu.setPitch` and `setVolume` change a sounding voice from the current
+  frame on. A pitch change records where it happened (`SpuVoice.seg`), so the sample
+  position carries on without a jump in the mixer and in the end of a sound that does not
+  loop. Voices that never change pitch are as before (golden tapes unchanged).
+
 **Changed**
 
 - snes: `SnesRenderer`, `VirtualSnesPpu` and `SnesStage` are split by step so the SNES
@@ -326,6 +372,12 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   uses it. The README's Stability section now sorts the packages into a primary tier
   (core, nes, web) and extensions (snes, render2d, poly, experimental as a whole) and says
   when a module becomes stable.
+- poly: `VirtualSpu.play` names the allowed range when it refuses a pitch or a volume
+  (`volume 16383,16383: one or two integers 0..128 (128 = full)`). Comments now say that
+  a hand-written `PolyTexture` needs `shift`, that textures may share one `clut` array for
+  color cycling, and that block ADPCM data in the era's own layout loads without
+  `encodeAdpcm`; core's `fixedAtan2` shows how to round to N directions. The README says
+  poly draws in software only, with measured costs.
 
 ## 0.15.0
 

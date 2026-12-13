@@ -18,8 +18,11 @@ type PolyVertex = {
 // A texture: a window of w x h texels (powers of two) at (ox, oy) in a texel grid whose
 // rows are 1 << shift wide; coordinates repeat inside the window. Each texel is looked up
 // as clut[texel]: a BGR555 color, 0 transparent, bit 15 semi-transparent. A texture
-// written out by hand may leave out ox, oy and depth (0, 0 and 4). depth: 4 (16
-// colors), 8 (256) or 15 (direct color: texels are colors and clut is the identity).
+// written out by hand needs shift (log2 of the grid's row width, at least log2 w) and may
+// leave out ox, oy and depth (0, 0 and 4). depth: 4 (16 colors), 8 (256) or 15 (direct
+// color: texels are colors and clut is the identity). Textures may share one clut array:
+// writing into it changes every texture that uses it (color cycling); PolyConsole does
+// the same with color tables in video memory.
 type PolyTexture = {
   w: number;
   h: number;

@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-e0405a">
+  <img alt="version 0.16.0" src="https://img.shields.io/badge/version-0.16.0-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
   <img alt="no runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-8a8a99">
@@ -290,7 +290,7 @@ docs/                   design plans, upgrade guides, the logo and README media
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
-line like the source. Published sizes (packed, 0.15.0): core 39 kB, nes 48 kB, snes 30 kB, web 12 kB, render2d 59 kB.
+line like the source. Published sizes (packed, 0.16.0): core 40 kB, nes 68 kB, snes 68 kB, web 14 kB, render2d 59 kB, poly 84 kB.
 
 Rules, each enforced by a check:
 
@@ -561,10 +561,10 @@ function present(state, _events, screen) {
 | `triangle`, `polyTexture`, `directTexture`, `subTexture`, `semiTexture`, `OrderingTable`, `Framebuffer15` | The layer below: triangles flat, dithered gouraud or affine-textured (16, 256 or direct colors, texture windows), opaque or mixed four ways, semi-transparent texels (or all of them); a 15-bit picture with a clip rectangle, `dim` for a rectangle, `resetCounts`                                                                                                                                                                                                        |
 | `sprite`, `transformSprite`, `line`, `PixelFont`, `VectorFont`, `PolyScreen`                              | 2D over the 3D: sprites (flip, tint, one-color silhouette, semi-transparent), turned and scaled sprites, gouraud lines, pixel text with the common punctuation, smooth text from a stroke font (soft edges by semi-transparency); the `RasterOutput` hosts draw                                                                                                                                                                                                            |
 | `polyline`, `quad2d`, `TileLayer2d`, `renderer.drawAt`                                                    | The era's other 2D: line strips with each joint drawn once, four-cornered shapes in any triangle mode, tile backgrounds drawn as one sprite per tile (scroll, wrap, flips), semi-transparent `rect` and the unclipped `fill`, and 2D drawing sorted among the faces at a depth                                                                                                                                                                                             |
-| `AnimationClip`, `RenderTarget`, `parseObj`, `quantizeTexture`                                            | Keyframe clips posed from a frame number (each remembers its objects); drawing into a texture; OBJ models and RGBA pictures turned into integer geometry and color-table textures                                                                                                                                                                                                                                                                                          |
+| `AnimationClip`, `RenderTarget`, `parseObj`, `quantizeTexture`, `textureFromVram`, `readTim`               | Keyframe clips posed from a frame number (each remembers its objects); drawing into a texture; OBJ models and RGBA pictures turned into integer geometry and color-table textures; the era's own data as it is: textures and color tables out of video-memory rectangles (`clutFromVram`, `clutPosition`, `clutWord`) and TIM files (`timTexture`)                                                                                                                                                                                                                                                                                          |
 | `HardwareCheck`, `POLY_LIMITS_STRICT`, `POLY_LIMITS_HARDWARE`, `POLY_LIMITS_LOOSE`                        | The hardware check: what a frame drew (primitives, weighted fill) against the era's limits (display sizes, per-frame budgets, triangle size, coordinate range, texture size, extensions, a picture not cleared); reports, or with `POLY_LIMITS_HARDWARE` and `mode: 'enforce'` behaves as the hardware did (primitives past the budget not drawn, oversized triangles skipped, corners clamped)                                                                            |
 | `VramLayout`, `packVram`                                                                                  | Where pictures, textures and color tables would go in the era's 1024 x 512 video memory, by its rules (texture pages, a texture at a multiple of its size, tables on 16-unit steps): first-fit placement, a byte report, a debug picture; the hardware check's `vram` rule packs each frame's textures                                                                                                                                                                     |
-| `VirtualSpu`, `SpuMixer`, `encodeAdpcm` (`@rosie-engine/poly/audio`)                                      | A sound unit of the era as a command model in the game state: 24 voices playing compressed samples from a 512 KiB sound memory, with pitch, stereo volume, an envelope, reverb and priority stealing; an integer mixer that renders each frame's 735 stereo samples from that state alone, and an encoder from 16-bit PCM                                                                                                                                                  |
+| `VirtualSpu`, `SpuMixer`, `encodeAdpcm` (`@rosie-engine/poly/audio`)                                      | A sound unit of the era as a command model in the game state: 24 voices playing compressed samples from a 512 KiB sound memory, with pitch, stereo volume, an envelope, reverb and priority stealing; an integer mixer that renders each frame's 735 stereo samples from that state alone, an encoder from 16-bit PCM, `adsrFromRegisters` (an envelope from the era's two register words), and `SpuSequencer`: sequenced music (`SpuSong`: MIDI-like events in ticks played through a bank of tones; `readSeq` for SEQ files, `readVab` for VAB instrument banks and their samples) with program, volume, pan, expression and pitch bend changing sounding notes (`setPitch`, `setVolume`), loops, and voices that sound effects can take                                                                                                                                                  |
 | `PolyConsole`, `VirtualGpu`, `vramPicture` (`@rosie-engine/poly/console`)                                 | The era's GPU as a virtual device: pictures, textures and color tables live in 1024 x 512 units of video memory; drawing reads textures from it and writes the picture into it (same pixels as the direct path), so color tables changed mid-frame, copies, fills and the mask bit work; one or two pictures with a display area; copy-on-write snapshots                                                                                                                  |
 
 Vertices snap to whole pixels and textures are not perspective-corrected, so faces wobble
@@ -591,12 +591,26 @@ notes and a test tune through the sound unit; the tune's hash is the same in eve
 | Quad split           | `quadSplit: 'hardware'`: the GPU's own diagonal                                                                                                               |
 | Video memory         | `VramLayout` places pictures, textures and color tables by the era's rules; `PolyConsole` draws through 1 MiB of it                                           |
 | Color tables in VRAM | Written between primitives, seen by the next (color cycling); the mask bit; fill and copy                                                                     |
-| Sound unit           | 24 voices, block ADPCM in 512 KiB, pitch, envelope, integer reverb and mixer, 735 samples a frame, streamed by web's `PcmStreamSink` (`SpuPcmSource`)         |
+| Sound unit           | 24 voices, block ADPCM in 512 KiB, pitch, envelope, integer reverb and mixer, 735 samples a frame, streamed by web's `PcmStreamSink` (`SpuPcmSource`); sequenced music (`SpuSequencer`, `readSeq`, `readVab`) |
 
 Not modelled: the CPU and its timing (a frame that draws too much is reported or cut, not
 slowed), the geometry coprocessor's other registers and flags, the GPU's command FIFO and
 its timing, texture cache stalls, interlaced output, the CD drive and streamed audio, and
 the sound unit's own reverb program and noise generator (poly's reverb is its own design).
+
+poly draws in software only: there is no WebGL backend as render2d has `StageGl`. On a
+recent laptop a busy 2D frame of the era (about 800 16 x 16 sprites, up to 340 of them
+semi-transparent, at 320 x 240) takes 1–2 ms to draw and convert to RGBA; with the CPU
+slowed six times in Chrome's tools, about 13 ms, so slow phones are the first limit.
+For 2D games, `TileLayer2d` draws tile backgrounds and `GridMap` answers tile collision and
+lines of sight; following the player with the camera is the game's.
+
+Color cycling (water, lava, lights) changes a color table, not the texels. Textures may
+share one `clut` array: writing into it changes all of them. Through `PolyConsole`,
+`VramLayout` gives textures that share a table one place in video memory, and `gpu.write`
+to that row changes them all from the next primitive on.
+[`examples/poly-color-cycle.mjs`](examples/poly-color-cycle.mjs) does both and checks that
+they draw the same pixels.
 
 ## Where the line is
 
