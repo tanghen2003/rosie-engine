@@ -15,8 +15,12 @@
 //   meets an opaque background pixel, with both enabled and outside the left-8 clipping,
 //   never on the picture's last column (x 255 at the default width). `sprite0Hit` holds it
 //   after each render (null when there was none), for ports that place a split there.
-// Not modelled: overflow flag, emphasis/greyscale, mid-scanline changes.
+// - Sprite overflow flag: `spriteOverflow` holds the first line the hardware's (buggy)
+//   sprite evaluation finds overflowing (it sets the flag while drawing the line before),
+//   or null (see NesSpriteEval).
+// Not modelled: emphasis/greyscale, mid-scanline changes.
 import { VirtualPpu, PPU_MAX_WIDTH } from './VirtualPpu.js';
+import { nesSpriteOverflow } from './NesSpriteEval.js';
 
 type Rgb = readonly number[];
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
@@ -135,6 +139,8 @@ class PpuRenderer {
   droppedSprites = 0;
   // Where sprite 0 first hit the background in the last frame, or null.
   sprite0Hit: { x: number; y: number } | null = null;
+  // The first line on which the sprite overflow flag was set in the last frame, or null.
+  spriteOverflow: number | null = null;
 
   render(
     ppu: VirtualPpu,
@@ -149,6 +155,7 @@ class PpuRenderer {
     const perLine = spritesPerLineLimit(options.spriteLimit ?? true);
     this.droppedSprites = 0;
     this.sprite0Hit = null;
+    this.spriteOverflow = nesSpriteOverflow(ppu);
     const bgOn = ppu.mask.showBackground;
     // The 32 palette cells resolved to packed RGBA once per frame.
     const lut = this.lut;

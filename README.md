@@ -224,8 +224,8 @@ four-screen VRAM, which has room for every row and column on screen (right).
 | Vertical mirroring, panning up: 31 rows on screen, 30 in VRAM                        | <img src="docs/media/firefly-night-edge-vertical.png" alt="Panning up with vertical mirroring: the bottom edge shows sky over the soil" width="256">      | <img src="docs/media/firefly-night-edge-vertical-four.png" alt="The same frame with four-screen VRAM: the soil is whole" width="256">   |
 | Horizontal mirroring, scrolling: 33 columns on screen, 32 in VRAM (left 8 px masked) | <img src="docs/media/firefly-night-edge-horizontal.png" alt="Scrolling with horizontal mirroring: the tree at the right edge turns into sky" width="256"> | <img src="docs/media/firefly-night-edge-horizontal-four.png" alt="The same frame with four-screen VRAM: the tree is whole" width="256"> |
 
-Not modelled: the CPU itself (costs are estimates, not counted cycles), the sprite overflow
-flag and its hardware bug, changes in the middle of a scanline, OAM decay, and the APU's
+Not modelled: the CPU itself (costs are estimates, not counted cycles), changes in the
+middle of a scanline, OAM decay, and the APU's
 real waveforms and timing (the browser plays a light chip-sound approximation).
 
 ## Commands
@@ -382,9 +382,12 @@ planned to drop them in 2.0.
 | Testing         | `observeNesConsole`: one golden observation per frame (pixel hash, events, music, effect)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Sprite-0 hit is reported after each render (`renderer.sprite0Hit`: where sprite 0 first met the
-background), for ports that place a split there.
+background), for ports that place a split there. So is the sprite overflow flag
+(`spriteOverflow`: the first line where the hardware sets it, with its evaluation bug that
+reads tile, attribute or X bytes as Y; `nesSpriteOverflow(ppu, 'ideal')` gives the bug-free
+line).
 
-Not modelled: the sprite overflow flag, colour emphasis and greyscale,
+Not modelled: colour emphasis and greyscale,
 mid-scanline register changes, and mapper features (bank switching, IRQ). Splits are per
 scanline. The APU model holds commands, not waveforms.
 

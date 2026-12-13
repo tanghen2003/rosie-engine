@@ -7,6 +7,12 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
+model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`
+  (the default) reproduces the evaluation bug that reads tile, attribute and X bytes as Y
+  after 8 sprites are found, `'ideal'` the first line with more than 8. `PpuRenderer`,
+  `NesConsole` and `drawNesTo` report it after each render as `spriteOverflow`, always
+  against the hardware's 8 per line whatever `spriteLimit` is. Not part of snapshots.
 - `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
   in Chromium, Firefox and WebKit through Playwright and compares each frame with the
   Node recording, so determinism is checked across JavaScript engines. A CI workflow

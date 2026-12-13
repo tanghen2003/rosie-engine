@@ -10,8 +10,8 @@ import { NesStageDraw } from './NesStage.js';
 
 const draws = new WeakMap<NesConsole, NesStageDraw>();
 
-// The translator drawNesTo uses for a console: its droppedSprites and sprite0Hit describe
-// the console's last drawNesTo.
+// The translator drawNesTo uses for a console: its droppedSprites, sprite0Hit and
+// spriteOverflow describe the console's last drawNesTo.
 function nesStageDraw(nes: NesConsole): NesStageDraw {
   let d = draws.get(nes);
   if (!d) draws.set(nes, (d = new NesStageDraw()));
@@ -20,7 +20,7 @@ function nesStageDraw(nes: NesConsole): NesStageDraw {
 
 // Draws the console's current video state into a Stage of its size, between stage.begin()
 // and stage.render(), with its renderOptions and spriteLimit; `layer` moves its commands.
-// Sets nes.sprite0Hit.
+// Sets nes.sprite0Hit and nes.spriteOverflow.
 function drawNesTo(nes: NesConsole, stage: Stage, o: { layer?: number } = {}): void {
   const d = nesStageDraw(nes);
   d.draw(nes.ppu, nes.systemPalette, stage, {
@@ -29,6 +29,7 @@ function drawNesTo(nes: NesConsole, stage: Stage, o: { layer?: number } = {}): v
     ...o,
   });
   nes.sprite0Hit = d.sprite0Hit;
+  nes.spriteOverflow = d.spriteOverflow;
 }
 
 // Makes nes.render() draw through a Stage of the console's size (drawNesTo), or, with

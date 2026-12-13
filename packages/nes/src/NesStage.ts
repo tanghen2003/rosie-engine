@@ -21,6 +21,7 @@
 // - Colours: one Palette of the 32 palette RAM entries through the system palette.
 // - Sprite-0 hit: found while picking sprites, against the background's own pixels (the
 //   same tiles and scroll the tilemap draws), with PpuRenderer's rules; in sprite0Hit.
+// - Sprite overflow flag: nesSpriteOverflow, as PpuRenderer; in spriteOverflow.
 //
 // The Stage must be the PPU's size. drawTo sets the Stage's view to (0, 0) and its clip
 // to the whole picture; commands go at layers base - 2 .. base + 1 (base 0 by default).
@@ -36,6 +37,7 @@ import {
 } from '@rosie-engine/render2d';
 import { VirtualPpu } from './VirtualPpu.js';
 import { chrTileset, tileFrame } from './NesAssets.js';
+import { nesSpriteOverflow } from './NesSpriteEval.js';
 import {
   PpuRenderOptions,
   newSpriteLine,
@@ -77,6 +79,8 @@ class NesStageDraw {
   droppedSprites = 0;
   // Where sprite 0 first hit the background in the last drawTo, or null (as PpuRenderer).
   sprite0Hit: { x: number; y: number } | null = null;
+  // The first line on which the sprite overflow flag was set, as PpuRenderer reports it.
+  spriteOverflow: number | null = null;
   // Pages decoded so far (cache misses), for tests and tuning.
   decodedPages = 0;
   // How the last drawTo drew sprites: one image each, picked line by line, or none.
@@ -109,6 +113,7 @@ class NesStageDraw {
     }
     this.droppedSprites = 0;
     this.sprite0Hit = null;
+    this.spriteOverflow = nesSpriteOverflow(ppu);
     this.spritePath = 'none';
     if (!ppu.mask.showSprites) return;
     // Whether the background has an opaque pixel at screen (x, y).

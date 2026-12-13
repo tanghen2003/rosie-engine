@@ -42,6 +42,10 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
 
   // Where sprite 0 first hit the background in the last render() (or drawNesTo), or null.
   sprite0Hit: { x: number; y: number } | null = null;
+  // The first line on which the hardware set the sprite overflow flag in the last render()
+  // (or drawNesTo), or null. Computed with the hardware's 8 per line and its evaluation bug
+  // whatever `spriteLimit` is; nesSpriteOverflow(ppu, 'ideal') gives the bug-free line.
+  spriteOverflow: number | null = null;
   // Another way for render() to draw `frame` (useNesRender2d in @rosie-engine/nes/render2d
   // sets one), or null for the console's own renderer. Not part of snapshots.
   renderHook: ((frame: Uint8ClampedArray) => void) | null = null;
@@ -57,6 +61,7 @@ class NesConsole implements RasterOutput, SnapshottableOutput {
       spriteLimit: this.spriteLimit,
     });
     this.sprite0Hit = this.renderer.sprite0Hit;
+    this.spriteOverflow = this.renderer.spriteOverflow;
     return this.frame;
   }
 
