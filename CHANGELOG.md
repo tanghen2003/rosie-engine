@@ -39,7 +39,9 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
   locked to video frames (800 per frame by default); seeking replays from keyframes, so a
   position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
-  from notes. Games that do not import the entry are unchanged.
+  from notes. `NesApuPcm` streams the synth to a host in the shared PCM source shape
+  (`seekMusic`, `startSfx`, `setMutedChannels`, `render` into left and right, with an
+  integer DC blocker). Games that do not import the entry are unchanged.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

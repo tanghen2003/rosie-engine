@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { VirtualApu, channelMask } from '@rosie-engine/nes';
-import { Apu2A03, NesApuSynth, notePeriod, scoreFromNotes } from '@rosie-engine/nes/apu';
+import { Apu2A03, NesApuSynth, NesApuPcm, notePeriod, scoreFromNotes } from '@rosie-engine/nes/apu';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
@@ -209,6 +209,50 @@ const bank = () => ({ songs: { song: song() }, sfx: { blip }, dmcMemory });
   eq(Math.max(...synth.frame(apu)), 0, 'paused');
   eq(synth.sfxFrames('blip'), 20);
   eq(synth.sampleRate, 48000);
+}
+
+// ---- Streaming to a host (the PcmSource shape) ----
+{
+  const ref = new NesApuSynth(bank());
+  const pcm = new NesApuPcm(new NesApuSynth(bank()), { dcBlock: false });
+  eq(pcm.sampleRate, 48000);
+  const pull = (src, n) => {
+    const l = new Int16Array(n),
+      r = new Int16Array(n);
+    src.render(l, r, n);
+    eq(Array.from(r), Array.from(l), 'mono in both channels');
+    return l;
+  };
+  eq(Math.max(...pull(pcm, 500)), 0, 'nothing playing');
+  pcm.seekMusic('song', 100);
+  // Odd-sized pulls cross frame boundaries.
+  const got = [...pull(pcm, 333), ...pull(pcm, 1200), ...pull(pcm, 67)];
+  eq(got, Array.from(ref.renderMusic('song', 100, 2)), 'music from frame 100');
+  pcm.seekMusic('song', 40);
+  pcm.startSfx('blip', 15); // 5 of its 20 frames played
+  pcm.setMutedChannels(channelMask(['pulse2']));
+  const mixed = pull(pcm, 1600);
+  const m = ref.renderMusic('song', 40, 1),
+    m2 = ref.renderMusic('song', 41, 1, channelMask(['pulse2'])),
+    fx = ref.renderSfx('blip', 5, 2);
+  const want = [...m, ...m2].map((v, i) => Math.min(32767, v + fx[i]));
+  eq(Array.from(mixed), want, 'mute from the next frame, effect from its 6th frame');
+  pcm.seekMusic(null, 0);
+  pcm.startSfx('blip', 1);
+  const last = pull(pcm, 1200);
+  eq(Array.from(last.slice(0, 800)), Array.from(ref.renderSfx('blip', 19, 1)), 'last frame');
+  eq(Math.max(...last.slice(800)), 0, 'then it stops');
+  pcm.startSfx(null, 0);
+  throws(() => pcm.startSfx('none', 3), /unknown sound effect/);
+  throws(() => pcm.seekMusic('song', -1), /music frame/);
+  throws(() => pcm.render(new Int16Array(2), new Int16Array(4), 4), /render buffers/);
+  // The DC blocker centres the output.
+  const dc = new NesApuPcm(new NesApuSynth(bank()));
+  dc.seekMusic('song', 0);
+  const centred = pull(dc, 48000).slice(24000);
+  const mean = centred.reduce((a, v) => a + v, 0) / centred.length;
+  ok(Math.abs(mean) < 300, `DC removed (mean ${mean.toFixed(0)})`);
+  ok(Math.min(...centred) < 0, 'swings below 0');
 }
 
 // ---- Notes to scores ----

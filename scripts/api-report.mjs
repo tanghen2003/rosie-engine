@@ -58,6 +58,7 @@ const EXPERIMENTAL = new Set([
   'ApuDmc',
   'NesApuSynth',
   'ApuNotes',
+  'NesApuPcm',
   'NesAssets',
   // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
   'SnesColor',
