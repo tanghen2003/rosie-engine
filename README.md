@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
@@ -233,6 +234,7 @@ real waveforms and timing (the browser plays a light chip-sound approximation).
 npm test           # tsc -b, every engine and game suite in parallel, API check
 npm run check      # lint + test + format check
 npm run check:fast # the same without the golden tapes, for quick checks while working
+npm run test:browsers # the golden tapes in Chromium, Firefox and WebKit (Playwright)
 npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run media      # re-render the README's screenshots and animations into docs/media
@@ -249,8 +251,8 @@ npm run golden:firefly  # the same for Firefly Night
 
 Packages: `@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`,
 `@rosie-engine/web`, `@rosie-engine/render2d` (called `@retro-engine/*` before 0.13.0).
-Licence: the engine packages are MIT (see the `LICENSE` file in each). `CHANGELOG.md` lists
-every change and migration note.
+Licence: the engine is MIT (see `LICENSE`, and the copy in each package); the games and
+demos are not covered. `CHANGELOG.md` lists every change and migration note.
 
 ## Repository layout
 
@@ -321,7 +323,9 @@ const MyGame: GameModule<State, GameEvent, NesConsole, FrameInput> = {
 ## Determinism rules
 
 A run must replay identically on any machine and in any browser (replays, Verify, golden
-tapes, and later networking all depend on it). In `init`, `step`, `snapshot`, `restore` and
+tapes, and later networking all depend on it). `npm run test:browsers` replays every
+game's golden tapes in Chromium, Firefox and WebKit and checks each frame against the
+recording made under Node. In `init`, `step`, `snapshot`, `restore` and
 everything they call:
 
 - No `Math.random`: keep a generator in the state, seeded from the run's start. Core's
@@ -356,7 +360,7 @@ Verify still catches what lint cannot (for example a bug that reads uninitialise
 | Input            | `FrameInput` (held buttons, in-frame edges and host commands: lossless, so a press-and-release within one frame survives), `InputMapper` (physical ids → buttons, `sampleFrame()`), `buttonSet` (read input by name: `held`, `pressed`, `released`, `axis`; `NES_PAD` in nes), `HeldInput`                                                                                                                                                                                                                                                                                                                                                                                         |
 | Objects & state  | `ObjectTable` (typed-array table, one array per field), `SlotPool`, `BoundedEventQueue`, `LruCache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Motion & display | `Animation`; retro: `ScrollCamera`, `MaskedTileLookup`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Audio logic      | `AudioSink` (the playback interface any console's audio drives), `MusicLoop`; retro: `SoundArbiter` (one effect voice with priority and channel ownership)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Audio logic      | `AudioSink` (the playback interface any console's audio drives), `PcmSource` (sample-accurate sound as PCM, for `PcmStreamSink`), `MusicLoop`; retro: `SoundArbiter` (one effect voice with priority and channel ownership)                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 | Output | `RasterOutput` (a picture of any size as RGBA) and `SnapshottableOutput`: what a console offers hosts and the harness, so hosts draw any console the same way |
 
@@ -414,6 +418,7 @@ the NES APU, the sound unit holds commands, not waveforms.
 | Module          | Purpose                                                                                                                                                                                                                                                                                                                                       |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ChipAudioSink` | An `AudioSink` on Web Audio: square, triangle, sawtooth, sine and noise voices, sampled instruments (loop, any pitch), an optional echo, and music channels muted by the sound unit; songs and effects are data from the game. It approximates NES and SNES sound but emulates neither. Silent until `unlock()` is called from a user gesture |
+| `PcmStreamSink` | An `AudioSink` that streams a console's `PcmSource` (a DSP or synth model) through Web Audio in short chunks; it follows the music on a wall clock (a late `unlock()` or audio-clock drift re-seeks), and a seek after a restore keeps the queued chunks. `fps` must equal AudioSync's. Silent until `unlock()`; `volume`, `close()`          |
 | `bindInput`     | Keyboard, on-screen touch buttons and the first gamepad → an `InputMapper`. It releases everything on focus loss or when a gamepad is unplugged. `STANDARD_GAMEPAD` maps the W3C standard layout                                                                                                                                              |
 | `ConsoleCanvas` | Draws any `RasterOutput` (`NesConsole`, or another console of any size) on a 2D canvas with one reused `ImageData`; `fitCanvas` sizes the canvas. `NesCanvas` is the deprecated old name                                                                                                                                                      |
 | `runFrameLoop`  | `requestAnimationFrame` loop; one throwing frame is reported and the loop continues                                                                                                                                                                                                                                                           |
@@ -559,12 +564,30 @@ and low-end devices.
 
 ## Stability
 
-`api/core.api.md`, `api/core-retro.api.md`, `api/core-lint.api.md`, `api/nes.api.md` and `api/web.api.md` list every export with its
-declaration and one of three labels:
+The packages are in two tiers:
+
+| Package                  | Tier      | Status                                                                                                                          |
+| ------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `@rosie-engine/core`     | Primary   | Mostly stable. Experimental: `RollbackSession`, `Animation`, `LruCache`, `MusicLoop`, `SoundArbiter`, `MaskedTileLookup`        |
+| `@rosie-engine/nes`      | Primary   | Mostly stable. Experimental: debug views, observations, sprite and CHR atlases, `SheetRenderer`, `NesSpriteRaster`, `NesAssets` |
+| `@rosie-engine/web`      | Primary   | Mostly stable. Experimental: `BroadcastLink`, `DebugOverlay`, `SaveSlots`                                                       |
+| `@rosie-engine/snes`     | Extension | Experimental as a whole: one game (Saltwind Saga) so far                                                                        |
+| `@rosie-engine/render2d` | Extension | Experimental as a whole: one game (Glowmoth Hollow) so far                                                                      |
+| `@rosie-engine/poly`     | Extension | Experimental as a whole: demos only                                                                                             |
+
+The primary tier is what the engine promises: the deterministic loop, replay and
+verification, and the virtual NES, all checked by golden tapes. The extensions are tested
+too, but their APIs may still change.
+
+The reports in `api/` (one per entry point) list every export with its declaration and one
+of three labels:
 
 - **stable**: kept compatible within a major version.
 - **experimental**: may change in a minor version; the CHANGELOG says how.
 - **deprecated**: kept for existing games, marked `@deprecated` with what to use instead.
+
+A module becomes stable when games or demos use it in more than one place, its tests cover
+it, and its API has not had a breaking change for at least one minor version.
 
 The reports are generated (`npm run api`) and checked by `npm test`, so an API change is
 always a reviewed diff. Snapshots carry a `version`; older ones keep restoring and newer
