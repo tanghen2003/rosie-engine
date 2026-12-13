@@ -3,16 +3,18 @@
 //   them (flips, a tint, or one flat color for shadows and hit flashes);
 // - transformSprite: the same turned and scaled about a pivot, sampled nearest-texel (the
 //   consoles drew these as two textured triangles);
-// - line: one color or blended between two, dithered.
+// - line and polyline: one color or blended between two, dithered; a strip draws each
+//   joint once;
+// - quad2d: a four-cornered shape in any triangle mode, split the default or hardware way.
 // All stop at the framebuffer's clip rectangle and can be semi-transparent.
 import { fixedCos, fixedSin } from '@rosie-engine/core';
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
-import { PolyTexture, SemiMode } from './PolyTypes.js';
-import { DITHER, NO_DITHER, blend15 } from './PolySpans.js';
+import { PolyMode, PolyTexture, PolyVertex, SemiMode } from './PolyTypes.js';
+import { triangle } from './PolyRaster.js';
+import { DITHER, NO_DITHER, SEMI_CODES as SEMI, blend15 } from './PolySpans.js';
 import { FILL_SEMI, FILL_TEXTURE } from './PolyLimits.js';
 
 type Color = readonly number[];
-const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
 const clamp5 = (v: number) => (v < 0 ? 0 : v > 31 ? 31 : v);
 
 type SpriteOptions = {
@@ -253,27 +255,56 @@ function line(
   b: Color = a,
   semi?: SemiMode,
 ): void {
-  const k = semiMode(semi);
+  segment(fb, x0, y0, x1, y1, a, b, semiMode(semi), 0);
+}
+
+// A line strip through points: one line per pair of neighbours, each joint drawn once (so
+// a semi-transparent strip does not mix twice where lines meet). colors is one [r, g, b]
+// for the whole strip or one per point, blended along each line.
+function polyline(
+  fb: Framebuffer15,
+  points: readonly (readonly number[])[],
+  colors: Color | readonly Color[],
+  semi?: SemiMode,
+): void {
+  const k = semiMode(semi),
+    each = Array.isArray(colors[0]);
+  if (each && colors.length !== points.length)
+    throw new RangeError(`polyline: ${colors.length} colors for ${points.length} points`);
+  const at = (i: number) => (each ? (colors as readonly Color[])[i]! : (colors as Color));
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [x0 = 0, y0 = 0] = points[i]!,
+      [x1 = 0, y1 = 0] = points[i + 1]!;
+    segment(fb, x0, y0, x1, y1, at(i), at(i + 1), k, i ? 1 : 0);
+  }
+}
+
+// One line's pixels from step `from` (0, or 1 to leave out a joint already drawn) to its
+// far end; one primitive for the hardware check.
+function segment(
+  fb: Framebuffer15,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  a: Color,
+  b: Color,
+  k: number,
+  from: number,
+): void {
   const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
   const plain = a === b || (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
   const flat = rgb15(a[0]!, a[1]!, a[2]!),
     dt = fb.dither ? DITHER : NO_DITHER;
-  if (fb.meter) {
-    const lx = Math.min(x0, x1),
-      ly = Math.min(y0, y1);
-    if (
-      !fb.meter.sprite(
-        lx,
-        ly,
-        Math.abs(x1 - x0) + 1,
-        Math.abs(y1 - y0) + 1,
-        k ? FILL_SEMI : 0,
-        n + 1,
-      )
-    )
-      return;
-  }
-  for (let i = 0; i <= n; i++) {
+  const m = fb.meter,
+    lx = Math.min(x0, x1),
+    ly = Math.min(y0, y1);
+  if (
+    m &&
+    !m.sprite(lx, ly, Math.abs(x1 - x0) + 1, Math.abs(y1 - y0) + 1, k ? FILL_SEMI : 0, n + 1 - from)
+  )
+    return;
+  for (let i = from; i <= n; i++) {
     const x = n ? x0 + Math.round(((x1 - x0) * i) / n) : x0,
       y = n ? y0 + Math.round(((y1 - y0) * i) / n) : y0;
     if (x < fb.cx0 || y < fb.cy0 || x >= fb.cx1 || y >= fb.cy1) continue;
@@ -288,4 +319,26 @@ function line(
   }
 }
 
-export { sprite, transformSprite, line, SpriteOptions, TransformOptions };
+// A four-cornered shape on the picture, corners in order round it, drawn as two triangles
+// in any triangle mode: 'fan' (0-1-2, 0-2-3, the default) or 'hardware' (0-1-3, 1-3-2, the
+// era's GPU's split).
+function quad2d(
+  fb: Framebuffer15,
+  corners: readonly PolyVertex[],
+  mode: PolyMode,
+  tex?: PolyTexture,
+  semi?: SemiMode,
+  split: 'fan' | 'hardware' = 'fan',
+): void {
+  if (corners.length !== 4) throw new RangeError(`quad2d: ${corners.length} corners`);
+  const [a, b, c, d] = corners as [PolyVertex, PolyVertex, PolyVertex, PolyVertex];
+  if (split === 'hardware') {
+    triangle(fb, mode, a, b, d, tex, semi);
+    triangle(fb, mode, b, d, c, tex, semi);
+  } else {
+    triangle(fb, mode, a, b, c, tex, semi);
+    triangle(fb, mode, a, c, d, tex, semi);
+  }
+}
+
+export { sprite, transformSprite, line, polyline, quad2d, SpriteOptions, TransformOptions };

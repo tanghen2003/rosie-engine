@@ -31,6 +31,13 @@ breaking changes are listed under **Breaking**.
   `double` says otherwise) and `PolyMeter.textures`; a `PixelFont`'s glyph sheet counts
   too. Tests:
   `tests/synthetic/poly-vram.test.mjs`.
+- poly 2D (F5): `polyline` (a line strip, joints drawn once), `quad2d` (a four-cornered
+  shape in any triangle mode, fan or hardware split), `Framebuffer15.rect(..., semi)` and
+  `Framebuffer15.fill` (ignores the clip rectangle, like the era's GPU fill), `TileLayer2d`
+  (`TILE2D_FLIP_X`, `TILE2D_FLIP_Y`, `TILE2D_INDEX`: a tile background drawn as one sprite
+  per visible tile; `get` off the map is 0), and `PolyRenderer.drawAt(z, draw)` (2D
+  drawing sorted in the ordering table among the faces; `clearQueue` drops a queue whose
+  render was skipped). `line` keeps its pixels. Tests: `tests/synthetic/poly-2d.test.mjs`.
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`

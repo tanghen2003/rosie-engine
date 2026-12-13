@@ -30,7 +30,6 @@ const MODES: Record<PolyMode, [S.SpanFill, number, boolean, number]> = {
   subtract: [S.spanSemi, 0, false, 3],
   quarter: [S.spanSemi, 0, false, 4],
 };
-const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
 
 // Draws one triangle; corners in any order. The texture modes need a texture. `semi`
 // makes the gouraud and texture modes semi-transparent (textured ones only where a texel
@@ -49,8 +48,8 @@ function triangle(
   if (entry[2] && !tex) throw new RangeError(`poly mode ${mode} needs a texture`);
   let k = entry[3];
   if (semi) {
-    if (SEMI[semi] === undefined) throw new RangeError(`semi mode ${String(semi)}`);
-    if (!k) k = SEMI[semi];
+    if (S.SEMI_CODES[semi] === undefined) throw new RangeError(`semi mode ${String(semi)}`);
+    if (!k) k = S.SEMI_CODES[semi];
   }
   const fill = mode === 'flat' && k ? S.spanSemi : entry[0];
   const m = fb.meter;
