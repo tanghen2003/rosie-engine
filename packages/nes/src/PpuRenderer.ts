@@ -15,8 +15,9 @@
 //   meets an opaque background pixel, with both enabled and outside the left-8 clipping,
 //   never on the picture's last column (x 255 at the default width). `sprite0Hit` holds it
 //   after each render (null when there was none), for ports that place a split there.
-// - Sprite overflow flag: `spriteOverflow` holds the first line on which the hardware's
-//   (buggy) sprite evaluation sets it, or null (see NesSpriteEval).
+// - Sprite overflow flag: `spriteOverflow` holds the first line the hardware's (buggy)
+//   sprite evaluation finds overflowing (it sets the flag while drawing the line before),
+//   or null (see NesSpriteEval).
 // Not modelled: emphasis/greyscale, mid-scanline changes.
 import { VirtualPpu, PPU_MAX_WIDTH } from './VirtualPpu.js';
 import { nesSpriteOverflow } from './NesSpriteEval.js';
