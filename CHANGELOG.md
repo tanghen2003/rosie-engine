@@ -13,6 +13,13 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   after 8 sprites are found, `'ideal'` the first line with more than 8. `PpuRenderer`,
   `NesConsole` and `drawNesTo` report it after each render as `spriteOverflow`, always
   against the hardware's 8 per line whatever `spriteLimit` is. Not part of snapshots.
+- nes: greyscale and colour emphasis (`docs/PLAN-nes-fidelity.md` F2). `PpuMask` takes
+  optional `greyscale` (colour index & 0x30) and `emphasis` (0..7: red, green, blue);
+  `PpuRenderer` and `drawNesTo` draw them, backdrop included. The system palette may now
+  hold 512 colours (eight emphasis sets); with 64 the sets are derived
+  (`EMPHASIS_ATTENUATION`). New: `maskedIndex`, `maskedColor`, `withEmphasis`. Snapshots
+  hold the two fields only when on, so existing snapshots and their hashes do not change;
+  `tests/synthetic/nes-fidelity.test.mjs` pins them.
 - `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
   in Chromium, Firefox and WebKit through Playwright and compares each frame with the
   Node recording, so determinism is checked across JavaScript engines. A CI workflow

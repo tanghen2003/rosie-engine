@@ -51,6 +51,8 @@ function randomize(nes, { sprites16 = !!rnd(2) } = {}) {
   for (let line = 1 + rnd(40); line < ppu.height; line += 1 + rnd(70))
     splits.push({ line, x: rnd(1024) - 300, y: rnd(480) });
   ppu.setScrollSplits(splits);
+  ppu.mask.greyscale = rnd(4) === 0;
+  ppu.mask.emphasis = rnd(3) === 0 ? rnd(8) : 0;
   ppu.revisions.chr++;
   ppu.revisions.vram++;
 }

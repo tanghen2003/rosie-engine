@@ -45,6 +45,7 @@ const EXPERIMENTAL = new Set([
   'ChrTileAtlas',
   'NesSpriteRaster',
   'NesSpriteEval', // sprite overflow flag
+  'NesEmphasis', // greyscale and colour emphasis
   'NesAssets',
   // snes (new in 0.14.0; the whole package is experimental: one game so far)
   'SnesColor',

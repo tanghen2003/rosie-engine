@@ -387,9 +387,12 @@ background), for ports that place a split there. So is the sprite overflow flag
 reads tile, attribute or X bytes as Y; `nesSpriteOverflow(ppu, 'ideal')` gives the bug-free
 line).
 
-Not modelled: colour emphasis and greyscale,
-mid-scanline register changes, and mapper features (bank switching, IRQ). Splits are per
-scanline. The APU model holds commands, not waveforms.
+The mask's greyscale and colour emphasis bits (`mask.greyscale`, `mask.emphasis`) change
+every colour, backdrop included. The system palette may hold 64 colours (the emphasis sets
+are then derived, an approximation) or 512 (eight measured sets, used as they are).
+
+Not modelled: mid-scanline register changes, and mapper features (bank switching, IRQ).
+Splits are per scanline. The APU model holds commands, not waveforms.
 
 ### `@rosie-engine/snes`: virtual SNES hardware (experimental)
 

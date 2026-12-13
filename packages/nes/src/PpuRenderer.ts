@@ -18,9 +18,12 @@
 // - Sprite overflow flag: `spriteOverflow` holds the first line the hardware's (buggy)
 //   sprite evaluation finds overflowing (it sets the flag while drawing the line before),
 //   or null (see NesSpriteEval).
-// Not modelled: emphasis/greyscale, mid-scanline changes.
+// - Greyscale and emphasis (mask bits) change every colour, backdrop included; `system`
+//   may hold 64 colours or 512 (eight emphasis sets), see NesEmphasis.
+// Not modelled: mid-scanline changes.
 import { VirtualPpu, PPU_MAX_WIDTH } from './VirtualPpu.js';
 import { nesSpriteOverflow } from './NesSpriteEval.js';
+import { maskedColor } from './NesEmphasis.js';
 
 type Rgb = readonly number[];
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
@@ -37,7 +40,8 @@ type ScanlineScroll = (line: number) => { x: number; y: number } | undefined;
 type PpuRenderOptions = {
   scanlineScroll?: ScanlineScroll;
   spriteLimit?: SpriteLimit;
-  // Receives the palette RAM value (0..63) of every pixel, for tests and hashing.
+  // Receives the colour index (0..63) of every pixel, after greyscale, for tests and
+  // hashing. Emphasis is not part of it.
   indices?: Uint8Array;
 };
 
@@ -157,10 +161,11 @@ class PpuRenderer {
     this.sprite0Hit = null;
     this.spriteOverflow = nesSpriteOverflow(ppu);
     const bgOn = ppu.mask.showBackground;
+    const im = mask.greyscale ? 0x30 : 0x3f;
     // The 32 palette cells resolved to packed RGBA once per frame.
     const lut = this.lut;
     for (let i = 0; i < 32; i++) {
-      const rgb = system[palette[i]! & 0x3f]!;
+      const rgb = maskedColor(system, palette[i]!, mask);
       lut[i] = LITTLE_ENDIAN
         ? (255 << 24) | (rgb[2]! << 16) | (rgb[1]! << 8) | rgb[0]!
         : (rgb[0]! << 24) | (rgb[1]! << 16) | (rgb[2]! << 8) | 255;
@@ -187,7 +192,7 @@ class PpuRenderer {
         }
       const row = y * width;
       if (options.indices)
-        for (let x = 0; x < width; x++) options.indices[row + x] = palette[line[x]!]! & 0x3f;
+        for (let x = 0; x < width; x++) options.indices[row + x] = palette[line[x]!]! & im;
       if (words) for (let x = 0; x < width; x++) words[row + x] = lut[line[x]!]!;
       else
         for (let x = 0; x < width; x++) {

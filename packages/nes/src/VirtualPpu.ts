@@ -40,6 +40,10 @@ type PpuMask = {
   // When false, the leftmost 8 pixels of that layer are hidden.
   backgroundLeft: boolean;
   spritesLeft: boolean;
+  // Greyscale (colour index & 0x30) and emphasis (0..7: bit 0 red, 1 green, 2 blue); see
+  // NesEmphasis. Optional: missing means off, and snapshots hold them only when on.
+  greyscale?: boolean;
+  emphasis?: number;
 };
 type PpuWrite = { address: number; bytes: ArrayLike<number> };
 // From `line` (1..239) to the next split, the background uses scroll (x, y) instead of the
@@ -94,6 +98,30 @@ function wrap(v: number, size: number): number {
 function paletteCell(address: number): number {
   const i = address & 31;
   return (i & 0x13) === 0x10 ? i & 0x0f : i;
+}
+
+// The mask as snapshots hold it: greyscale and emphasis only when on, so snapshots of
+// games that never use them stay as they were.
+function snapshotMask(m: PpuMask): PpuMask {
+  const s: PpuMask = {
+    showBackground: m.showBackground,
+    showSprites: m.showSprites,
+    backgroundLeft: m.backgroundLeft,
+    spritesLeft: m.spritesLeft,
+  };
+  if (m.greyscale) s.greyscale = true;
+  if (m.emphasis! & 7) s.emphasis = m.emphasis! & 7;
+  return s;
+}
+function restoreMask(m: PpuMask, s: PpuMask): void {
+  m.showBackground = s.showBackground;
+  m.showSprites = s.showSprites;
+  m.backgroundLeft = s.backgroundLeft;
+  m.spritesLeft = s.spritesLeft;
+  if (s.greyscale) m.greyscale = true;
+  else delete m.greyscale;
+  if (s.emphasis! & 7) m.emphasis = s.emphasis! & 7;
+  else delete m.emphasis;
 }
 
 class VirtualPpu {
@@ -323,7 +351,7 @@ class VirtualPpu {
       oam: Array.from(this.oam),
       mirroring: this.mirroring,
       control: { ...this.control },
-      mask: { ...this.mask },
+      mask: snapshotMask(this.mask),
       scrollX: this.scrollX,
       scrollY: this.scrollY,
       scrollSplits: this.splits.map((s) => ({ ...s })),
@@ -362,7 +390,7 @@ class VirtualPpu {
     }
     this.mirroring = s.mirroring;
     Object.assign(this.control, s.control);
-    Object.assign(this.mask, s.mask);
+    restoreMask(this.mask, s.mask);
     this.scrollX = s.scrollX;
     this.scrollY = s.scrollY;
     this.setScrollSplits(s.scrollSplits ?? []);
