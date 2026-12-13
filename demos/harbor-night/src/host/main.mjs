@@ -120,7 +120,7 @@ picture.draw(session.output);
 runFrameLoop((now) => {
   input.poll();
   continueVerify();
-  sound();
+  sound(now);
   panel(now);
   if (!session.pump(now)) return;
   picture.draw(session.output);

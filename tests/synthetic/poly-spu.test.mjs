@@ -1,6 +1,6 @@
 // poly (experimental) audio: the block ADPCM format, volume envelopes, the VirtualSpu
 // command model (voices, priorities, sound memory, snapshots, the AudioSync shape) and the
-// integer mixer with its reverb. Synthetic sounds only; a hash chain of mixed frames pins
+// integer mixer with its reverb, and SpuPcmSource (core's PcmSource). Synthetic sounds only; a hash chain of mixed frames pins
 // the whole path.
 import assert from 'node:assert/strict';
 import { AudioSync, fixedSin, fnv32 } from '@rosie-engine/core';
@@ -13,6 +13,7 @@ import {
   ADSR_HOLD,
   VirtualSpu,
   SpuMixer,
+  SpuPcmSource,
   SPU_VOICES,
   SOUND_RAM,
   ADPCM_END,
@@ -272,6 +273,77 @@ function run(frames, interpolation, from = null, reverb = true) {
   eq(wet.hashes.length, 90);
   ok(wet.hashes[0] !== a.hashes[60]);
   eq(fnv32(new TextEncoder().encode(a.hashes.join())), '2f368342');
+}
+
+// --- SpuPcmSource: the mixer pulled as core's PcmSource ---
+{
+  // Two units with the same sounds: `live` is the game's, `twin` mixes directly.
+  const unit = () => {
+    const spu = new VirtualSpu();
+    spu.load('hum', flat(2, 4096, true));
+    spu.load('blip', flat(30, 6000));
+    spu.setReverb({ bytes: 8192, feedback: 60, mix: 40 });
+    return spu;
+  };
+  const live = unit(),
+    twin = unit(),
+    mixer = new SpuMixer(twin),
+    src = new SpuPcmSource(live);
+  eq(src.sampleRate, 44100);
+  // In step with the game, in chunks that do not line up with frames: the same samples.
+  const L = new Int16Array(500),
+    R = new Int16Array(500),
+    got = [],
+    want = [];
+  for (const spu of [live, twin]) spu.play('hum', { reverb: true, volume: [100, 60] });
+  src.seekMusic(null, 0);
+  let pulled = 0;
+  for (let f = 0; f < 12; f++) {
+    if (f === 4) for (const spu of [live, twin]) spu.play('blip', { pitch: 5000 });
+    const m = mixer.mix();
+    for (let i = 0; i < m.length; i += 2) want.push(m[i], m[i + 1]);
+    while (pulled < (f + 1) * 735) {
+      const n = Math.min(500, (f + 1) * 735 - pulled);
+      src.render(L, R, n);
+      for (let i = 0; i < n; i++) got.push(L[i], R[i]);
+      pulled += n;
+    }
+    for (const spu of [live, twin]) spu.tick();
+  }
+  ok(got.length === want.length && got.every((v, i) => v === want[i]), 'pulled = mixed');
+  ok(want.some((v) => v !== 0));
+  // Playback never changes the game's unit.
+  const at12 = JSON.stringify(live.snapshot());
+  // Ahead of the game: the looping voice carries on from the last state.
+  const ahead = new Int16Array(735 * 3);
+  src.render(ahead, new Int16Array(735 * 3), 735 * 3);
+  ok(
+    ahead.slice(735 * 2).some((v) => v !== 0),
+    'the hum goes on past the game',
+  );
+  eq(live.frame, 12, 'the game unit is not ticked');
+  // Muted voices are silent; a seek starts from the live state with the reverb empty.
+  const mute = new SpuPcmSource(live);
+  mute.setMutedChannels(1);
+  mute.startSfx('anything', 10); // nothing to do: sounds are voices
+  mute.seekMusic('x', 12);
+  const ml = new Int16Array(735);
+  mute.render(ml, new Int16Array(735), 735);
+  const fresh = new SpuMixer(live).mix();
+  ok(
+    Array.from(ml).some((v, i) => v !== fresh[2 * i]),
+    'voice 0 muted',
+  );
+  const dry = new SpuPcmSource(live);
+  dry.seekMusic(null, 12);
+  const dl = new Int16Array(735);
+  dry.render(dl, new Int16Array(735), 735);
+  eq(
+    Array.from(dl),
+    Array.from({ length: 735 }, (_, i) => fresh[2 * i]),
+    'after a seek: an empty reverb',
+  );
+  eq(JSON.stringify(live.snapshot()), at12, 'playback never changes the game unit');
 }
 
 console.log(`PASS poly-spu (${checks} checks)`);
