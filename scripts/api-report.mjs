@@ -115,6 +115,7 @@ const EXPERIMENTAL = new Set([
   'VirtualGpu',
   'PolyConsole',
   'VramPicture',
+  'PolyDivide',
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',

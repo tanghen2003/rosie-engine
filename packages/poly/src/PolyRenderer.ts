@@ -10,6 +10,8 @@
 // - ground meshes are drawn first in scene order; every other face goes into an ordering
 //   table by its average depth and is drawn far to near. There is no depth buffer.
 // A viewport limits the picture to a rectangle of the framebuffer (split screens, insets).
+// With divide 'table', corners project through the era's table divide (PolyDivide): a
+// pixel off here and there, and very near points squashed toward the middle.
 // The options (nearMode, subdivideSize, subdivideLevels) can change between renders, and
 // each render counts the faces it looked at, drew and left out, and why.
 import { fixedAtan2, isqrt } from '@rosie-engine/core';
@@ -17,6 +19,7 @@ import { Mat3, mul, rotation } from './PolyMath.js';
 import { Framebuffer15 } from './Framebuffer15.js';
 import { OrderingTable } from './OrderingTable.js';
 import { triangle } from './PolyRaster.js';
+import { divideTable } from './PolyDivide.js';
 import { PolyMode, PolyTexture, PolyVertex, SemiMode } from './PolyTypes.js';
 import { Billboard, Mesh, Object3D } from './Object3D.js';
 import {
@@ -49,6 +52,9 @@ type NearMode = 'drop' | 'clip' | 'subdivide';
 // default) or 'hardware' (0-1-3 and 1-3-2: the era's GPU took a quad's corners in Z order
 // and drew triangles 1-2-3 and 2-3-4, so the other diagonal; it changes how textures swim).
 type QuadSplit = 'fan' | 'hardware';
+// How a corner's position is divided by its depth: 'exact', or 'table' the way the era's
+// geometry coprocessor did (see PolyDivide).
+type Divide = 'exact' | 'table';
 type RendererOptions = {
   buckets?: number;
   zShift?: number;
@@ -56,6 +62,7 @@ type RendererOptions = {
   subdivideSize?: number; // pixels (default 64)
   subdivideLevels?: number; // default 2
   quadSplit?: QuadSplit; // default 'fan'
+  divide?: Divide; // default 'exact'
 };
 type Viewport = { x: number; y: number; w: number; h: number };
 type RenderOptions = { viewport?: Viewport };
@@ -71,6 +78,7 @@ class PolyRenderer {
   subdivideSize: number;
   subdivideLevels: number;
   quadSplit: QuadSplit;
+  divide: Divide;
   private readonly ground: Tri[] = [];
   // 2D drawings queued for the next render, with their view depths.
   private readonly queued: [number, Draw2d][] = [];
@@ -95,6 +103,7 @@ class PolyRenderer {
     this.subdivideSize = o.subdivideSize ?? 64;
     this.subdivideLevels = o.subdivideLevels ?? 2;
     this.quadSplit = o.quadSplit ?? 'fan';
+    this.divide = o.divide ?? 'exact';
     this.checkOptions();
   }
 
@@ -103,6 +112,8 @@ class PolyRenderer {
       throw new RangeError(`near mode ${String(this.nearMode)}`);
     if (!QUAD_SPLITS.includes(this.quadSplit))
       throw new RangeError(`quad split ${String(this.quadSplit)}`);
+    if (this.divide !== 'exact' && this.divide !== 'table')
+      throw new RangeError(`divide ${String(this.divide)}`);
     const { subdivideSize: size, subdivideLevels: levels } = this;
     if (!Number.isInteger(size) || size < 1) throw new RangeError(`subdivide size ${size}`);
     if (!Number.isInteger(levels) || levels < 0) throw new RangeError(`subdivide levels ${levels}`);
@@ -141,6 +152,14 @@ class PolyRenderer {
 
   private toScreen(vx: number, vy: number, vz: number): ScreenPoint {
     const v = this.vp;
+    if (this.divide === 'table') {
+      const q = divideTable(this.focal, vz);
+      return {
+        x: v.x + (v.w >> 1) + Math.floor((vx * q) / 65536),
+        y: v.y + (v.h >> 1) + Math.floor((vy * q) / 65536),
+        z: vz,
+      };
+    }
     return {
       x: v.x + (v.w >> 1) + Math.trunc((vx * this.focal) / vz),
       y: v.y + (v.h >> 1) + Math.trunc((vy * this.focal) / vz),
@@ -381,4 +400,13 @@ function faceDraw(mesh: Mesh, colors: readonly CornerColor[]): FaceDraw {
   return { mode: same ? 'flat' : 'gouraud', semi: mat.blending, ground };
 }
 
-export { PolyRenderer, RendererOptions, RenderOptions, Viewport, NearMode, QuadSplit, ScreenPoint };
+export {
+  PolyRenderer,
+  RendererOptions,
+  RenderOptions,
+  Viewport,
+  NearMode,
+  QuadSplit,
+  Divide,
+  ScreenPoint,
+};

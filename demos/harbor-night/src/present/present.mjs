@@ -39,6 +39,7 @@ function present(s, _events, screen) {
     fb = screen.fb;
   renderer.quadSplit = v.quadSplit;
   renderer.nearMode = v.near;
+  renderer.divide = v.divide;
   /** @type {NonNullable<Scene['fog']>} */ (scene.fog).mode = v.fog;
   fb.dither = v.dither;
   if (v.check) check.begin(fb);

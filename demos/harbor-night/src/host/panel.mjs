@@ -1,7 +1,7 @@
 // @ts-check
 // The hardware panel beside the screen: what each frame drew against the era's limits
 // (primitives, weighted fill, the strict check's report), a view of video memory, and
-// switches for how the picture is drawn (quad split, near plane, fog, dither). The
+// switches for how the picture is drawn (quad split, near plane, divide, fog, dither). The
 // switches change only the screen's `view`, never the game: replays and Verify are the
 // same with any setting.
 import { POLY_LIMITS_STRICT } from '@rosie-engine/poly';

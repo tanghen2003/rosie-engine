@@ -10,6 +10,7 @@ import { PolyScreen } from '@rosie-engine/poly';
  * @typedef {{
  *   quadSplit: import('@rosie-engine/poly').QuadSplit,
  *   near: import('@rosie-engine/poly').NearMode,
+ *   divide: import('@rosie-engine/poly').Divide,
  *   fog: 'darken' | 'mix',
  *   dither: boolean,
  *   check: boolean,
@@ -25,6 +26,7 @@ import { PolyScreen } from '@rosie-engine/poly';
 const DEFAULT_VIEW = Object.freeze({
   quadSplit: 'fan',
   near: 'drop',
+  divide: 'exact',
   fog: 'darken',
   dither: true,
   check: false,

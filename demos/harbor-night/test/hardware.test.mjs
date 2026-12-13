@@ -40,6 +40,7 @@ assert.deepEqual(checked.screen.report?.found, [], 'the harbour keeps to the str
 for (const view of [
   { quadSplit: 'hardware' },
   { near: 'clip' },
+  { divide: 'table' },
   { fog: 'mix', check: true },
   { dither: false },
 ]) {
