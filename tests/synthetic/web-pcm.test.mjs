@@ -79,59 +79,71 @@ class FakeContext {
 function make(o = {}) {
   const src = new FakeSource(),
     ctx = new FakeContext(),
-    timers = [];
+    timers = [],
+    wall = { t: 0 };
   const sink = new PcmStreamSink(src, {
     fps: 50,
     chunkSeconds: 0.02,
     createContext: () => ctx,
     setInterval: (fn, ms) => (timers.push({ fn, ms, live: true }), timers.length - 1),
     clearInterval: (id) => (timers[id].live = false),
+    now: () => wall.t,
     ...o,
   });
-  return { src, ctx, timers, sink };
+  return { src, ctx, timers, wall, sink };
 }
+const seeks = (src) => src.calls.filter((c) => c[0] === 'seek');
+const at = (ctx) => ctx.started.map((n) => +n.at.toFixed(3));
 
-// ---- streaming ----
+// ---- streaming, unlock drift, clock drift, seeks that keep queued chunks ----
 {
-  const { src, ctx, timers, sink } = make();
+  const { src, ctx, timers, wall, sink } = make();
   // Before unlock: the source gets the calls, nothing is rendered.
   sink.startMusic('song', 1);
   eq(src.calls, [['seek', 'song', 50]], '1 s at 50 fps is frame 50');
   eq(sink.context, null);
+  // A click 3 s later: the music has moved on, and the source is seeked there (3.01 s
+  // after frame 50, as the first chunk starts at 5.01).
+  wall.t = 3;
   sink.unlock();
-  eq(timers.length, 1);
+  eq(seeks(src).at(-1), ['seek', 'song', 201], 'unlock seeks to where the music is now');
   eq(timers[0].ms, 10, 'the timer runs every half chunk');
-  // Two chunks of 20 samples queued from 5.01 s.
-  eq(
-    ctx.started.map((n) => +n.at.toFixed(3)),
-    [5.01, 5.03],
-  );
+  eq(at(ctx), [5.01, 5.03]);
   const b = ctx.started[0].buffer;
   eq([b.length, b.rate], [20, 1000]);
-  eq(b.getChannelData(0)[0], 50 / 32768, 'left: music frame');
+  eq(b.getChannelData(0)[0], 201 / 32768, 'left: music frame');
   eq(b.getChannelData(1)[0], -0.5, 'right: -16384 / 32768');
   eq(ctx.started[1].buffer.getChannelData(1)[0], (20 - 16384) / 32768, 'chunks follow on');
-  // As time passes the timer keeps two chunks ahead.
-  ctx.currentTime = 5.035;
+  // Both clocks advance together: two more chunks, no seek.
+  const n = seeks(src).length;
+  wall.t += 0.035;
+  ctx.currentTime += 0.035;
   timers[0].fn();
-  eq(
-    ctx.started.map((n) => +n.at.toFixed(3)),
-    [5.01, 5.03, 5.05, 5.07],
-  );
-  // A seek drops the queued chunks and continues at once.
+  eq(at(ctx), [5.01, 5.03, 5.05, 5.07]);
+  eq(seeks(src).length, n, 'no drift, no seek');
+  // The audio clock falls 0.5 s behind the wall clock: the next chunk re-seeks.
+  wall.t += 1.5;
+  ctx.currentTime += 1;
+  timers[0].fn();
+  eq(seeks(src).at(-1), ['seek', 'song', 277], 'drift corrected');
+  eq(at(ctx).slice(-2), [6.045, 6.065]);
+  // A seek (a restore) keeps the queued chunks; the source continues from where the music
+  // will be when its next chunk (at 6.085) starts: 125 + 0.04 s.
+  wall.t += 0.01;
+  ctx.currentTime += 0.01;
   src.calls.length = 0;
-  sink.startMusic('song', 2.5);
-  eq(src.calls[0], ['seek', 'song', 125]);
-  ok(
-    ctx.started.slice(0, 4).every((n) => n.stopped),
-    'queued chunks stopped',
-  );
-  eq(+ctx.started[4].at.toFixed(3), 5.045, 'the new position starts now');
-  eq(ctx.started[4].buffer.getChannelData(0)[0], 125 / 32768);
+  const queued = ctx.started.length;
   sink.stopMusic();
-  eq(src.calls.filter((c) => c[0] === 'seek').at(-1), ['seek', null, 0]);
-  // Sound effects and muting go straight to the source; no chunks dropped.
-  const before = ctx.started.length;
+  sink.startMusic('song', 2.5);
+  eq(src.calls, [
+    ['seek', null, 0],
+    ['seek', 'song', 127],
+  ]);
+  ok(!ctx.started.some((x) => x.stopped), 'no chunk thrown away');
+  eq(ctx.started.length, queued, 'stop + start render nothing');
+  timers[0].fn();
+  eq(ctx.started.at(-1).buffer.getChannelData(0)[0], 127 / 32768);
+  // Sound effects and muting go straight to the source.
   sink.playSfx('blip', 0.1);
   sink.stopSfx();
   sink.setMutedChannels(5);
@@ -140,11 +152,11 @@ function make(o = {}) {
     ['sfx', null, 0],
     ['mute', 5],
   ]);
-  eq(ctx.started.length, before);
-  // A late timer (a hidden tab) restarts from now rather than in the past.
-  ctx.currentTime = 9;
+  // A late timer (a throttled tab) restarts from now rather than in the past.
+  wall.t += 3;
+  ctx.currentTime += 3;
   timers[0].fn();
-  ok(ctx.started.at(-2).at >= 9, 'no chunk scheduled in the past');
+  ok(ctx.started.at(-2).at >= ctx.currentTime, 'no chunk scheduled in the past');
   // Volume.
   eq(sink.volume, 0.5);
   sink.volume = 0.25;
@@ -153,42 +165,89 @@ function make(o = {}) {
   // Close: timer cleared, chunks stopped, context closed; unlock opens a new one.
   sink.close();
   eq([timers[0].live, ctx.closed, sink.context], [false, true, null]);
-  ok(ctx.started.every((n) => n.stopped));
+  ok(ctx.started.every((x) => x.stopped));
   sink.unlock();
   eq(timers.length, 2);
   sink.close();
 }
 
-// ---- page visibility, no Web Audio, options ----
+// ---- a stale sound effect is not started at unlock ----
 {
-  const listeners = [];
-  const page = { hidden: false, addEventListener: (t, fn) => listeners.push(fn) };
-  const { ctx, sink } = make({ page });
+  const { src, wall, sink } = make();
+  sink.playSfx('short', 0.1);
+  wall.t = 1;
   sink.unlock();
+  eq(
+    src.calls.filter((c) => c[0] === 'sfx'),
+    [
+      ['sfx', 'short', 5],
+      ['sfx', null, 0],
+    ],
+    'an effect over before the click is stopped',
+  );
+  const long = make();
+  long.sink.playSfx('long', 10);
+  long.wall.t = 1;
+  long.sink.unlock();
+  ok(!long.src.calls.some((c) => c[0] === 'sfx' && c[1] === null), 'a long effect goes on');
+}
+
+// ---- page visibility: the music clock stops while hidden; close forgets the page ----
+{
+  const listeners = new Set();
+  const page = {
+    hidden: false,
+    addEventListener: (t, fn) => listeners.add(fn),
+    removeEventListener: (t, fn) => listeners.delete(fn),
+  };
+  const fire = () => listeners.forEach((fn) => fn());
+  const { src, ctx, timers, wall, sink } = make({ page });
+  sink.startMusic('song', 0);
+  sink.unlock();
+  const n = seeks(src).length,
+    chunks = ctx.started.length;
   page.hidden = true;
-  listeners[0]();
+  fire();
   eq(ctx.state, 'suspended');
+  wall.t += 10; // the context's clock stands still while suspended
+  timers[0].fn();
+  eq(ctx.started.length, chunks, 'nothing queued while hidden');
   page.hidden = false;
-  listeners[0]();
+  fire();
   eq(ctx.state, 'running');
+  timers[0].fn();
+  eq(seeks(src).length, n, 'ten hidden seconds are not drift');
+  eq(listeners.size, 1);
+  sink.close();
+  eq(listeners.size, 0, 'close removes the listener');
   const quiet = make({
     page: { hidden: false, addEventListener: () => assert.fail() },
     pauseWhenHidden: false,
   });
   quiet.sink.unlock();
+}
+
+// ---- no Web Audio, options ----
+{
   const none = make({ createContext: () => null });
   none.sink.unlock();
   none.sink.startMusic('song', 0);
   eq([none.sink.context, none.timers.length], [null, 0], 'no Web Audio: silent');
   throws(() => make({ fps: 0 }), /fps 0/);
+  throws(() => new PcmStreamSink(new FakeSource(), {}), /fps undefined/, 'fps is required');
   throws(() => make({ chunkSeconds: 5 }), /chunkSeconds/);
-  throws(() => new PcmStreamSink({ ...new FakeSource(), sampleRate: 0 }), /sample rate 0/);
+  throws(() => make({ volume: 2 }), /volume 2/);
+  throws(
+    () => new PcmStreamSink({ ...new FakeSource(), sampleRate: 0 }, { fps: 60 }),
+    /sample rate 0/,
+  );
 }
 
-// ---- through AudioSync: restore and rollback restart at the right frame ----
+// ---- through AudioSync: one start for continuous play; a restore keeps the effect ----
 {
-  const { src, sink } = make();
+  const { src, ctx, sink } = make();
   sink.unlock();
+  ctx.currentTime += 0.01; // chunks queued up to 5.05, 0.04 s = 2 frames ahead
   const sync = new AudioSync(sink, 50);
   const state = (frame, position, sfx = null) => ({
     frame,
@@ -197,23 +256,24 @@ function make(o = {}) {
     mutedChannels: sfx ? 1 : 0,
   });
   src.calls.length = 0;
-  sync.apply(state(10, 0));
-  for (let f = 11; f < 20; f++) sync.apply(state(f, f - 10));
+  sync.apply(state(10, 0, { id: 'hit', end: 30 }));
+  for (let f = 11; f < 20; f++) sync.apply(state(f, f - 10, { id: 'hit', end: 30 }));
   eq(
-    src.calls.filter((c) => c[0] === 'seek'),
-    [['seek', 'song', 0]],
-    'continuous play: one start',
+    src.calls.filter((c) => c[0] !== 'render'),
+    [
+      ['seek', 'song', 2],
+      ['sfx', 'hit', 20],
+      ['mute', 1],
+    ],
+    'continuous play: one start (0 + the 0.04 s queued)',
   );
-  sync.apply(state(5, 333)); // a restore
-  eq(src.calls.filter((c) => c[0] === 'seek').slice(-2), [
+  src.calls.length = 0;
+  sync.apply(state(5, 333, { id: 'hit', end: 30 })); // a restore
+  eq(src.calls, [
     ['seek', null, 0],
-    ['seek', 'song', 333],
+    ['seek', 'song', 335],
   ]);
-  sync.apply(state(6, 334, { id: 'hit', end: 30 }));
-  eq(src.calls.filter((c) => c[0] !== 'render').slice(-2), [
-    ['sfx', 'hit', 24],
-    ['mute', 1],
-  ]);
+  ok(!ctx.started.some((x) => x.stopped), "the effect's chunks all play");
 }
 
 // ---- pixelAspect ----
@@ -230,6 +290,12 @@ function make(o = {}) {
   const plain = { width: 0, height: 0, style: { aspectRatio: 'keep' } };
   fitCanvas(plain, out(256, 224));
   eq([plain.width, plain.style.aspectRatio], [256, 'keep'], 'square pixels: style untouched');
+  fitCanvas(canvas, out(256, 224));
+  eq(canvas.style.aspectRatio, '', 'back to square: the ratio is cleared');
+  fitCanvas(canvas, out(512, 224, 0.5));
+  canvas.style.aspectRatio = '4 / 3';
+  fitCanvas(canvas, out(256, 224));
+  eq(canvas.style.aspectRatio, '4 / 3', 'a ratio the page set is kept');
   const bare = { width: 0, height: 0 };
   fitCanvas(bare, out(256, 448, 2));
   eq([bare.width, bare.height], [256, 448], 'a canvas without style');
