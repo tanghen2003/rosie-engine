@@ -21,6 +21,10 @@
 //   sub screen changes split a layer's commands into runs of rows (clips).
 // Tiles are decoded again when the VRAM revision changes, maps when their cells change
 // (SnesStageTiles); HDMA becomes per-row values in SnesStageRows.
+// Direct color on mode 3 draws BG1 as one map per palette-bit value (each with its own
+// palette), and HDMA 'mode' / 'bgRegs' switches draw each run of rows with its own maps: a
+// frame may then use more than four maps, which STYLE_SNES_STRICT's backgroundLayers
+// reports although the console has four layers.
 // Known difference: with mosaic, a change by HDMA of a mosaic layer's scroll or Mode 7
 // matrix inside a mosaic block (or a main / sub change there) can show different rows.
 //
@@ -30,12 +34,12 @@
 import { Stage, IndexedImage, Palette, WindowUse, paletteLines } from '@rosie-engine/render2d';
 import { VirtualSnesPpu, LayerWindow } from './VirtualSnesPpu.js';
 import { s13, clip10 } from './SnesBgLine.js';
-import { Rows, stageRows, rgb555 } from './SnesStageRows.js';
+import { Rows, RowSegment, stageRows, rgb555 } from './SnesStageRows.js';
+import { cachedDepth, layerBpp } from './SnesLineRegs.js';
+import { directColor } from './SnesColorMath.js';
 import { SnesStageTiles } from './SnesStageTiles.js';
 import {
   SnesRenderOptions,
-  snesDepthTable,
-  SNES_LAYER_BPP,
   snesLineLimits,
   snesSpriteLine,
   newSnesSpriteLine,
@@ -68,6 +72,8 @@ type DrawState = {
   rows: Rows;
   lines: ReturnType<typeof paletteLines> | undefined;
   depth: Int8Array;
+  // The rows being drawn (one HDMA mode segment) and its registers.
+  seg: RowSegment;
   base: number;
   hide: number;
   useSub: boolean;
@@ -80,6 +86,7 @@ class SnesStageDraw {
   private readonly vramTiles = new SnesStageTiles(this.palette);
   private planes: IndexedImage[] = [];
   private readonly line = newSnesSpriteLine();
+  private readonly direct: (Palette | undefined)[] = [];
 
   draw(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions = {}): void {
     const W = ppu.width,
@@ -99,15 +106,23 @@ class SnesStageDraw {
       stage,
       rows,
       lines: rows.cgram.length ? paletteLines(rows.cgram) : undefined,
-      depth: snesDepthTable(ppu.mode, ppu.bg3Priority),
+      depth: cachedDepth(ppu.mode, ppu.bg3Priority, ppu.extBg),
+      seg: rows.segments[0]!,
       base: o.layer ?? 0,
       hide: o.hideLayers ?? 0,
       useSub: math.subScreen && math.layers !== 0,
     };
     this.composite(d);
     this.backdrop(d);
-    this.backgrounds(d);
-    this.sprites(d, o);
+    const used = this.spritePlanes(d, o);
+    // Backgrounds and sprites per run of rows with one BG mode (one run without HDMA
+    // 'mode' / 'bgRegs' writes).
+    for (const seg of rows.segments) {
+      d.seg = seg;
+      d.depth = cachedDepth(seg.mode, seg.bg3Priority, ppu.extBg);
+      this.backgrounds(d);
+      this.sprites(d, used);
+    }
   }
 
   // Composite: math, brightness, colour window, spans.
@@ -148,12 +163,11 @@ class SnesStageDraw {
     }
   }
 
-  // Draws `add` once per run of rows where the layer is on the same screens, with each
-  // screen's window.
+  // Draws `add` once per run of rows (inside d.seg) where the layer is on the same screens,
+  // with each screen's window.
   private perScreens(d: DrawState, bit: number, add: (o: object) => void): void {
     const { ppu, stage, rows, hide, useSub } = d;
     const W = ppu.width,
-      H = ppu.height,
       win = ppu.window,
       math = ppu.colorMath;
     const use = windowUse(win.layers[31 - Math.clz32(bit)]!);
@@ -161,10 +175,11 @@ class SnesStageDraw {
       subWin = win.sub & bit ? use : undefined;
     const on = (y: number) =>
       hide & bit ? 0 : (rows.main[y]! & bit ? 1 : 0) | (useSub && rows.sub[y]! & bit ? 2 : 0);
-    for (let y0 = 0; y0 < H;) {
+    const end = d.seg.y1;
+    for (let y0 = d.seg.y0; y0 < end;) {
       const s = on(y0);
       let y1 = y0 + 1;
-      while (y1 < H && on(y1) === s) y1++;
+      while (y1 < end && on(y1) === s) y1++;
       if (s) {
         stage.clip(0, y0, W, y1 - y0);
         const m = (math.layers & bit) !== 0;
@@ -181,8 +196,10 @@ class SnesStageDraw {
 
   // Backgrounds: one tilemap per BG the mode has, or the Mode 7 plane.
   private backgrounds(d: DrawState): void {
-    const { ppu, stage, rows, depth } = d;
-    const bpp = SNES_LAYER_BPP[ppu.mode];
+    const { ppu, stage, rows, depth, seg } = d;
+    const bpp = layerBpp(seg.mode, ppu.extBg);
+    // Direct color: BG1's 8bpp tiles take their colors from the pixel and palette bits.
+    const direct = ppu.directColor && bpp[0] === 8;
     const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
     for (let l = 0; l < 4; l++) {
       if (!bpp[l]) continue;
@@ -194,35 +211,53 @@ class SnesStageDraw {
         parallax: 0,
         mosaic: layer.mosaic ? mosaic : 1,
       };
-      if (ppu.mode === 7) {
-        this.mode7Layer(d, common);
+      if (seg.mode === 7) {
+        if (direct && l === 0) common.palette = this.directPalette(0);
+        if (direct && l === 0) common.paletteLines = undefined;
+        this.mode7Layer(d, common, l);
         continue;
       }
-      const tiles = this.vramTiles.bgTiles(ppu, layer.chars, bpp[l]!),
-        map = this.vramTiles.bgMap(ppu, l, bpp[l]!);
+      const tiles = this.vramTiles.bgTiles(ppu, seg.bg[l]!.chars, bpp[l]!);
       const front = depth[l * 2 + 1]!;
-      this.perScreens(d, 1 << l, (s) =>
-        stage.tilemap(tiles, map, {
-          ...common,
-          ...s,
-          paletteSize: bpp[l] === 2 ? 4 : bpp[l] === 4 ? 16 : 256,
-          paletteOffset: ppu.mode === 0 ? l * 32 : 0,
-          frontLayer: d.base + front,
-          lineScrollX: rows.scrollX[l],
-          lineScrollY: rows.scrollY[l],
-        }),
-      );
+      // One map, or with direct color one per palette-bit value (each its own palette).
+      for (const part of direct && l === 0 ? [0, 1, 2, 3, 4, 5, 6, 7] : [-1]) {
+        const map = this.vramTiles.bgMap(ppu, l, bpp[l]!, seg.bg[l]!.tilemap, part);
+        if (!map) continue;
+        const palette = part >= 0 ? this.directPalette(part) : common.palette;
+        this.perScreens(d, 1 << l, (s) =>
+          stage.tilemap(tiles, map, {
+            ...common,
+            ...s,
+            palette,
+            paletteLines: part >= 0 ? undefined : common.paletteLines,
+            paletteSize: bpp[l] === 2 ? 4 : bpp[l] === 4 ? 16 : 256,
+            paletteOffset: seg.mode === 0 ? l * 32 : 0,
+            frontLayer: d.base + front,
+            lineScrollX: rows.scrollX[l],
+            lineScrollY: rows.scrollY[l],
+          }),
+        );
+      }
     }
   }
 
-  // Mode 7: an affine tilemap of the 128x128 plane, the registers as its matrix.
-  private mode7Layer(d: DrawState, common: LayerCommon): void {
+  // Mode 7: an affine tilemap of the 128x128 plane, the registers as its matrix. BG2
+  // (EXTBG, l = 1) is the same plane twice: pixels with bit 7 clear at BG2's low depth,
+  // those with it set at its high depth.
+  private mode7Layer(d: DrawState, common: LayerCommon, l: number): void {
+    for (const ext of l === 0 ? ([0] as const) : ([1, 2] as const)) {
+      const layer = l === 0 ? common.layer : d.base + d.depth[2 + ext - 1]!;
+      this.mode7Plane(d, { ...common, layer }, l, ext);
+    }
+  }
+
+  private mode7Plane(d: DrawState, common: LayerCommon, l: number, ext: 0 | 1 | 2): void {
     const { ppu, stage, rows } = d;
     const m = ppu.mode7,
       cx = s13(m.centerX),
       cy = s13(m.centerY);
-    const plane = this.vramTiles.mode7Plane(ppu);
-    this.perScreens(d, 1, (s) =>
+    const plane = this.vramTiles.mode7Plane(ppu, ext);
+    this.perScreens(d, 1 << l, (s) =>
       stage.tilemap(plane.tiles, plane.map, {
         ...common,
         ...s,
@@ -247,8 +282,7 @@ class SnesStageDraw {
   }
 
   // Sprites: planes per priority and colour-math eligibility.
-  private sprites(d: DrawState, o: SnesStageOptions): void {
-    const used = this.spritePlanes(d, o);
+  private sprites(d: DrawState, used: boolean[]): void {
     for (let k = 0; k < 8; k++) {
       if (!used[k]) continue;
       const mathOk = (k & 1) === 1;
@@ -264,6 +298,17 @@ class SnesStageDraw {
         }),
       );
     }
+  }
+
+  // The 256 direct colors for palette bits `p`, made once.
+  private directPalette(p: number): Palette {
+    let pal = this.direct[p];
+    if (!pal) {
+      const colors = new Array<number>(256);
+      for (let v = 0; v < 256; v++) colors[v] = rgb555(directColor(v, p));
+      pal = this.direct[p] = new Palette(colors);
+    }
+    return pal;
   }
 
   // Picks the sprites line by line into the eight planes (priority x palettes 0-3 / 4-7).

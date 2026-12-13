@@ -51,17 +51,31 @@ function windowLine(
 }
 
 // One composed line: main and sub screen CGRAM indices, the main pixel's source layer and
-// the window bits.
+// the window bits. With direct color, mainDirect / subDirect hold 0x8000 | BGR555 where the
+// pixel's color does not come from CGRAM (0 elsewhere).
 type ComposedLine = {
   mainColor: Uint8Array;
   mainSource: Uint8Array;
   subColor: Uint8Array;
   win: Uint8Array;
+  mainDirect: Uint16Array;
+  subDirect: Uint16Array;
 };
+
+// Direct color: an 8bpp pixel value bbgggrrr and the tilemap entry's palette bits ppp
+// make the BGR555 color (r = rrr p0 0, g = ggg p1 0, b = bb p2 0 0).
+function directColor(v: number, p: number): number {
+  const r = ((v & 7) << 2) | ((p & 1) << 1),
+    g = (((v >> 3) & 7) << 2) | (p & 2),
+    b = ((v >> 6) << 3) | ((p & 4) << 0);
+  return r | (g << 5) | (b << 10);
+}
 
 // The per-line color math settings.
 type MathLine = {
   cgram: Uint16Array;
+  // mainDirect / subDirect are filled in for this line.
+  direct: boolean;
   fixed: number;
   bright: number;
   useSub: boolean;
@@ -74,7 +88,8 @@ type MathLine = {
 // pixel. Returns the BGR555 color.
 function mathPixel(line: ComposedLine, m: MathLine, x: number): number {
   const cgram = m.cgram;
-  let c = cgram[line.mainColor[x]!]!;
+  const md = m.direct ? line.mainDirect[x]! : 0;
+  let c = md ? md & 0x7fff : cgram[line.mainColor[x]!]!;
   const s = line.mainSource[x]!;
   const bit = s === BACK ? 32 : s === OBJ ? 16 : s === OBJ + 2 ? 0 : 1 << s;
   const inColor = (line.win[x]! & 32) !== 0;
@@ -83,7 +98,8 @@ function mathPixel(line: ComposedLine, m: MathLine, x: number): number {
   if (math.layers & bit && !(m.prevent !== 'never' && inColorMode(m.prevent, inColor))) {
     const subIndex = line.subColor[x]!;
     const subIsBackdrop = !m.useSub || subIndex === 0;
-    const other = m.useSub && subIndex ? cgram[subIndex]! : m.fixed;
+    const sd = m.direct ? line.subDirect[x]! : 0;
+    const other = m.useSub && subIndex ? (sd ? sd & 0x7fff : cgram[subIndex]!) : m.fixed;
     // Hardware: halving is skipped when the sub screen shows its backdrop.
     const half = math.half && !(m.useSub && subIsBackdrop);
     let r = c & 31,
@@ -171,6 +187,7 @@ function emitSolidLine(
 export {
   OBJ,
   BACK,
+  directColor,
   windowLine,
   ComposedLine,
   MathLine,

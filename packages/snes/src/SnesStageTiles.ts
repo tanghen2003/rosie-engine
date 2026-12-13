@@ -10,12 +10,12 @@ import {
   tileMap,
   tileAttr,
 } from '@rosie-engine/render2d';
-import { VirtualSnesPpu, mapEntries } from './VirtualSnesPpu.js';
+import { VirtualSnesPpu, mapEntries, layerMapAddress } from './VirtualSnesPpu.js';
 
 class SnesStageTiles {
   private readonly tiles = new Map<string, { revision: number; tiles: Tileset }>();
-  private readonly maps: (TileMap | null)[] = [null, null, null, null];
-  private mode7: { revision: number; tiles: Tileset; map: TileMap } | null = null;
+  private readonly maps = new Map<string, TileMap>();
+  private readonly mode7 = new Map<number, { revision: number; tiles: Tileset; map: TileMap }>();
 
   // The palette every decoded image refers to (the draw's CGRAM).
   constructor(private readonly palette: Palette) {}
@@ -51,8 +51,12 @@ class SnesStageTiles {
   }
 
   // A BG's map in 8x8 cells (16x16 tiles as four cells), kept while it is unchanged.
-  bgMap(ppu: VirtualSnesPpu, l: number, bpp: number): TileMap {
+  // `tilemap` is the map's word address (HDMA may move it); `part` 0..7 keeps only the
+  // cells with those palette bits (direct color draws each part with its own palette) and
+  // gives null when none has them.
+  bgMap(ppu: VirtualSnesPpu, l: number, bpp: number, tilemap: number, part = -1): TileMap | null {
     const layer = ppu.bg[l]!,
+      at = { tilemap, mapSize: layer.mapSize },
       big = layer.bigTiles ? 2 : 1;
     const [columns, rowsN] = mapEntries(layer.mapSize);
     const cw = columns * big,
@@ -60,9 +64,14 @@ class SnesStageTiles {
     const tiles = new Uint16Array(cw * ch),
       attrs = new Uint8Array(cw * ch);
     const vram = ppu.vram;
+    let any = part < 0;
     for (let row = 0; row < rowsN; row++)
       for (let col = 0; col < columns; col++) {
-        const e = vram[ppu.mapAddress(l, col, row)]!;
+        const e = vram[layerMapAddress(at, col, row)]!;
+        if (part >= 0) {
+          if (((e >> 10) & 7) !== part) continue;
+          any = true;
+        }
         const flipX = (e & 0x4000) !== 0,
           flipY = (e & 0x8000) !== 0;
         const a = tileAttr({
@@ -80,7 +89,9 @@ class SnesStageTiles {
             attrs[i] = a;
           }
       }
-    const m = this.maps[l];
+    if (!any) return null;
+    const key = `${l}:${tilemap}:${part}`;
+    const m = this.maps.get(key);
     if (
       m &&
       m.width === cw &&
@@ -89,23 +100,33 @@ class SnesStageTiles {
       m.attrs.every((v, i) => v === attrs[i])
     )
       return m;
-    return (this.maps[l] = tileMap(cw, ch, tiles, attrs));
+    const made = tileMap(cw, ch, tiles, attrs);
+    this.maps.set(key, made);
+    return made;
   }
 
   // The Mode 7 plane: 256 tiles of 8x8 (pixel bytes) and the 128x128 map (map bytes).
-  mode7Plane(ppu: VirtualSnesPpu): { tiles: Tileset; map: TileMap } {
-    if (this.mode7 && this.mode7.revision === ppu.revisions.vram) return this.mode7;
+  // `ext` (EXTBG's BG2): 1 keeps the pixels with bit 7 clear, 2 those with it set, both
+  // as their low seven bits.
+  mode7Plane(ppu: VirtualSnesPpu, ext: 0 | 1 | 2 = 0): { tiles: Tileset; map: TileMap } {
+    const hit = this.mode7.get(ext);
+    if (hit && hit.revision === ppu.revisions.vram) return hit;
     const vram = ppu.vram;
     const img = new IndexedImage(8, 8 * 256, undefined, { palette: this.palette });
-    for (let i = 0; i < 256 * 64; i++) img.indices[i] = vram[i]! >> 8;
-    const ids = new Uint16Array(128 * 128);
-    for (let i = 0; i < ids.length; i++) ids[i] = (vram[i]! & 0xff) + 1;
-    const plane = {
-      revision: ppu.revisions.vram,
-      tiles: tileset(img, 8),
-      map: tileMap(128, 128, ids),
-    };
-    this.mode7 = plane;
+    for (let i = 0; i < 256 * 64; i++) {
+      const v = vram[i]! >> 8;
+      img.indices[i] = ext === 0 ? v : (v >> 7) + 1 === ext ? v & 0x7f : 0;
+    }
+    // The map is the same for every `ext`: share it (one background layer, not three).
+    const other = [...this.mode7.values()].find((p) => p.revision === ppu.revisions.vram);
+    let map = other?.map;
+    if (!map) {
+      const ids = new Uint16Array(128 * 128);
+      for (let i = 0; i < ids.length; i++) ids[i] = (vram[i]! & 0xff) + 1;
+      map = tileMap(128, 128, ids);
+    }
+    const plane = { revision: ppu.revisions.vram, tiles: tileset(img, 8), map };
+    this.mode7.set(ext, plane);
     return plane;
   }
 }

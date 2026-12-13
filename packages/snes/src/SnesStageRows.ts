@@ -2,13 +2,23 @@
 // render2d translation): scroll, fixed colour, brightness, screens, Mode 7 matrices, window
 // spans, the backdrop colour and CGRAM changes.
 import { rgba } from '@rosie-engine/render2d';
-import { VirtualSnesPpu } from './VirtualSnesPpu.js';
+import { VirtualSnesPpu, BgMode } from './VirtualSnesPpu.js';
 import { expand5 } from './SnesColor.js';
 
 const rgb555 = (c: number) => rgba(expand5(c), expand5(c >> 5), expand5(c >> 10));
 
+// A run of rows with one BG mode and the same layer addresses (HDMA 'mode' / 'bgRegs').
+type RowSegment = {
+  y0: number;
+  y1: number;
+  mode: BgMode;
+  bg3Priority: boolean;
+  bg: { tilemap: number; chars: number }[];
+};
+
 // The registers HDMA can change, one value per picture row.
 type Rows = {
+  segments: RowSegment[];
   scrollX: Int32Array[];
   scrollY: Int32Array[];
   fixed: number[];
@@ -25,6 +35,7 @@ type Rows = {
 function stageRows(ppu: VirtualSnesPpu): Rows {
   const H = ppu.height;
   const r: Rows = {
+    segments: [],
     scrollX: [0, 1, 2, 3].map(() => new Int32Array(H)),
     scrollY: [0, 1, 2, 3].map(() => new Int32Array(H)),
     fixed: [],
@@ -48,6 +59,21 @@ function stageRows(ppu: VirtualSnesPpu): Rows {
   const matrices: [number, number, number, number][] = [];
   let h = 0,
     m7Changed = false;
+  let seg: RowSegment = {
+    y0: 0,
+    y1: H,
+    mode: ppu.mode,
+    bg3Priority: ppu.bg3Priority,
+    bg: ppu.bg.map((l) => ({ tilemap: l.tilemap, chars: l.chars })),
+  };
+  r.segments.push(seg);
+  // Starts a new segment at row y (or reuses the current one if it has no rows yet).
+  const split = (y: number) => {
+    if (seg.y0 === y) return;
+    seg.y1 = y;
+    seg = { ...seg, y0: y, y1: H, bg: seg.bg.map((b) => ({ ...b })) };
+    r.segments.push(seg);
+  };
   for (let y = 0; y < H; y++) {
     for (; h < hdma.length && hdma[h]!.line <= y; h++) {
       const w = hdma[h]!;
@@ -65,7 +91,15 @@ function stageRows(ppu: VirtualSnesPpu): Rows {
         if (w.index === 0) cg0 = w.color & 0x7fff;
       } else if (w.target === 'mainScreen') main = w.mask;
       else if (w.target === 'subScreen') sub = w.mask;
-      else spans[w.window] = { left: w.left, right: w.right };
+      else if (w.target === 'mode') {
+        split(y);
+        seg.mode = w.mode;
+        if (w.bg3Priority !== undefined) seg.bg3Priority = w.bg3Priority;
+      } else if (w.target === 'bgRegs') {
+        split(y);
+        if (w.tilemap !== undefined) seg.bg[w.bg]!.tilemap = w.tilemap;
+        if (w.chars !== undefined) seg.bg[w.bg]!.chars = w.chars;
+      } else spans[w.window] = { left: w.left, right: w.right };
     }
     for (let l = 0; l < 4; l++) {
       r.scrollX[l]![y] = scroll[l]![0]!;
@@ -84,4 +118,4 @@ function stageRows(ppu: VirtualSnesPpu): Rows {
   return r;
 }
 
-export { Rows, stageRows, rgb555 };
+export { RowSegment, Rows, stageRows, rgb555 };

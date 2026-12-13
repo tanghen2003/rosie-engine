@@ -154,6 +154,13 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   Plan: `docs/PLAN-nes-limits-demo.md`.
 - `scripts/demo-media.mjs`: per-game `every` and `delay` for animations, and
   `--only=<game>`.
+- snes (fidelity P1, `docs/PLAN-snes-fidelity.md`): direct color (`ppu.directColor`), EXTBG
+  (`ppu.extBg`, Mode 7's BG2 with per-pixel priority) and two HDMA targets, `'mode'` (BG
+  mode and BG3 priority from a line on) and `'bgRegs'` (a layer's tilemap / tile address).
+  All off by default; snapshots carry `directColor` / `extBg` only when on.
+  `snesDepthTable` takes an optional `extBg`; `layerMapAddress` is new. The render2d
+  translation draws all of them with the same pixels. Tests:
+  `tests/synthetic/snes-modes.test.mjs`.
 
 **Changed**
 
