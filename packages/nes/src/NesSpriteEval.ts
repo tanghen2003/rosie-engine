@@ -13,13 +13,15 @@
 // - The PPU evaluates the sprites of line y while it draws line y - 1, and sets the flag
 //   then: the line reported is the line that overflows (51 when line 50's evaluation finds
 //   a ninth sprite for line 51). Lines 1..height are evaluated (the hardware also evaluates
-//   for the line after the picture, so 240 at the default size). Nothing is evaluated when
-//   both background and sprites are off.
+//   for the line after the picture, so 240 at the default size). Nothing is evaluated for
+//   line y when both background and sprites are off on line y - 1, the line it happens
+//   during (with line writes, that line's mask).
 // - On a tall picture (a ROSIE extension) a sprite's Y has nine bits (oamYHigh); a byte the
 //   bug reads in place of Y gets that sprite's ninth bit too, so unused sprites (moved to
 //   511) stay off every line.
 // The flag is a result of the frame, like sprite-0 hit, not state: it is not in snapshots.
 import { VirtualPpu } from './VirtualPpu.js';
+import { PpuLineCursor } from './PpuLineWrites.js';
 
 type SpriteOverflowModel = 'hardware' | 'ideal';
 
@@ -31,10 +33,14 @@ function nesSpriteOverflow(
   model: SpriteOverflowModel = 'hardware',
 ): number | null {
   if (model !== 'hardware' && model !== 'ideal') throw new RangeError(`overflow model ${model}`);
-  const { mask, oam, oamYHigh } = ppu;
-  if (!mask.showBackground && !mask.showSprites) return null;
+  const { oam, oamYHigh } = ppu;
+  // The registers line by line; a cursor only when there are line writes.
+  const cursor = ppu.lineWrites.length ? new PpuLineCursor().start(ppu) : null,
+    mask = (cursor ?? ppu).mask;
   const h = ppu.control.spriteHeight;
   for (let y = 1; y <= ppu.height; y++) {
+    cursor?.advance(y - 1);
+    if (!mask.showBackground && !mask.showSprites) continue;
     // A sprite whose OAM Y is `v` covers lines v + 1 .. v + h.
     const on = (v: number) => y - 1 - v >= 0 && y - 1 - v < h;
     let n = 0,

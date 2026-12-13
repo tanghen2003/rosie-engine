@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/nes` 更接近 NES
 
-狀態（2026-12-13）：F1、F2 完成（分支 `nes-fidelity-f1`、`nes-fidelity-f2`）。
+狀態（2026-12-13）：F1–F3 完成（分支 `nes-fidelity-f1` 到 `f3`）。F3 的待決定照建議：palette 的 line write 不畫黑線。
 
 相關計劃：`PLAN-limits.md`（可選的硬體限制，預設等於硬體）、`PLAN-nes-limits-demo.md`（Firefly Night，讓人看到限制）、`PLAN-render2d.md`（render2d 的 NES 翻譯要和 `PpuRenderer` 像素相同）。SNES 和 poly 各有一份同類的計劃。
 

@@ -391,8 +391,14 @@ The mask's greyscale and colour emphasis bits (`mask.greyscale`, `mask.emphasis`
 every colour, backdrop included. The system palette may hold 64 colours (the emphasis sets
 are then derived, an approximation) or 512 (eight measured sets, used as they are).
 
-Not modelled: mid-scanline register changes, and mapper features (bank switching, IRQ).
-Splits are per scanline. The APU model holds commands, not waveforms.
+Mid-frame register changes are plain data from the start of a line, as games make them in
+the horizontal blank: scroll through `setScrollSplits`, and mask, pattern tables and palette
+through `setLineWrites` (the same shape as the SNES's `setHdma`, kept in snapshots). In
+render2d, colour line writes (palette, greyscale, emphasis) become `paletteLines`, which
+`STYLE_NES_STRICT` reports, so such a frame is outside STRICT; layer, clipping and pattern
+table writes stay inside it.
+
+Not modelled: changes in the middle of a line, and mapper features (bank switching, IRQ). The APU model holds commands, not waveforms.
 
 ### `@rosie-engine/snes`: virtual SNES hardware (experimental)
 

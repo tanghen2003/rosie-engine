@@ -24,7 +24,10 @@
 // - Sprites: on a wide picture X has ten bits (`oamXHigh`, 0..1023, so a negative X is off
 //   screen at the right of that range); on a tall one Y has nine (`oamYHigh`, 0..511).
 //   At 256x240 X and Y are one byte each, as on hardware.
+// Line writes: `setLineWrites` takes mask, pattern table and palette changes from the start
+// of a scanline, as plain data kept in snapshots (see PpuLineWrites).
 import { NesOamEntry } from './OamMemory.js';
+import { PpuLineWrite, checkLineWrites, paletteCell } from './PpuLineWrites.js';
 
 type NesMirroring = 'horizontal' | 'vertical' | 'single0' | 'single1' | 'four';
 
@@ -62,6 +65,8 @@ type PpuSnapshot = {
   scrollY: number;
   // Optional for snapshots taken before splits existed; missing means none.
   scrollSplits?: ScrollSplit[];
+  // Only present when there are line writes.
+  lineWrites?: PpuLineWrite[];
   // Only present for a bigger picture; missing means 256x240 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
@@ -93,11 +98,6 @@ const MIRROR_MAP: Record<NesMirroring, readonly [number, number, number, number]
 
 function wrap(v: number, size: number): number {
   return ((Math.trunc(v) % size) + size) % size;
-}
-
-function paletteCell(address: number): number {
-  const i = address & 31;
-  return (i & 0x13) === 0x10 ? i & 0x0f : i;
 }
 
 // The mask as snapshots hold it: greyscale and emphasis only when on, so snapshots of
@@ -151,6 +151,7 @@ class VirtualPpu {
   scrollX = 0;
   scrollY = 0;
   private splits: ScrollSplit[] = [];
+  private writes: PpuLineWrite[] = [];
   // Bumped on every change to that region; renderers can use them to skip work.
   readonly revisions = { chr: 0, vram: 0, palette: 0, oam: 0 };
 
@@ -343,6 +344,16 @@ class VirtualPpu {
     return { x, y };
   }
 
+  get lineWrites(): readonly PpuLineWrite[] {
+    return this.writes;
+  }
+
+  // Replaces the line writes: each from the start of its line (1..height-1, not
+  // decreasing) to the end of the frame. Pass [] to clear. They persist until replaced.
+  setLineWrites(writes: readonly PpuLineWrite[]): void {
+    this.writes = checkLineWrites(writes, this.height);
+  }
+
   snapshot(): PpuSnapshot {
     const s: PpuSnapshot = {
       chr: Array.from(this.chr),
@@ -356,7 +367,8 @@ class VirtualPpu {
       scrollY: this.scrollY,
       scrollSplits: this.splits.map((s) => ({ ...s })),
     };
-    // Left out at 256x240 so default snapshots (and their hashes) stay as they were.
+    // Left out when unused, so default snapshots (and their hashes) stay as they were.
+    if (this.writes.length) s.lineWrites = structuredClone(this.writes);
     if (this.wide) {
       s.width = this.width;
       s.oamXHigh = Array.from(this.oamXHigh);
@@ -394,6 +406,7 @@ class VirtualPpu {
     this.scrollX = s.scrollX;
     this.scrollY = s.scrollY;
     this.setScrollSplits(s.scrollSplits ?? []);
+    this.setLineWrites(s.lineWrites ?? []);
     this.revisions.chr++;
     this.revisions.vram++;
     this.revisions.palette++;

@@ -18,6 +18,7 @@ export * from './NesVramQueue.js';
 export * from './OamMemory.js';
 export * from './PaletteSetup.js';
 export * from './PpuDebugViews.js';
+export * from './PpuLineWrites.js';
 export * from './PpuRenderer.js';
 export * from './SheetRenderer.js';
 export * from './SpriteAtlas.js';
