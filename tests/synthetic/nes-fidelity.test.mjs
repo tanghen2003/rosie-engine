@@ -195,6 +195,7 @@ function lineScene(c) {
   bad([{ line: 9, target: 'palette', index: 32, value: 1 }], /index/);
   bad([{ line: 9, target: 'palette', index: 1, value: 64 }], /value/);
   bad([{ line: 9, target: 'scroll', x: 1 }], /target scroll/);
+  bad([{ line: 9, target: 'mask' }], /a mask write needs a mask/);
   eq(c.ppu.lineWrites.length, 2, 'a refused list leaves the old one');
 
   // Snapshots: only when there are writes; old snapshots have none.
@@ -239,6 +240,14 @@ function lineScene(c) {
     { line: 55, target: 'mask', mask: { showBackground: false, showSprites: false } },
   ]);
   eq(nesSpriteOverflow(ppu), 51, 'still on at line 51');
+  // Line y is evaluated during line y - 1, with that line's mask.
+  ppu.setLineWrites([
+    { line: 51, target: 'mask', mask: { showBackground: false, showSprites: false } },
+  ]);
+  eq(nesSpriteOverflow(ppu), 51, 'off from 51: line 51 was evaluated during 50');
+  ppu.mask.showBackground = ppu.mask.showSprites = false;
+  ppu.setLineWrites([{ line: 51, target: 'mask', mask: { showSprites: true } }]);
+  eq(nesSpriteOverflow(ppu), 52, 'on from 51: line 51 was evaluated while off');
 }
 
 console.log(`PASS NES fidelity (${checks} checks)`);
