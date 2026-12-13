@@ -164,7 +164,7 @@ const whole = renderSnesSong(SONG, FRAMES);
 // ---- web's PcmStreamSink drives it as a PcmSource (seconds back to frames) ----
 {
   const src = new SnesDspSource({ songs: { s: SONG } });
-  const sink = new PcmStreamSink(src, { createContext: () => null });
+  const sink = new PcmStreamSink(src, { fps: 600988 / 10000, createContext: () => null });
   sink.startMusic('s', 345 / (600988 / 10000));
   const n = 2000;
   const L = new Int16Array(n),

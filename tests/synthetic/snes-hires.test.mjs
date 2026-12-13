@@ -279,7 +279,10 @@ eq(STYLE_SNES_HIRES.resolution.sizes, [
   [512, 239],
   [512, 448],
   [512, 478],
+  [256, 448],
+  [256, 478],
 ]);
+new Stage(256, 478, STYLE_SNES_HIRES); // an interlace-only console
 eq([STYLE_SNES_HIRES.colorsPerTile.limit, STYLE_SNES_HIRES.backgroundLayers.limit], [16, 2]);
 new Stage(512, 448, STYLE_SNES_HIRES);
 throws(() => new Stage(256, 224, STYLE_SNES_HIRES), /256x224/);

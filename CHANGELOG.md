@@ -162,7 +162,8 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   or 1 with `hires`), `ppu.bgInterlace` (modes 5 / 6 read BG line 2y + field) and
   `ppu.objInterlace` (every other sprite row); all in snapshots only when set, `interlace`
   checked on restore. Tests: `tests/synthetic/snes-interlace.test.mjs`.
-- snes: `STYLE_SNES_HIRES` (512x224 / 239 / 448 / 478, 16 colors per tile, two backgrounds)
+- snes: `STYLE_SNES_HIRES` (512x224 / 239 / 448 / 478 and 256x448 / 478, 16 colors per tile,
+  two backgrounds)
   in `@rosie-engine/snes/render2d`; `SnesDspSource` implements core's `PcmSource`, so web's
   `PcmStreamSink` plays it.
 
