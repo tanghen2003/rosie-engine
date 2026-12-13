@@ -112,7 +112,7 @@ throws(() => polyTexture(3, 4, new Uint8Array(12), []), /powers of two/);
 throws(() => polyTexture(4, 3, new Uint8Array(12), []), /powers of two/);
 throws(() => polyTexture(0, 4, new Uint8Array(0), []), /powers of two/);
 throws(() => polyTexture(4, 4, new Uint8Array(15), []), /15 texels/);
-throws(() => polyTexture(4, 4, new Uint8Array(16), new Array(16).fill([0, 0, 0])), /at most 15/);
+throws(() => polyTexture(4, 4, new Uint8Array(16), new Array(256).fill([0, 0, 0])), /at most 255/);
 // A 4x4 checker of indexes 1 and 2, with index 0 (transparent) in one corner.
 const texels = new Uint8Array(16).map((_, i) => 1 + (((i >> 2) ^ i) & 1));
 texels[0] = 0;
@@ -269,7 +269,7 @@ eq([cam.position, cam.target], [new Vector3(0, -200, 0), new Vector3(0, 0, 0)]);
 cam.orbit(100, 0, 0, 200, 0, 1024); // level, looking east
 eq(cam.position, new Vector3(-100, 0, 0));
 const sc = new Scene();
-eq([sc.background, sc.ambient, sc.light, sc.fog], [0, [128, 128, 128], null, null]);
+eq([sc.background, sc.ambient, sc.lights, sc.fog], [0, [128, 128, 128], [], null]);
 
 // --- renderer ---
 const view = new Framebuffer15(64, 48);
@@ -331,11 +331,11 @@ eq(at(0, 0), 5);
 // Light: the top of a box in full light, its south face in ambient light only.
 const lit = new Scene().add(new Mesh(box, { color: [248, 248, 248] }));
 lit.ambient = [64, 64, 64];
-lit.light = { direction: [0, -5, 0], color: [64, 64, 64] };
+lit.lights = [{ direction: [0, -5, 0], color: [64, 64, 64] }];
 r.render(lit, new Camera({ focal: 64 }).orbit(0, 0, 0, 200, 512), view);
 const GREY = 15 | (15 << 5) | (15 << 10);
 eq([r.drawn, view.pixels.includes(0x7fff), view.pixels.includes(GREY)], [2, true, true]);
-lit.light = null; // ambient alone
+lit.lights = []; // ambient alone
 r.render(lit, look, view);
 eq(at(32, 24), GREY);
 // Corner colors blend (gouraud).
@@ -519,7 +519,7 @@ const screen = new PolyScreen(64, 48);
 const stage = new Scene();
 stage.background = rgb15(8, 8, 24);
 stage.ambient = [70, 70, 90];
-stage.light = { direction: [1, -3, -2], color: [60, 60, 50] };
+stage.lights = [{ direction: [1, -3, -2], color: [60, 60, 50] }];
 stage.fog = { near: 150, far: 260, color: [8, 8, 24] };
 const floorMesh = new Mesh(planeGeometry(128, 128, 16, 16), { map: tex, ground: true });
 const light = new Mesh(discGeometry(30, 8), { color: [40, 40, 20], blending: 'add', ground: true });

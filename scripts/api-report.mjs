@@ -90,6 +90,14 @@ const EXPERIMENTAL = new Set([
   'GridMap',
   'PixelFont',
   'PolyScreen',
+  'PolyTypes',
+  'PolySpans',
+  'PolyLighting',
+  'PolyClip',
+  'Draw2d',
+  'Animation',
+  'RenderTarget',
+  'PolyImport',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';

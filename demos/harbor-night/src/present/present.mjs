@@ -13,7 +13,7 @@ import { SUB } from '../content/tuning.mjs';
 const scene = new Scene();
 scene.background = rgb15(6, 8, 18);
 scene.ambient = [54, 63, 72];
-scene.light = { direction: [0, -3, -1], color: [44, 51, 58] };
+scene.lights = [{ direction: [0, -3, -1], color: [44, 51, 58] }];
 scene.fog = { near: 560, far: 1200, color: [6, 8, 18] };
 // Ground meshes draw in the order added: floors, then the cones and lights, then shadows.
 scene.add(level, watch, player, ...watchmen);

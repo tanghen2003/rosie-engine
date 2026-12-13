@@ -11,6 +11,13 @@ class Framebuffer15 {
   // Triangles drawn and pixels filled since the last clear.
   triangles = 0;
   filled = 0;
+  // Gouraud and shaded colors are dithered down to 5 bits unless this is off.
+  dither = true;
+  // The clip rectangle (x0, y0 inclusive, x1, y1 exclusive): drawing stops at its edges.
+  cx0 = 0;
+  cy0 = 0;
+  cx1: number;
+  cy1: number;
 
   constructor(
     readonly width: number,
@@ -19,6 +26,20 @@ class Framebuffer15 {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
       throw new RangeError(`framebuffer size ${width}x${height}`);
     this.pixels = new Uint16Array(width * height);
+    this.cx1 = width;
+    this.cy1 = height;
+  }
+
+  // Limits drawing to a w x h rectangle at (x, y), within the picture.
+  setClip(x: number, y: number, w: number, h: number): void {
+    this.cx0 = Math.max(0, x);
+    this.cy0 = Math.max(0, y);
+    this.cx1 = Math.max(this.cx0, Math.min(this.width, x + w));
+    this.cy1 = Math.max(this.cy0, Math.min(this.height, y + h));
+  }
+
+  resetClip(): void {
+    [this.cx0, this.cy0, this.cx1, this.cy1] = [0, 0, this.width, this.height];
   }
 
   // Fills the picture with one BGR555 color and resets the counts.
@@ -45,13 +66,12 @@ class Framebuffer15 {
     return out;
   }
 
-  // Fills a w x h rectangle with one color, clipped to the picture: bars and panels over
-  // the 3D picture.
+  // Fills a w x h rectangle with one color, clipped: bars and panels over the 3D picture.
   rect(x: number, y: number, w: number, h: number, color: number): void {
-    const x0 = Math.max(0, x),
-      x1 = Math.min(this.width, x + w);
+    const x0 = Math.max(this.cx0, x),
+      x1 = Math.min(this.cx1, x + w);
     if (x0 >= x1) return;
-    for (let yy = Math.max(0, y); yy < Math.min(this.height, y + h); yy++)
+    for (let yy = Math.max(this.cy0, y); yy < Math.min(this.cy1, y + h); yy++)
       this.pixels.fill(color, yy * this.width + x0, yy * this.width + x1);
   }
 

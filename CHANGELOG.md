@@ -18,6 +18,19 @@ breaking changes are listed under **Breaking**.
   `sightFan`) and `gridMesh`. Also `PixelFont` and `PolyScreen`. Harbor Night
   (`demos/harbor-night`) now draws and collides through it instead of its own copy.
   Tests: `tests/synthetic/poly.test.mjs`.
+- poly effects (`docs/PLAN-poly-effects.md`, P1 to P7): four semi-transparent mixes
+  (`blend`, `add`, `subtract`, `quarter`) for one-color, gouraud and textured faces, with
+  semi-transparent texels marked per color (`polyTexture(..., { semi })`); 256-color and
+  direct-color textures (`directTexture`) and texture windows (`subTexture`); `sprite` and
+  `line` for 2D; `Billboard`; corner normals (`Geometry.normals`, `computeVertexNormals`,
+  `cylinderGeometry`, `sphereGeometry`) and up to three lights (`Scene.lights`, which
+  replaces `Scene.light`); fog `mode: 'mix'` for textured faces; the renderer's
+  `near: 'drop' | 'clip' | 'subdivide'` and `render(..., { viewport })`; a clip rectangle
+  and a dither switch on `Framebuffer15`; `AnimationClip` keyframe tracks and
+  `Object3D.getObjectByName`; `RenderTarget`; `parseObj` and `quantizeTexture`. The
+  rasterizer's inner loops moved to `PolySpans`, lighting to `PolyLighting`, near-plane
+  cutting to `PolyClip`. Harbor Night draws the same pictures. Tests:
+  `tests/synthetic/poly-effects.test.mjs`.
 - `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
   state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
   and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget

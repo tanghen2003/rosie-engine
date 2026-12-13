@@ -1,57 +1,84 @@
 // Draws a Scene through a Camera into a Framebuffer15, the way a 32-bit console would:
 // - every corner is turned and moved in 4.12 integers and projected to whole pixels (the
 //   vertex wobble of the era);
-// - a face is dropped when it points away from the eye (unless double-sided), when any
-//   corner is nearer than the camera's `near` (no clipping) or when it is off the picture;
-// - faces are lit once from their normal (ambient plus one directional light), fogged per
-//   corner by depth, and drawn flat, gouraud or texture-shaded;
+// - a face is dropped when it points away from the eye (unless double-sided) or is off the
+//   picture; faces reaching in front of the camera's `near` are dropped, cut or split as
+//   the `near` option says (see PolyClip);
+// - faces are lit from their normal or from corner normals (see PolyLighting), fogged per
+//   corner by depth, and drawn flat, gouraud or textured, opaque or semi-transparent;
+// - billboards are camera-facing textured rectangles, sized by depth;
 // - ground meshes are drawn first in scene order; every other face goes into an ordering
 //   table by its average depth and is drawn far to near. There is no depth buffer.
+// A viewport limits the picture to a rectangle of the framebuffer (split screens, insets).
 import { fixedAtan2, isqrt } from '@rosie-engine/core';
 import { Mat3, mul, rotation } from './PolyMath.js';
 import { Framebuffer15 } from './Framebuffer15.js';
 import { OrderingTable } from './OrderingTable.js';
-import { PolyMode, PolyTexture, PolyVertex, triangle } from './PolyRaster.js';
-import { Color, Mesh, Object3D } from './Object3D.js';
-import { Face } from './Geometry.js';
+import { triangle } from './PolyRaster.js';
+import { PolyMode, PolyTexture, PolyVertex, SemiMode } from './PolyTypes.js';
+import { Billboard, Mesh, Object3D } from './Object3D.js';
+import {
+  CornerColor,
+  Lights,
+  billboardColor,
+  faceColors,
+  sceneLights,
+  turn,
+} from './PolyLighting.js';
+import { ViewCorner, clipNear, split } from './PolyClip.js';
 import { Camera, Scene } from './Scene.js';
 
-type Prim = [mode: PolyMode, a: PolyVertex, b: PolyVertex, c: PolyVertex, tex?: PolyTexture];
+type Prim = [
+  mode: PolyMode,
+  a: PolyVertex,
+  b: PolyVertex,
+  c: PolyVertex,
+  tex?: PolyTexture,
+  semi?: SemiMode,
+];
 // A point in view space and on the picture; z < 0 marks one nearer than `near`.
 type ScreenPoint = { x: number; y: number; z: number };
-type RendererOptions = { buckets?: number; zShift?: number };
+type NearMode = 'drop' | 'clip' | 'subdivide';
+type RendererOptions = {
+  buckets?: number;
+  zShift?: number;
+  near?: NearMode;
+  subdivideSize?: number; // pixels (default 64)
+  subdivideLevels?: number; // default 2
+};
+type Viewport = { x: number; y: number; w: number; h: number };
+type RenderOptions = { viewport?: Viewport };
+// How one face is drawn, decided once for all its pieces.
+type FaceDraw = { mode: PolyMode; tex?: PolyTexture; semi?: SemiMode; ground: boolean };
 
-const FULL: Color = [128, 128, 128];
-const clamp8 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
-
-// A vector scaled to length 4096 (4.12); the zero vector stays zero.
-function unit(v: readonly number[]): number[] {
-  const [x = 0, y = 0, z = 0] = v;
-  const len = isqrt(x * x + y * y + z * z);
-  return len
-    ? [Math.trunc((x * 4096) / len), Math.trunc((y * 4096) / len), Math.trunc((z * 4096) / len)]
-    : [0, 0, 0];
-}
+const NEAR_MODES: readonly NearMode[] = ['drop', 'clip', 'subdivide'];
 
 class PolyRenderer {
   readonly ot: OrderingTable<Prim>;
+  readonly nearMode: NearMode;
+  private readonly subSize: number;
+  private readonly subLevels: number;
   private readonly ground: Prim[] = [];
-  // Faces looked at and faces drawn in the last render.
+  // Faces looked at and faces (or billboards) drawn in the last render.
   faces = 0;
   drawn = 0;
   private view: Mat3 = rotation(0, 0, 0);
   private readonly eye = [0, 0, 0];
-  private width = 320;
-  private height = 240;
+  private vp: Viewport = { x: 0, y: 0, w: 320, h: 240 };
   private focal = 256;
   private near = 32;
 
   constructor(o: RendererOptions = {}) {
     this.ot = new OrderingTable(o.buckets ?? 1024, o.zShift ?? 2);
+    this.nearMode = o.near ?? 'drop';
+    if (!NEAR_MODES.includes(this.nearMode)) throw new RangeError(`near mode ${String(o.near)}`);
+    this.subSize = o.subdivideSize ?? 64;
+    this.subLevels = o.subdivideLevels ?? 2;
   }
 
-  // Aims at the camera for a picture of width x height (render does this itself).
-  setCamera(camera: Camera, width: number, height: number): void {
+  // Aims at the camera for a picture of width x height, or for a viewport (render does
+  // this itself).
+  setCamera(camera: Camera, width: number, height: number, viewport?: Viewport): void {
     const p = camera.position,
       t = camera.target;
     const dx = t.x - p.x,
@@ -61,71 +88,127 @@ class PolyRenderer {
       pitch = fixedAtan2(dy, isqrt(dx * dx + dz * dz));
     this.view = mul(rotation(pitch, 0, 0), rotation(0, -yaw, 0));
     [this.eye[0], this.eye[1], this.eye[2]] = [p.x, p.y, p.z];
-    [this.width, this.height, this.focal, this.near] = [width, height, camera.focal, camera.near];
+    this.vp = viewport ?? { x: 0, y: 0, w: width, h: height };
+    [this.focal, this.near] = [camera.focal, camera.near];
   }
 
-  // Where a world point lands on the picture of the last camera set; z < 0 when nearer than
-  // `near`. For things drawn over the picture (bars over heads, labels).
-  project(x: number, y: number, z: number): ScreenPoint {
+  // A world point in view space: x right, y down, z away from the eye.
+  private toView(x: number, y: number, z: number): number[] {
     const m = this.view,
       e = this.eye;
     const ex = x - e[0]!,
       ey = y - e[1]!,
       ez = z - e[2]!;
-    const vz = (m[6]! * ex + m[7]! * ey + m[8]! * ez) >> 12;
-    if (vz < this.near) return { x: 0, y: 0, z: -1 };
-    const vx = (m[0]! * ex + m[1]! * ey + m[2]! * ez) >> 12,
-      vy = (m[3]! * ex + m[4]! * ey + m[5]! * ez) >> 12;
+    return [
+      (m[0]! * ex + m[1]! * ey + m[2]! * ez) >> 12,
+      (m[3]! * ex + m[4]! * ey + m[5]! * ez) >> 12,
+      (m[6]! * ex + m[7]! * ey + m[8]! * ez) >> 12,
+    ];
+  }
+
+  private toScreen(vx: number, vy: number, vz: number): ScreenPoint {
+    const v = this.vp;
     return {
-      x: (this.width >> 1) + Math.trunc((vx * this.focal) / vz),
-      y: (this.height >> 1) + Math.trunc((vy * this.focal) / vz),
+      x: v.x + (v.w >> 1) + Math.trunc((vx * this.focal) / vz),
+      y: v.y + (v.h >> 1) + Math.trunc((vy * this.focal) / vz),
       z: vz,
     };
   }
 
-  render(scene: Scene, camera: Camera, fb: Framebuffer15): void {
-    this.setCamera(camera, fb.width, fb.height);
-    if (scene.background !== null) fb.clear(scene.background);
+  // Where a world point lands on the picture of the last camera set; z < 0 when nearer than
+  // `near`. For things drawn over the picture (bars over heads, labels).
+  project(x: number, y: number, z: number): ScreenPoint {
+    const [vx = 0, vy = 0, vz = 0] = this.toView(x, y, z);
+    return vz < this.near ? { x: 0, y: 0, z: -1 } : this.toScreen(vx, vy, vz);
+  }
+
+  render(scene: Scene, camera: Camera, fb: Framebuffer15, o: RenderOptions = {}): void {
+    const vp = o.viewport;
+    this.setCamera(camera, fb.width, fb.height, vp);
+    if (vp) fb.setClip(vp.x, vp.y, vp.w, vp.h);
+    if (scene.background !== null) {
+      if (vp) fb.rect(vp.x, vp.y, vp.w, vp.h, scene.background);
+      else fb.clear(scene.background);
+    }
     scene.updateWorld();
     this.ot.clear();
     this.ground.length = 0;
     this.faces = this.drawn = 0;
-    const light = scene.light ? unit(scene.light.direction) : null;
-    const walk = (o: Object3D): void => {
-      if (!o.visible) return;
-      if (o instanceof Mesh) this.addMesh(o, scene, light);
-      for (const c of o.children) walk(c);
+    const L = sceneLights(scene);
+    const walk = (n: Object3D): void => {
+      if (!n.visible) return;
+      if (n instanceof Mesh) this.addMesh(n, scene, L);
+      else if (n instanceof Billboard) this.addBillboard(n, scene);
+      for (const c of n.children) walk(c);
     };
     walk(scene);
-    for (const [mode, a, b, c, tex] of this.ground) triangle(fb, mode, a, b, c, tex);
-    this.ot.draw(([mode, a, b, c, tex]) => triangle(fb, mode, a, b, c, tex));
+    const draw = ([mode, a, b, c, tex, semi]: Prim) => triangle(fb, mode, a, b, c, tex, semi);
+    for (const p of this.ground) draw(p);
+    this.ot.draw(draw);
+    if (vp) fb.resetClip();
   }
 
-  // Turns, projects, culls, lights and files every face of one mesh.
-  private addMesh(mesh: Mesh, scene: Scene, light: number[] | null): void {
+  // Turns, culls, lights and files every face of one mesh.
+  private addMesh(mesh: Mesh, scene: Scene, L: Lights): void {
     const m = mesh.matrixWorld,
-      t = mesh.positionWorld;
-    const world = mesh.geometry.positions.map(([x = 0, y = 0, z = 0]) => [
+      t = mesh.positionWorld,
+      geo = mesh.geometry,
+      mat = mesh.material;
+    const world = geo.positions.map(([x = 0, y = 0, z = 0]) => [
       ((m[0]! * x + m[1]! * y + m[2]! * z) >> 12) + t[0]!,
       ((m[3]! * x + m[4]! * y + m[5]! * z) >> 12) + t[1]!,
       ((m[6]! * x + m[7]! * y + m[8]! * z) >> 12) + t[2]!,
     ]);
-    const screen = world.map((w) => this.project(w[0]!, w[1]!, w[2]!));
-    for (const f of mesh.geometry.faces) {
+    const view = world.map((w) => this.toView(w[0]!, w[1]!, w[2]!));
+    for (const f of geo.faces) {
       this.faces++;
-      const n = unit(f.normal),
-        wn = [
-          m[0]! * n[0]! + m[1]! * n[1]! + m[2]! * n[2]!,
-          m[3]! * n[0]! + m[4]! * n[1]! + m[5]! * n[2]!,
-          m[6]! * n[0]! + m[7]! * n[1]! + m[8]! * n[2]!,
-        ].map((v) => v >> 12);
-      const mat = mesh.material;
+      const wn = turn(m, f.normal);
       if (!mat.doubleSided && !mat.blending && !this.facesEye(wn, world[f.idx[0]!]!)) continue;
-      const pts = f.idx.map((i) => screen[i]!);
-      if (!this.onPicture(pts)) continue;
-      this.file(mesh, f, pts, this.colors(mesh, f, wn, pts, scene, light));
-      this.drawn++;
+      const vs = f.idx.map((i) => view[i]!);
+      const near = vs.some((v) => v[2]! < this.near);
+      if (near && this.nearMode === 'drop') continue;
+      if (!near && !this.onPicture(vs.map((v) => this.toScreen(v[0]!, v[1]!, v[2]!)))) continue;
+      const colors = faceColors(
+        mat,
+        geo,
+        m,
+        f,
+        wn,
+        vs.map((v) => v[2]!),
+        scene,
+        L,
+      );
+      const corners = vs.map((v, k) => corner(v, colors[k]!, f.uv, k));
+      if (this.emit(corners, faceDraw(mesh, colors), 0)) this.drawn++;
     }
+  }
+
+  // Projects a face's corners, cutting or splitting it first as the near mode says, and
+  // files its triangles. Whether anything was filed.
+  private emit(f: ViewCorner[], d: FaceDraw, level: number): boolean {
+    const deeper = this.nearMode === 'subdivide' && level < this.subLevels;
+    if (f.some((c) => c.z < this.near)) {
+      if (deeper) return this.emitAll(split(f), d, level + 1);
+      if (this.nearMode !== 'clip') return false;
+      f = clipNear(f, this.near);
+      if (f.length < 3) return false;
+    }
+    const pts = f.map((c) => this.toScreen(c.x, c.y, c.z));
+    if (deeper && f.length <= 4) {
+      const xs = pts.map((p) => p.x),
+        ys = pts.map((p) => p.y);
+      const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+      if (size > this.subSize) return this.emitAll(split(f), d, level + 1);
+    }
+    if (!this.onPicture(pts)) return false;
+    this.file(f, pts, d);
+    return true;
+  }
+
+  private emitAll(pieces: ViewCorner[][], d: FaceDraw, level: number): boolean {
+    let any = false;
+    for (const p of pieces) any = this.emit(p, d, level) || any;
+    return any;
   }
 
   // Whether a face with world normal n through point p faces the eye.
@@ -135,79 +218,95 @@ class PolyRenderer {
   }
 
   private onPicture(v: readonly ScreenPoint[]): boolean {
-    const W = this.width,
-      H = this.height;
-    if (v.some((q) => q.z < 0)) return false;
-    if (v.every((q) => q.x < 0) || v.every((q) => q.x >= W)) return false;
-    return !(v.every((q) => q.y < 0) || v.every((q) => q.y >= H));
+    const { x, y, w, h } = this.vp;
+    if (v.every((q) => q.x < x) || v.every((q) => q.x >= x + w)) return false;
+    return !(v.every((q) => q.y < y) || v.every((q) => q.y >= y + h));
   }
 
-  // The color of each corner: the material's (or the corner's) color times the face's
-  // light, then fog by the corner's depth.
-  private colors(
-    mesh: Mesh,
-    f: Face,
-    n: readonly number[],
-    pts: readonly ScreenPoint[],
-    scene: Scene,
-    light: number[] | null,
-  ): Color[] {
-    const mat = mesh.material;
-    if (mat.blending) return pts.map(() => mat.color ?? FULL);
-    const lit = mat.lit !== false;
-    let shade = FULL;
-    if (lit) {
-      const a = scene.ambient,
-        d = light
-          ? Math.max(0, (n[0]! * light[0]! + n[1]! * light[1]! + n[2]! * light[2]!) >> 12)
-          : 0,
-        c = scene.light?.color ?? FULL;
-      shade = [0, 1, 2].map((i) => a[i]! + ((d * c[i]!) >> 12));
-    }
-    const fog = lit ? scene.fog : null;
-    return pts.map((q, k) => {
-      const base = (mat.vertexColors && f.colors?.[k]) || mat.color || FULL;
-      let c = [0, 1, 2].map((i) => clamp8((base[i]! * shade[i]!) >> 7));
-      if (fog) {
-        const s = Math.min(
-          256,
-          Math.max(0, Math.trunc(((q.z - fog.near) * 256) / Math.max(1, fog.far - fog.near))),
-        );
-        c = mat.map
-          ? c.map((v) => (v * (256 - s)) >> 8)
-          : c.map((v, i) => v + (((fog.color[i]! - v) * s) >> 8));
-      }
-      return c;
-    });
-  }
-
-  // Splits a face into triangles and files them in the ground pass or the ordering table.
-  private file(mesh: Mesh, f: Face, pts: readonly ScreenPoint[], colors: readonly Color[]): void {
-    const mat = mesh.material;
-    const v: PolyVertex[] = pts.map((q, k) => {
-      const c = colors[k]!;
-      return {
-        x: q.x,
-        y: q.y,
-        r: c[0]!,
-        g: c[1]!,
-        b: c[2]!,
-        u: f.uv?.[k * 2] ?? 0,
-        v: f.uv?.[k * 2 + 1] ?? 0,
-      };
-    });
-    const same = colors.every(
-      (c) => c[0] === colors[0]![0] && c[1] === colors[0]![1] && c[2] === colors[0]![2],
-    );
-    const mode: PolyMode = mat.blending ?? (mat.map ? 'texture-shaded' : same ? 'flat' : 'gouraud');
-    const tris: Prim[] = [[mode, v[0]!, v[1]!, v[2]!, mat.map]];
-    if (v.length === 4) tris.push([mode, v[0]!, v[2]!, v[3]!, mat.map]);
-    if (mat.ground) this.ground.push(...tris);
+  // Splits a polygon into a fan of triangles and files them in the ground pass or the
+  // ordering table by their average depth.
+  private file(f: readonly ViewCorner[], pts: readonly ScreenPoint[], d: FaceDraw): void {
+    const v: PolyVertex[] = f.map((c, k) => ({ ...c, x: pts[k]!.x, y: pts[k]!.y }));
+    const tris: Prim[] = [];
+    for (let k = 1; k + 1 < v.length; k++)
+      tris.push([d.mode, v[0]!, v[k]!, v[k + 1]!, d.tex, d.semi]);
+    if (d.ground) this.ground.push(...tris);
     else {
       const z = Math.trunc(pts.reduce((s, q) => s + q.z, 0) / pts.length);
       for (const p of tris) this.ot.add(z, p);
     }
   }
+
+  // A camera-facing rectangle at the billboard's world position.
+  private addBillboard(bb: Billboard, scene: Scene): void {
+    this.faces++;
+    const t = bb.positionWorld;
+    const [vx = 0, vy = 0, vz = 0] = this.toView(t[0]!, t[1]!, t[2]!);
+    if (vz < this.near) return;
+    const p = this.toScreen(vx, vy, vz),
+      hw = Math.trunc((bb.width * this.focal) / (2 * vz)),
+      h = Math.trunc((bb.height * this.focal) / vz);
+    const top = bb.anchor === 'bottom' ? p.y - h : p.y - (h >> 1);
+    const [u = 0, v = 0, w = bb.texture.w, rh = bb.texture.h] = bb.region ?? [];
+    const col = billboardColor(bb.material, vz, scene);
+    const box = [
+      [p.x - hw, top, u, v],
+      [p.x + hw, top, u + w, v],
+      [p.x + hw, top + h, u + w, v + rh],
+      [p.x - hw, top + h, u, v + rh],
+    ];
+    const pts = box.map(([x = 0, y = 0]) => ({ x, y, z: vz }));
+    if (hw <= 0 || h <= 0 || !this.onPicture(pts)) return;
+    const f = box.map(([x = 0, y = 0, uu = 0, vv = 0]) => corner([x, y, vz], col, [uu, vv], 0));
+    const plain = !col.fog && col.c.every((c) => c === 128);
+    const mode: PolyMode = col.fog ? 'texture-fog' : plain ? 'texture' : 'texture-shaded';
+    this.file(f, pts, {
+      mode,
+      tex: bb.texture,
+      semi: bb.material.blending,
+      ground: !!bb.material.ground,
+    });
+    this.drawn++;
+  }
 }
 
-export { PolyRenderer, RendererOptions, ScreenPoint };
+// A view-space corner with its color, fog color and texture coordinates (pair k of uv).
+function corner(
+  v: readonly number[],
+  c: CornerColor,
+  uv: readonly number[] | undefined,
+  k: number,
+): ViewCorner {
+  return {
+    x: v[0]!,
+    y: v[1]!,
+    z: v[2]!,
+    r: c.c[0]!,
+    g: c.c[1]!,
+    b: c.c[2]!,
+    u: uv?.[k * 2] ?? 0,
+    v: uv?.[k * 2 + 1] ?? 0,
+    fr: c.fog?.[0] ?? 0,
+    fg: c.fog?.[1] ?? 0,
+    fb: c.fog?.[2] ?? 0,
+  };
+}
+
+// How a mesh's face is drawn: one-color semi-transparent, textured, flat or gouraud.
+function faceDraw(mesh: Mesh, colors: readonly CornerColor[]): FaceDraw {
+  const mat = mesh.material,
+    ground = !!mat.ground;
+  if (mat.blending && !mat.map && !mat.vertexColors) return { mode: mat.blending, ground };
+  if (mat.map)
+    return {
+      mode: colors.some((c) => c.fog) ? 'texture-fog' : 'texture-shaded',
+      tex: mat.map,
+      semi: mat.blending,
+      ground,
+    };
+  const a = colors[0]!.c;
+  const same = colors.every(({ c }) => c[0] === a[0] && c[1] === a[1] && c[2] === a[2]);
+  return { mode: same ? 'flat' : 'gouraud', semi: mat.blending, ground };
+}
+
+export { PolyRenderer, RendererOptions, RenderOptions, Viewport, NearMode, ScreenPoint };

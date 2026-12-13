@@ -113,13 +113,14 @@ class PixelFont {
   }
 }
 
-// An s x s block of one color, clipped to the picture.
+// An s x s block of one color, clipped to the framebuffer's clip rectangle.
 function block(fb: Framebuffer15, x: number, y: number, s: number, color: number): void {
   for (let j = 0; j < s; j++) {
     const yy = y + j;
-    if (yy < 0 || yy >= fb.height) continue;
+    if (yy < fb.cy0 || yy >= fb.cy1) continue;
     const row = yy * fb.width;
-    for (let i = 0; i < s; i++) if (x + i >= 0 && x + i < fb.width) fb.pixels[row + x + i] = color;
+    for (let i = 0; i < s; i++)
+      if (x + i >= fb.cx0 && x + i < fb.cx1) fb.pixels[row + x + i] = color;
   }
 }
 
