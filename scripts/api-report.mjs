@@ -129,6 +129,8 @@ const EXPERIMENTAL = new Set([
   'Draw2d',
   'Animation',
   'RenderTarget',
+  'PolyLimits',
+  'HardwareCheck',
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',

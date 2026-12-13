@@ -1,6 +1,8 @@
 # 計劃：把 poly 補成一台 32-bit 時代的 virtual console
 
-狀態（2026-12-13）：只有計劃，還沒動程式碼。
+狀態（2026-12-13）：
+
+- F1 完成（分支 `poly/f1-hardware-check`）：`HardwareCheck`、`PolyLimits`、`POLY_LIMITS_STRICT` / `POLY_LIMITS_LOOSE`。四個 demo 在 strict 下的量測（`node scripts/poly-hardware-report.mjs`）：Harbor Night 最多 505 個 primitive、填充 47 萬，沒有違規；Lantern Duel 最多 1,216 個，用了霧的 `mix`；Cinder Tide 填充最多 74 萬（16 幀超過預算；它 320 寬的背景 sprite 會在貼圖裡繞回，跟硬體 8 位元的 u 一樣，不算違規）；Moonlit Gallery 最多 6,001 個（展示用的壓力場景），各種違規都有，正好是它要展示的東西。預算維持每幀 3,000 個三角形當量、56 萬加權填充（待決事項 6 照此定案）。
 
 相關計劃：
 

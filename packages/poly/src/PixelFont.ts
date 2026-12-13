@@ -4,6 +4,7 @@
 // '#' (lit) and '.', rows separated by spaces, every glyph the same size; characters it
 // lacks draw as spaces.
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
+import { FILL_TEXTURE } from './PolyLimits.js';
 
 const FONT_3X5: Readonly<Record<string, string>> = {
   A: '.#. #.# ### #.# #.#',
@@ -120,6 +121,12 @@ class PixelFont {
           [color, 0],
         ])
       [...text].forEach((ch, k) => {
+        // For the hardware check, a glyph is one textured sprite.
+        const gx = left + k * step * s + off!,
+          gy = y + off!,
+          gw = this.width * s,
+          gh = this.height * s;
+        fb.meter?.sprite(gx, gy, gw, gh, FILL_TEXTURE, fb.clippedArea(gx, gy, gw, gh));
         (this.masks.get(ch) ?? this.masks.get(' ') ?? this.blank).forEach((bits, ry) => {
           for (let rx = 0; rx < this.width; rx++)
             if (bits & (top >> rx))

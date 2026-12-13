@@ -2,6 +2,8 @@
 // Import from the package name, not from internal files.
 export * from './PolyMath.js';
 export * from './Framebuffer15.js';
+export * from './PolyLimits.js';
+export * from './HardwareCheck.js';
 export * from './PolyTypes.js';
 export * from './PolySpans.js';
 export * from './PolyRaster.js';
