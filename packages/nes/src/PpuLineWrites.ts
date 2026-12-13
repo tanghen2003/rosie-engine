@@ -62,6 +62,8 @@ function paletteCell(index: number): number {
 function checkWrite(w: PpuLineWrite, at: string): PpuLineWrite {
   const fields = FIELDS[w.target];
   if (!fields) throw new RangeError(`${at}: target ${w.target}`);
+  if (w.target === 'mask' && (typeof w.mask !== 'object' || w.mask === null))
+    throw new RangeError(`${at}: a mask write needs a mask`);
   const src = (w.target === 'mask' ? w.mask : w) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(src)) {
