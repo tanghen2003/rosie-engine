@@ -764,7 +764,7 @@ type SnesSpriteLimit = boolean | number;
 declare function snesSpriteLine(ppu: VirtualSnesPpu, y: number, limits: {
     sprites: number;
     slivers: number;
-}, width: number, out: SnesSpriteLine, order?: SnesSpriteDropOrder): number;
+}, width: number, out: SnesSpriteLine, order?: SnesSpriteDropOrder, field?: number): number;
 ```
 
 ### SnesSpriteLine (experimental)
@@ -1014,6 +1014,9 @@ type SnesPpuSnapshot = {
     extBg?: boolean;
     hires?: boolean;
     pseudoHires?: boolean;
+    interlace?: boolean;
+    bgInterlace?: boolean;
+    objInterlace?: boolean;
     width?: number;
     oamXHigh?: number[];
     height?: number;
@@ -1054,6 +1057,9 @@ declare class VirtualSnesPpu {
     };
     readonly hires: boolean;
     pseudoHires: boolean;
+    readonly interlace: boolean;
+    bgInterlace: boolean;
+    objInterlace: boolean;
     constructor(options?: VirtualSnesPpuOptions);
     get wide(): boolean;
     get tall(): boolean;
@@ -1082,6 +1088,7 @@ type VirtualSnesPpuOptions = {
     width?: number;
     height?: number;
     hires?: boolean;
+    interlace?: boolean;
 };
 ```
 

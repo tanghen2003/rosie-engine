@@ -139,6 +139,11 @@ breaking changes are listed under **Breaking**.
   (snapshot only when set; `hires` too, checked on restore). A normal console shows the
   main half-pixels of modes 5 / 6. The render2d translation draws a hires PPU as the
   renderer's frame (one true-color image). Tests: `tests/synthetic/snes-hires.test.mjs`.
+- snes (fidelity P5): interlace. `VirtualSnesPpuOptions.interlace` / `SnesConsole({
+  interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAspect` 2,
+  or 1 with `hires`), `ppu.bgInterlace` (modes 5 / 6 read BG line 2y + field) and
+  `ppu.objInterlace` (every other sprite row); all in snapshots only when set, `interlace`
+  checked on restore. Tests: `tests/synthetic/snes-interlace.test.mjs`.
 
 **Changed**
 

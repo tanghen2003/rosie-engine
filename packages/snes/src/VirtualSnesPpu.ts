@@ -98,6 +98,9 @@ type SnesPpuSnapshot = {
   extBg?: boolean;
   hires?: boolean;
   pseudoHires?: boolean;
+  interlace?: boolean;
+  bgInterlace?: boolean;
+  objInterlace?: boolean;
   // Only present for a bigger picture; missing means 256x224 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
@@ -107,7 +110,14 @@ type SnesPpuSnapshot = {
 // `hires`: the picture is drawn 2 * width pixels wide (half-pixels): modes 5 and 6 and
 // pseudo hi-res interleave the sub screen (even half-pixels) and the main screen (odd);
 // other lines draw each pixel twice. Sprites, windows and mosaic stay in `width` units.
-type VirtualSnesPpuOptions = { width?: number; height?: number; hires?: boolean };
+// `interlace`: the picture is 2 * height lines tall, both fields woven together (line
+// 2y + f is field f's line y); see bgInterlace / objInterlace. HDMA lines are field lines.
+type VirtualSnesPpuOptions = {
+  width?: number;
+  height?: number;
+  hires?: boolean;
+  interlace?: boolean;
+};
 
 function checkInt(v: number, lo: number, hi: number, what: string) {
   if (!Number.isInteger(v) || v < lo || v > hi) throw new RangeError(`${what} ${v}`);
@@ -174,6 +184,14 @@ class VirtualSnesPpu {
   // Pseudo hi-res (SETINI bit 3): on a hires PPU, every mode interleaves sub and main
   // screen half-pixels. No effect on a PPU without `hires`.
   pseudoHires = false;
+  // Interlace output (fixed at construction, see VirtualSnesPpuOptions).
+  readonly interlace: boolean;
+  // Screen interlace (SETINI bit 0): on an interlace PPU, modes 5 and 6 read BG line
+  // 2y + field, doubling their vertical resolution. Other modes draw each line twice.
+  bgInterlace = false;
+  // OBJ interlace (SETINI bit 1): each line shows every other sprite row (field 0 on a PPU
+  // without `interlace`), so sprites look half as tall.
+  objInterlace = false;
 
   constructor(options: VirtualSnesPpuOptions = {}) {
     const width = options.width ?? SNES_WIDTH,
@@ -189,6 +207,7 @@ class VirtualSnesPpu {
     this.width = width;
     this.height = height;
     this.hires = options.hires ?? false;
+    this.interlace = options.interlace ?? false;
     hideAll(this.oam, this.oamXHigh, this.oamYHigh, this);
   }
 
@@ -340,6 +359,9 @@ class VirtualSnesPpu {
     }
     if (this.hires) s.hires = true;
     if (this.pseudoHires) s.pseudoHires = true;
+    if (this.interlace) s.interlace = true;
+    if (this.bgInterlace) s.bgInterlace = true;
+    if (this.objInterlace) s.objInterlace = true;
     if (this.tall) {
       s.height = this.height;
       s.oamYHigh = Array.from(this.oamYHigh);
@@ -359,6 +381,10 @@ class VirtualSnesPpu {
     if ((s.hires ?? false) !== this.hires)
       throw new RangeError(
         `SNES PPU snapshot is ${s.hires ? '' : 'not '}hi-res, this PPU is${this.hires ? '' : ' not'}`,
+      );
+    if ((s.interlace ?? false) !== this.interlace)
+      throw new RangeError(
+        `SNES PPU snapshot is ${s.interlace ? '' : 'not '}interlaced, this PPU is${this.interlace ? '' : ' not'}`,
       );
     if ((this.wide && s.oamXHigh?.length !== 128) || (this.tall && s.oamYHigh?.length !== 128))
       throw new RangeError('invalid SNES PPU snapshot');
@@ -385,6 +411,8 @@ class VirtualSnesPpu {
     this.directColor = s.directColor ?? false;
     this.extBg = s.extBg ?? false;
     this.pseudoHires = s.pseudoHires ?? false;
+    this.bgInterlace = s.bgInterlace ?? false;
+    this.objInterlace = s.objInterlace ?? false;
     this.mosaicSize = s.mosaicSize;
     Object.assign(this.mode7, s.mode7);
     const win = structuredClone(s.window ?? newWindowRegs());

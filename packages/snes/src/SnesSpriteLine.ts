@@ -65,10 +65,22 @@ function visibleSlivers(left: number, size: number, width: number): number {
   return n;
 }
 
+// The row of sprite i that line y shows (Y wraps at 256, or 512 on a tall picture). With
+// OBJ interlace each line shows every other row, from field `field` (0 or 1), so sprites
+// look half as tall on the woven frame.
+function spriteRow(ppu: VirtualSnesPpu, i: number, y: number, field: number): number {
+  const r = (y - ppu.spriteY(i)) & (ppu.tall ? 511 : 255);
+  return ppu.objInterlace ? r * 2 + field : r;
+}
+
 // Lists the sprites on line y in evaluation order into out.list; returns how many.
-function evaluateLine(ppu: VirtualSnesPpu, y: number, width: number, list: Int16Array): number {
-  // Sprite Y wraps at 256, or 512 on a tall picture.
-  const yWrap = ppu.tall ? 511 : 255;
+function evaluateLine(
+  ppu: VirtualSnesPpu,
+  y: number,
+  width: number,
+  list: Int16Array,
+  field: number,
+): number {
   const first = (ppu.obj.firstSprite ?? 0) & 127;
   let count = 0;
   for (let k = 0; k < 128; k++) {
@@ -76,7 +88,7 @@ function evaluateLine(ppu: VirtualSnesPpu, y: number, width: number, list: Int16
     const size = spriteSizeOf(ppu, i);
     const left = ppu.spriteX(i);
     if (left <= -size || left >= width) continue;
-    if (((y - ppu.spriteY(i)) & yWrap) >= size) continue;
+    if (spriteRow(ppu, i, y, field) >= size) continue;
     list[count++] = i;
   }
   return count;
@@ -112,10 +124,11 @@ function snesSpriteLine(
   width: number,
   out: SnesSpriteLine,
   order: SnesSpriteDropOrder = 'rosie',
+  field = 0,
 ): number {
   out.index.fill(0);
   out.owner.fill(-1);
-  const found = evaluateLine(ppu, y, width, out.list);
+  const found = evaluateLine(ppu, y, width, out.list, field);
   // The hardware flags: 32 sprites, 34 slivers among them.
   let slivers = 0;
   for (let k = 0; k < Math.min(found, 32); k++) {
@@ -129,7 +142,8 @@ function snesSpriteLine(
   const count = Math.min(found, limits.sprites);
   const budget = limits.slivers === Infinity ? 255 * 128 : limits.slivers;
   const dropped = found - count + shareSlivers(ppu, out, count, budget, width, order);
-  for (let k = 0; k < count; k++) drawSprite(ppu, y, out.list[k]!, out.allow[k]!, width, out);
+  for (let k = 0; k < count; k++)
+    drawSprite(ppu, y, out.list[k]!, out.allow[k]!, width, out, field);
   return dropped;
 }
 
@@ -142,6 +156,7 @@ function drawSprite(
   allow: number,
   width: number,
   out: SnesSpriteLine,
+  field: number,
 ): void {
   const oam = ppu.oam,
     ix = out.index,
@@ -152,7 +167,7 @@ function drawSprite(
   const attr = oam[i * 4 + 3]!;
   const name = oam[i * 4 + 2]!;
   const base = attr & 1 ? ppu.obj.chars + (ppu.obj.gap + 1) * 0x1000 : ppu.obj.chars;
-  let r = (y - ppu.spriteY(i)) & (ppu.tall ? 511 : 255);
+  let r = spriteRow(ppu, i, y, field);
   if (attr & 0x80) r = size - 1 - r;
   const pal = 128 + ((attr >> 1) & 7) * 16;
   const prio = (attr >> 4) & 3;

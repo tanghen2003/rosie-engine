@@ -125,8 +125,9 @@ class SnesRenderer {
   render(ppu: VirtualSnesPpu, out: Uint8ClampedArray, options: SnesRenderOptions = {}): void {
     const width = ppu.width,
       height = ppu.height;
-    const outW = ppu.hires ? width * 2 : width;
-    if (out.length < outW * height * 4) throw new RangeError('output too small');
+    const outW = ppu.hires ? width * 2 : width,
+      outH = ppu.interlace ? height * 2 : height;
+    if (out.length < outW * outH * 4) throw new RangeError('output too small');
     this.droppedSprites = 0;
     resetSnesSpriteFlags(this.spriteFlags, height);
     this.cgram.set(ppu.cgram);
@@ -136,7 +137,7 @@ class SnesRenderer {
       out,
       words:
         out.byteOffset % 4 === 0
-          ? new Uint32Array(out.buffer, out.byteOffset, outW * height)
+          ? new Uint32Array(out.buffer, out.byteOffset, outW * outH)
           : undefined,
       colors: options.colors,
       outW,
@@ -149,14 +150,25 @@ class SnesRenderer {
     };
     for (let y = 0; y < height; y++) {
       applyHdma(ppu, y, f.regs, this.cgram);
+      const row = (ppu.interlace ? y * 2 : y) * outW;
       if (ppu.forceBlank || f.regs.bright === 0)
-        emitSolidLine(out, f.words, y * outW, outW, 0, f.colors);
-      else this.drawLine(f, y);
+        emitSolidLine(out, f.words, row, outW, 0, f.colors);
+      else this.drawLine(f, y, 0, row);
+      if (!ppu.interlace) continue;
+      // Interlace: field 1 is drawn when it differs, else line 2y is copied.
+      const hiMode = f.regs.mode === 5 || f.regs.mode === 6;
+      if (!ppu.forceBlank && f.regs.bright && ((ppu.bgInterlace && hiMode) || ppu.objInterlace))
+        this.drawLine(f, y, 1, row + outW);
+      else {
+        out.copyWithin((row + outW) * 4, row * 4, (row + outW) * 4);
+        f.colors?.copyWithin(row + outW, row, row + outW);
+      }
     }
   }
 
-  // One visible line: backgrounds, sprites, windows, both screens, then output.
-  private drawLine(f: FrameState, y: number): void {
+  // One visible line of field `field` (output row `row`): backgrounds, sprites, windows,
+  // both screens, then output. Sprite counts and flags come from field 0.
+  private drawLine(f: FrameState, y: number, field: number, row: number): void {
     const { ppu, regs, hide } = f;
     const width = ppu.width,
       math = ppu.colorMath,
@@ -171,14 +183,16 @@ class SnesRenderer {
     const useSub = math.subScreen && math.layers !== 0;
     const depth = cachedDepth(regs.mode, regs.bg3Priority, ppu.extBg);
     const bpp = layerBpp(regs.mode, ppu.extBg);
-    drawBgLine(ppu, y, shown, bpp, f.mosaic, regs, width, this.bg);
+    // Modes 5 / 6 with screen interlace read BG line 2y + field.
+    const bgY = hiMode && ppu.interlace && ppu.bgInterlace ? y * 2 + field : y;
+    drawBgLine(ppu, bgY, shown, bpp, f.mosaic, regs, width, this.bg);
     // Direct color applies to BG1 when it has 8bpp tiles (mode 3, Mode 7).
     const direct = ppu.directColor && bpp[0] === 8;
     const objShown = (shown & 16) !== 0;
     if ((main | sub) & 16) {
-      const dropped = snesSpriteLine(ppu, y, f.limits, width, this.obj, f.order);
-      if (objShown) this.droppedSprites += dropped;
-      setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
+      const dropped = snesSpriteLine(ppu, y, f.limits, width, this.obj, f.order, field);
+      if (objShown && !field) this.droppedSprites += dropped;
+      if (!field) setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
     }
     if (f.windowsUsed) windowLine(winRegs, regs.spans, width, line.win);
     else line.win.fill(0);
@@ -218,7 +232,6 @@ class SnesRenderer {
       clip: winRegs.clip,
       prevent: winRegs.prevent,
     };
-    const row = y * f.outW;
     if (!ppu.hires && !hiMode) {
       emitMathLine(f.out, f.words, row, width, line, m, f.colors);
       return;
