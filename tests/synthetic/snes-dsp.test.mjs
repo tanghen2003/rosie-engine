@@ -337,7 +337,18 @@ function passage(dsp, left, right, from, to) {
   e3.regs.fir = [127, 127, 127, 127, 127, 127, 127, 127];
   const aram3 = new Uint8Array(0x10000);
   for (let t = 0; t < 12; t++) e3.step(aram3, 30000, 0, out);
-  eq(e3.firLeft, 32767, 'FIR output clamps');
+  {
+    // Taps 0..6 wrap at 16 bits, tap 7 is added with clamping, the low bit is cleared.
+    const { hist, at } = e3.snapshot();
+    let w = 0;
+    for (let i = 0; i < 7; i++) w += (hist[((at + 1 + i) & 7) * 2] * 127) >> 6;
+    w = ((w << 16) >> 16) + ((hist[at * 2] * 127) >> 6);
+    const want = Math.max(-32768, Math.min(32767, w)) & ~1;
+    let plain = 0;
+    for (let i = 0; i < 8; i++) plain += (hist[((at + 1 + i) & 7) * 2] * 127) >> 6;
+    ok(Math.max(-32768, Math.min(32767, plain)) !== e3.firLeft, 'the wrap changes the result');
+    eq(e3.firLeft, want, 'FIR: seven taps wrap, the eighth clamps');
+  }
   // Writes off: audio RAM is left alone.
   const e4 = new SnesEcho();
   Object.assign(e4.regs, { start: 0x10, delay: 2, volLeft: 127 });
@@ -451,6 +462,28 @@ function passage(dsp, left, right, from, to) {
   eq(endAt(false, 2), endAt(false, 0), 'no modulation from a silent voice');
   ok(endAt(true, 2) !== endAt(true, 0), 'modulation changes the pitch');
   eq(endAt(true, 1), endAt(true, 0), 'voice 0 cannot be modulated');
+}
+{
+  // Modulation can take the pitch past 0x3fff (up to twice it): voice 1 at 0x3fff, keyed
+  // on while voice 0's output is high, ends sooner when modulated.
+  const endAt = (pmon) => {
+    const dsp = dspWithSamples();
+    dsp.pitchMod = pmon;
+    Object.assign(dsp.voices[0].regs, { sample: 0, pitch: 0x0400 });
+    Object.assign(dsp.voices[1].regs, { sample: 1, pitch: 0x3fff });
+    const L = new Int16Array(16),
+      R = new Int16Array(16);
+    dsp.keyOn(1);
+    dsp.render(L, R, 16);
+    ok(dsp.voices[0].out > 4096, 'voice 0 is loud');
+    dsp.keyOn(2);
+    for (let t = 1; t < 20; t++) {
+      dsp.render(L, R, 1);
+      if (dsp.endx & 2) return t;
+    }
+    return -1;
+  };
+  ok(endAt(2) < endAt(0), 'modulated pitch above 0x3fff');
 }
 
 // ---- samples per video frame ----

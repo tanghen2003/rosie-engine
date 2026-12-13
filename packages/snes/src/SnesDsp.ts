@@ -1,7 +1,8 @@
 // A model of the SNES sound DSP: eight voices playing BRR samples from 64 KiB of audio RAM,
 // each with pitch, four-tap interpolation, an ADSR or GAIN envelope and a stereo volume,
-// mixed at 32 kHz into 16-bit stereo, with noise, pitch modulation and an echo (SnesEcho). Integer maths only: the same registers and RAM give
-// the same samples on every machine, so the output can be hashed in tests.
+// mixed at 32 kHz into 16-bit stereo (clamped after each voice, as on hardware), with
+// noise, pitch modulation and an echo (SnesEcho). Integer maths only: the same registers
+// and RAM give the same samples on every machine, so the output can be hashed in tests.
 //
 // This is not the SPC700: nothing runs a sound program. A sequencer (or a test) writes the
 // registers, here plain fields (`voices[i].regs`, `mainLeft`, `dir`, ...), between calls
@@ -99,6 +100,12 @@ class SnesDsp {
     };
   }
 
+  // Loop address of sample `n` (sampleAddress without the object, for the sample loop).
+  private loopAddress(n: number): number {
+    const at = this.dir * 0x100 + (n & 0xff) * 4 + 2;
+    return this.aram[at & 0xffff]! | (this.aram[(at + 1) & 0xffff]! << 8);
+  }
+
   // KON: starts the voices in `mask` from their sample's start.
   keyOn(mask: number): void {
     for (let i = 0; i < 8; i++)
@@ -143,16 +150,16 @@ class SnesDsp {
         if (this.muteVoices & (1 << i)) continue;
         const vl = (o * v.regs.volLeft) >> 7,
           vr = (o * v.regs.volRight) >> 7;
-        l += vl;
-        r += vr;
+        l = clamp16(l + vl);
+        r = clamp16(r + vr);
         if (this.echoOn & (1 << i)) {
-          el += vl;
-          er += vr;
+          el = clamp16(el + vl);
+          er = clamp16(er + vr);
         }
       }
-      this.echo.step(this.aram, clamp16(el), clamp16(er), this.echoOut);
-      l = clamp16(clamp16((clamp16(l) * this.mainLeft) >> 7) + this.echoOut[0]!);
-      r = clamp16(clamp16((clamp16(r) * this.mainRight) >> 7) + this.echoOut[1]!);
+      this.echo.step(this.aram, el, er, this.echoOut);
+      l = clamp16(clamp16((l * this.mainLeft) >> 7) + this.echoOut[0]!);
+      r = clamp16(clamp16((r * this.mainRight) >> 7) + this.echoOut[1]!);
       left[offset + k] = this.mute ? 0 : l;
       right[offset + k] = this.mute ? 0 : r;
       this.tick++;
@@ -168,13 +175,10 @@ class SnesDsp {
     v.envelope.step(regs.adsr1, regs.adsr2, regs.gain, this.tick);
     if (v.envelope.mode === 'release' && v.envelope.level === 0) v.on = false;
     let pitch = regs.pitch & 0x3fff;
-    // Pitch modulation by the previous voice's output (this sample's).
-    if (i > 0 && this.pitchMod & (1 << i))
-      pitch = Math.max(
-        0,
-        Math.min(0x3fff, pitch + (((this.voices[i - 1]!.out >> 5) * pitch) >> 10)),
-      );
-    const ended = v.advance(this.aram, pitch, this.sampleAddress(regs.sample).loop);
+    // Pitch modulation by the previous voice's output (this sample's): up to twice the
+    // pitch (0..0x7ffe), not clamped to 14 bits.
+    if (i > 0 && this.pitchMod & (1 << i)) pitch += ((this.voices[i - 1]!.out >> 5) * pitch) >> 10;
+    const ended = v.advance(this.aram, pitch, this.loopAddress(regs.sample));
     if (ended) this.endx |= 1 << i;
     return o;
   }
