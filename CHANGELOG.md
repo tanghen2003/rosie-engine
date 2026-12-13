@@ -326,6 +326,11 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   remainder. Controllers 7, 10, 11, 120, 121 and 123; the sustain pedal is left out.
   `readSeq` reads SEQ files (loop marks from controller 99 values 20 and 30; SEP files are
   not read). `tonePitch` and `toneVolume` are the integer arithmetic it uses.
+- poly: `readVab` reads VAB instrument files (header and body together or apart) into a
+  `SpuBank` and its samples, named by `name(n)`: tones keep their key range, center key,
+  fine tune, upward bend range and reverb flag; volume and pan combine the tone's, the
+  program's and the bank's; envelopes go through `adsrFromRegisters`. Vibrato, portamento
+  and priorities are left out.
 - poly: `VirtualSpu.setPitch` and `setVolume` change a sounding voice from the current
   frame on. A pitch change records where it happened (`SpuVoice.seg`), so the sample
   position carries on without a jump in the mixer and in the end of a sound that does not

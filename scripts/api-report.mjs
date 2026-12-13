@@ -140,6 +140,7 @@ const EXPERIMENTAL = new Set([
   'SpuSong',
   'SpuSequencer',
   'SpuSeqFile',
+  'SpuVabFile',
   'VramImport',
   'VirtualSpu',
   'SpuReverb',
