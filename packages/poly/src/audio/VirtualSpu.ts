@@ -282,10 +282,10 @@ class VirtualSpu {
 function voiceOf(sound: string, o: SpuPlayOptions, frame: number, order: number): SpuVoice {
   const pitch = o.pitch ?? 4096;
   if (!Number.isInteger(pitch) || pitch < 1 || pitch > 16383)
-    throw new RangeError(`pitch ${pitch}`);
+    throw new RangeError(`pitch ${pitch}: an integer 1..16383 (4096 = as recorded)`);
   const vol = typeof o.volume === 'number' ? [o.volume, o.volume] : (o.volume ?? [128, 128]);
   if (vol.length !== 2 || vol.some((x) => !Number.isInteger(x) || x < 0 || x > 128))
-    throw new RangeError(`volume ${String(vol)}`);
+    throw new RangeError(`volume ${String(vol)}: one or two integers 0..128 (128 = full)`);
   const adsr = { ...(o.adsr ?? ADSR_HOLD) };
   checkAdsr(adsr);
   return {

@@ -598,6 +598,13 @@ slowed), the geometry coprocessor's other registers and flags, the GPU's command
 its timing, texture cache stalls, interlaced output, the CD drive and streamed audio, and
 the sound unit's own reverb program and noise generator (poly's reverb is its own design).
 
+poly draws in software only: there is no WebGL backend as render2d has `StageGl`. On a
+recent laptop a busy 2D frame of the era (about 800 16 x 16 sprites, up to 340 of them
+semi-transparent, at 320 x 240) takes 1–2 ms to draw and convert to RGBA; with the CPU
+slowed six times in Chrome's tools, about 13 ms, so slow phones are the first limit.
+For 2D games, `TileLayer2d` draws tile backgrounds and `GridMap` answers tile collision and
+lines of sight; following the player with the camera is the game's.
+
 ## Where the line is
 
 The engine provides mechanisms. Each game supplies its own content and rules:

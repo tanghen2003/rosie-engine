@@ -8,6 +8,9 @@
 // before it (one of five integer filters, in 64ths), clamped to 16 bits. Decoding is
 // integer only, so every engine hears the same samples. encodeAdpcm picks, per block, the
 // filter and shift with the least squared error; it is deterministic too.
+// The layout (filters, flags, nibble order) is the one the era's sound chips used, so
+// samples already in that format load as they are, without encodeAdpcm, when every block
+// has a shift of 0..12 and a filter of 0..4 (VirtualSpu.load refuses other headers).
 
 const ADPCM_BLOCK_BYTES = 16,
   ADPCM_BLOCK_SAMPLES = 28,

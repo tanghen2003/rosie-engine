@@ -151,7 +151,7 @@ function flat(n, level = 4096, loop = false) {
   eq(spu.play('hum', { voice: 7 }), 7);
   throws(() => spu.play('hum', { voice: 24 }), /voice 24/);
   throws(() => spu.play('hum', { pitch: 0 }), /pitch 0/);
-  throws(() => spu.play('hum', { volume: 129 }), /volume 129/);
+  throws(() => spu.play('hum', { volume: 129 }), /volume 129,129: one or two integers 0\.\.128/);
   // A looping voice lasts until released, then for its release.
   spu.stop(7);
   eq(spu.voices[7], null);

@@ -326,6 +326,12 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   uses it. The README's Stability section now sorts the packages into a primary tier
   (core, nes, web) and extensions (snes, render2d, poly, experimental as a whole) and says
   when a module becomes stable.
+- poly: `VirtualSpu.play` names the allowed range when it refuses a pitch or a volume
+  (`volume 16383,16383: one or two integers 0..128 (128 = full)`). Comments now say that
+  a hand-written `PolyTexture` needs `shift`, that textures may share one `clut` array for
+  color cycling, and that block ADPCM data in the era's own layout loads without
+  `encodeAdpcm`; core's `fixedAtan2` shows how to round to N directions. The README says
+  poly draws in software only, with measured costs.
 
 ## 0.15.0
 
