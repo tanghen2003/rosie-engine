@@ -7,6 +7,17 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
+  of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
+  (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,
+  `planeGeometry`, `fanGeometry`, `discGeometry`), `Scene` (ambient and directional light,
+  depth fog), `Camera` (`lookAt`, `orbit`) and `PolyRenderer` (4.12 transforms, whole-pixel
+  projection, culling, face lighting, fog, an ordering table instead of a depth buffer).
+  Below it: `triangle` in six modes on a 15-bit `Framebuffer15`, CLUT textures,
+  `OrderingTable`. For grid games: `GridMap` (`slide`, `lineClear`, `rayLength`,
+  `sightFan`) and `gridMesh`. Also `PixelFont` and `PolyScreen`. Harbor Night
+  (`demos/harbor-night`) now draws and collides through it instead of its own copy.
+  Tests: `tests/synthetic/poly.test.mjs`.
 - `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
   state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
   and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget

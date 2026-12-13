@@ -255,7 +255,7 @@ every change and migration note.
 ## Repository layout
 
 ```
-package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, games/*
+package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, packages/poly, games/*
 tsconfig.base.json      shared strict compiler options
 tsconfig.json           solution file: project references (tsc -b)
 packages/
@@ -264,11 +264,13 @@ packages/
   snes/                 @rosie-engine/snes — depends on core (experimental)
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
   render2d/             @rosie-engine/render2d — general 2D software renderer; depends on core (experimental)
+  poly/                 @rosie-engine/poly — 3D in the 32-bit console style; depends on core (experimental)
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
 games/firefly-night/    NES limits demo: sprite flicker, slowdown, palette blocks (see its README)
 demos/wide-picture/     wide and tall pictures on NES and SNES
+demos/harbor-night/     a 32-bit style 3D stealth demo on poly (plain JS, docs/PLAN-harbor-demo.md)
 examples/               the smallest game, run headless (hello-stage.mjs)
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
 spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)
@@ -284,13 +286,13 @@ line like the source. Published sizes (packed, 0.15.0): core 39 kB, nes 48 kB, s
 
 Rules, each enforced by a check:
 
-| Rule                                                                            | Enforced by                                                              |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `core` imports no package; `nes`, `snes`, `web` and `render2d` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
-| Relative imports stay inside their package                                      | `clean-source.test.mjs`, ESLint                                          |
-| Every source file is exported from its `index.ts`                               | `clean-source.test.mjs`                                                  |
-| No ROM address annotations (`$XXXX`)                                            | `clean-source.test.mjs`                                                  |
-| Tests and benchmark use the public API only                                     | all imports are by package name                                          |
+| Rule                                                                                    | Enforced by                                                              |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; `nes`, `snes`, `web`, `render2d` and `poly` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                                              | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is exported from its `index.ts`                                       | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                                    | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                                             | all imports are by package name                                          |
 
 ## The game interface
 
@@ -441,6 +443,43 @@ hashes across engines. A Stage keeps nothing between frames and needs no snapsho
 `ReplaySession` (rewind, `loadState`) and `RollbackSession` present again after going back.
 Retro looks are optional style rules on a Stage (above); the build step checks assets'
 colours per sprite and tile sizes.
+
+### `@rosie-engine/poly`: 3D in the 32-bit console style (experimental)
+
+3D with the look of the 32-bit consoles, written like three.js: build a scene once, move
+its objects from the game state each frame, and `renderer.render(scene, camera, fb)`. All
+maths is integer, so every engine draws the same pixels. Harbor Night
+(`demos/harbor-night`) is built on it.
+
+```js
+const scene = new Scene();
+scene.light = { direction: [0, -3, -1], color: [64, 64, 72] };
+const crate = new Mesh(boxGeometry(48, 48, 48), { map: crateTexture });
+scene.add(gridMesh(level, 64, lookOfCell), crate);
+const camera = new Camera();
+const renderer = new PolyRenderer();
+
+function present(state, _events, screen) {
+  crate.position.set(state.crate.x, 0, state.crate.z);
+  camera.orbit(state.player.x, 0, state.player.z, 500, 660);
+  renderer.render(scene, camera, screen.fb);
+}
+```
+
+| Module                                                                    | Purpose                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Object3D`, `Group`, `Mesh`, `Vector3`                                    | The scene graph: position, rotation (`ANGLE_UNITS`) and scale (4.12) per object, children that follow their parent; a mesh is a geometry with a material (color, texture, lit, vertex colors, `blend` / `add`, ground, double-sided)      |
+| `Geometry`, `boxGeometry`, `planeGeometry`, `fanGeometry`, `discGeometry` | Corners and faces (three or four corners, a normal, uv, corner colors); boxes that stand, hang from a joint or sit centered, with a uv per face                                                                                           |
+| `Scene`, `Camera`                                                         | Background, ambient light, one directional light, depth fog; a camera with `lookAt` and `orbit`                                                                                                                                           |
+| `PolyRenderer`                                                            | Turns and projects in 4.12 integers to whole pixels, drops faces that point away, are too near (no clipping) or off the picture, lights each face, fogs each corner, and sorts with an ordering table; `project` for things drawn over it |
+| `gridMesh`, `GridMap`                                                     | A grid level as a few meshes (hidden sides left out); `slide`, `lineClear`, `rayLength` and `sightFan` for the sim                                                                                                                        |
+| `triangle`, `polyTexture`, `OrderingTable`, `Framebuffer15`               | The layer below: triangles in six modes (flat, dithered gouraud, affine texture with a 16-colour table, shaded texture, half blend, add) on a 15-bit picture                                                                              |
+| `PixelFont`, `PolyScreen`                                                 | Pixel text with a drop shadow; the `RasterOutput` hosts draw                                                                                                                                                                              |
+
+Vertices snap to whole pixels and textures are not perspective-corrected, so faces wobble
+and textures swim as on the hardware; there is no depth buffer, so the ordering table's
+buckets decide what is in front. A scene graph lives in the presenter, never in the game
+state, so snapshots and replays stay plain data. It emulates no console.
 
 ## Where the line is
 

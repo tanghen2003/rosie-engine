@@ -1,16 +1,25 @@
 // @ts-check
-// Draws one frame from the state: the harbour, the guards' cones and the lights on the
-// floor, the people, then the bars and the screen text. Nothing here changes the state,
-// so a replay draws the same pictures.
-import { triangle, rgb15 } from '../render3d/raster.mjs';
-import { View } from './view.mjs';
-import { drawLevel } from './scene.mjs';
-import { drawGuard, drawPlayer } from './models.mjs';
-import { drawBars, drawWatch } from './watch.mjs';
+// Draws one frame from the state, three.js style: the scene is built once (the harbour,
+// what shows watching, the people); each frame moves its pieces from the state, aims the
+// camera and renders. Nothing here changes the state, so a replay draws the same pictures.
+import { Camera, PolyRenderer, Scene, rgb15 } from '@rosie-engine/poly';
+import { level, updateWater } from './scene.mjs';
+import { player, poseAll, watchmen } from './models.mjs';
+import { drawBars, updateWatch, watch } from './watch.mjs';
 import { drawHud } from './hud.mjs';
+import { SUB } from '../content/tuning.mjs';
 
-const SKY = rgb15(6, 8, 18);
-const view = new View();
+// A night harbour: dim blue ambient light, a cold moon high in the south, fog far off.
+const scene = new Scene();
+scene.background = rgb15(6, 8, 18);
+scene.ambient = [54, 63, 72];
+scene.light = { direction: [0, -3, -1], color: [44, 51, 58] };
+scene.fog = { near: 560, far: 1200, color: [6, 8, 18] };
+// Ground meshes draw in the order added: floors, then the cones and lights, then shadows.
+scene.add(level, watch, player, ...watchmen);
+
+const camera = new Camera({ focal: 256, near: 32 });
+const renderer = new PolyRenderer();
 
 /**
  * @param {import('../sim/state.mjs').State} s
@@ -18,17 +27,13 @@ const view = new View();
  * @param {import('./screen.mjs').Screen} screen
  */
 function present(s, _events, screen) {
-  const fb = screen.fb;
-  fb.clear(SKY);
-  view.begin(s.cam.x, s.cam.y);
-  drawLevel(view, s.frame);
-  drawWatch(view, s);
-  drawPlayer(view, s.player);
-  for (const g of s.guards) drawGuard(view, g);
-  for (const [mode, a, b, c, tex] of view.floor) triangle(fb, mode, a, b, c, tex);
-  view.ot.draw(([mode, a, b, c, tex]) => triangle(fb, mode, a, b, c, tex));
-  drawBars(view, fb, s);
-  drawHud(fb, s);
+  updateWater(s.frame);
+  updateWatch(s);
+  poseAll(s);
+  camera.orbit(Math.trunc(s.cam.x / SUB), 0, -Math.trunc(s.cam.y / SUB), 500, 660);
+  renderer.render(scene, camera, screen.fb);
+  drawBars(renderer, screen.fb, s);
+  drawHud(screen.fb, s);
 }
 
 export { present };

@@ -17,6 +17,9 @@
       "path": "packages/render2d"
     },
     {
+      "path": "packages/poly"
+    },
+    {
       "path": "games/lumen-spire"
     },
     {

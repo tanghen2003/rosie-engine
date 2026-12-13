@@ -6,17 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GameHarness, fnv32 } from '@rosie-engine/core';
 import { HarborNight, Screen } from '../src/game.mjs';
-import { GLYPHS } from '../src/content/font.mjs';
 import { PLAYER, CELL_SHIFT } from '../src/content/tuning.mjs';
 import { solidAt } from '../src/sim/level.mjs';
 import { createBot } from './bot.mjs';
 
 const EXPECTED = new URL('expected.json', import.meta.url);
 const LIMIT = 12000;
-
-// Every glyph is five rows of three.
-for (const [ch, rows] of Object.entries(GLYPHS))
-  assert.match(rows, /^([.#]{3} ){4}[.#]{3}$/, `glyph '${ch}'`);
 
 function footprintClear(p) {
   const r = PLAYER.radius;

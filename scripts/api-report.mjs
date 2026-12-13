@@ -26,6 +26,7 @@ const ENTRIES = [
   ['snes-render2d', 'snes', 'render2d', '@rosie-engine/snes/render2d'],
   ['web', 'web', 'index', '@rosie-engine/web'],
   ['render2d', 'render2d', 'index', '@rosie-engine/render2d'],
+  ['poly', 'poly', 'index', '@rosie-engine/poly'],
 ];
 
 const EXPERIMENTAL = new Set([
@@ -76,6 +77,19 @@ const EXPERIMENTAL = new Set([
   'StageOptions',
   'StyleChecker',
   'SoftwareRenderer',
+  // poly (new; the whole package is experimental)
+  'PolyMath',
+  'Framebuffer15',
+  'PolyRaster',
+  'OrderingTable',
+  'Object3D',
+  'Geometry',
+  'Scene',
+  'PolyRenderer',
+  'GridMesh',
+  'GridMap',
+  'PixelFont',
+  'PolyScreen',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';

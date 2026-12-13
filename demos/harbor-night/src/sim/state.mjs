@@ -3,7 +3,7 @@
 // the state hash covers everything.
 import { ANGLE_UNITS } from '@rosie-engine/core';
 import { CELL_SHIFT } from '../content/tuning.mjs';
-import { LEVEL } from './level.mjs';
+import { START } from './level.mjs';
 import { startGuards } from './guards.mjs';
 
 /** @typedef {import('./player.mjs').Player} Player */
@@ -19,10 +19,7 @@ import { startGuards } from './guards.mjs';
 const HALF = 1 << (CELL_SHIFT - 1);
 
 /** @returns {Player} */
-function startPlayer(
-  x = (LEVEL.start.col << CELL_SHIFT) + HALF,
-  y = (LEVEL.start.row << CELL_SHIFT) + HALF,
-) {
+function startPlayer(x = (START.col << CELL_SHIFT) + HALF, y = (START.row << CELL_SHIFT) + HALF) {
   return {
     x,
     y,

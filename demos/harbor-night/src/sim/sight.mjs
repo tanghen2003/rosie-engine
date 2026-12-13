@@ -2,9 +2,9 @@
 // Lines of sight on the map grid. A line is sampled every eighth of a cell; a sample in a
 // blocking cell stops it. Walls and containers block always; crates, being low, block
 // only when the one looked at keeps low. Water and floor never block.
-import { ANGLE_UNITS, fixedAtan2, fixedVector, isqrt } from '@rosie-engine/core';
+import { ANGLE_UNITS, fixedAtan2, isqrt } from '@rosie-engine/core';
 import { GUARD } from '../content/tuning.mjs';
-import { cellUnder } from './level.mjs';
+import { LEVEL } from './level.mjs';
 
 const STEP_SHIFT = 7; // sample spacing: 128 sub-units
 
@@ -15,28 +15,19 @@ function blocks(cell, low) {
   return h > 0 && (low || h >= GUARD.tallSight);
 }
 
+// Cell tests for a line looked along at full height or kept low.
+const TALL = (/** @type {import('../content/map.mjs').TileKind | null} */ c) => blocks(c, false);
+const LOW = (/** @type {import('../content/map.mjs').TileKind | null} */ c) => blocks(c, true);
+
 // Whether nothing blocks the straight line from (x0, y0) to (x1, y1).
 /** @param {number} x0 @param {number} y0 @param {number} x1 @param {number} y1 @param {boolean} low */
-function lineClear(x0, y0, x1, y1, low) {
-  const dx = x1 - x0,
-    dy = y1 - y0;
-  const n = (Math.max(Math.abs(dx), Math.abs(dy)) >> STEP_SHIFT) + 1;
-  for (let i = 1; i < n; i++)
-    if (blocks(cellUnder(x0 + Math.trunc((dx * i) / n), y0 + Math.trunc((dy * i) / n)), low))
-      return false;
-  return true;
-}
+const lineClear = (x0, y0, x1, y1, low) =>
+  LEVEL.lineClear(x0, y0, x1, y1, low ? LOW : TALL, STEP_SHIFT);
 
 // How far a ray from (x, y) at `angle` goes, up to `range`, before something blocks it.
 /** @param {number} x @param {number} y @param {number} angle @param {number} range @param {boolean} low */
-function rayLength(x, y, angle, range, low) {
-  const [dx, dy] = fixedVector(angle, range);
-  const n = (range >> STEP_SHIFT) + 1;
-  for (let i = 1; i <= n; i++)
-    if (blocks(cellUnder(x + Math.trunc((dx * i) / n), y + Math.trunc((dy * i) / n)), low))
-      return Math.trunc((range * (i - 1)) / n);
-  return range;
-}
+const rayLength = (x, y, angle, range, low) =>
+  LEVEL.rayLength(x, y, angle, range, low ? LOW : TALL, STEP_SHIFT);
 
 // The signed difference b - a between two angles, -ANGLE_UNITS/2 .. ANGLE_UNITS/2.
 /** @param {number} a @param {number} b */
@@ -66,4 +57,7 @@ function canSee(g, p) {
   return lineClear(g.x, g.y, p.x, p.y, p.crouch) ? d : -1;
 }
 
-export { blocks, lineClear, rayLength, angleDiff, distance, sightRange, canSee };
+// The cell test for lines looked along at full height or kept low.
+const blocker = (/** @type {boolean} */ low) => (low ? LOW : TALL);
+
+export { blocks, blocker, lineClear, rayLength, angleDiff, distance, sightRange, canSee };

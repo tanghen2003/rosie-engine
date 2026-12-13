@@ -41,6 +41,7 @@
     "packages/snes",
     "packages/web",
     "packages/render2d",
+    "packages/poly",
     "games/lumen-spire",
     "games/saltwind-saga",
     "games/glowmoth-hollow",

@@ -4,6 +4,7 @@
 
 - Phase 0 spike 已完成，結果在 `spikes/poly-phase0/RESULTS.md`：效能及格（約 2,100 個貼圖三角形，Node 4.1 ms、Chromium 4.4 ms），Node 和 Chromium 的畫面 hash 一致。Firefox 和 Safari 還沒驗。
 - Phase 4（類比輸入）已經在 0.14.0 做完（`a8235da`）：`FrameInput.axes`、tape version 4、web 的 `STANDARD_AXES`。
+- 2026-12-12：`poly-engine` 分支開了實驗版 `packages/poly`（全部 API 標成 experimental），內容抽自 Harbor Night（`docs/PLAN-harbor-demo.md`）。它是**渲染器加工具**，不是 virtual console：沒有 VRAM、GPU 指令或 snapshot。API 仿 three.js：`Scene`、`Mesh`、`Camera`、`PolyRenderer.render`，scene graph 只放在 presenter，不進 game state。涵蓋 Phase 2 的一部分（4.12 矩陣、ordering table、任意方向的鏡頭、背面剔除、平行光與環境光、depth cue 霧）和 Phase 1 的繪圖部分（六種三角形模式、CLUT 貼圖、dithering、兩種半透明），另有格子地圖碰撞與 `gridMesh`、點陣字。Phase 1 的 VRAM 模型、texture page 和 mask bit，以及 Phase 2 的頂點光照（目前是每面一個光照）和 3D 碰撞都還沒做。
 - 其他 phase 還沒開始。
 
 ## 目標與非目標
@@ -24,23 +25,23 @@
 
 「PlayStation」、「PS1」、「PSX」都跟 Sony 的商標相關。對外 package 用中性名稱：
 
-| 工作名稱 | 內容 |
-| --- | --- |
-| `@rosie-engine/poly` | 3D 核心：fixed-point 幾何、virtual GPU（32-bit profile）、software rasterizer、ordering table |
-| `@rosie-engine/poly-gl` | 128-bit profile 的 WebGL2 後端（Phase 7 才開始） |
+| 工作名稱                | 內容                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------- |
+| `@rosie-engine/poly`    | 3D 核心：fixed-point 幾何、virtual GPU（32-bit profile）、software rasterizer、ordering table |
+| `@rosie-engine/poly-gl` | 128-bit profile 的 WebGL2 後端（Phase 7 才開始）                                              |
 
 文件與 README 用「32-bit era」、「128-bit era」描述。名稱還要決定（見〈待決事項〉）。
 
 ## 現有架構可以直接沿用的部分
 
-| 現有 | 用途 |
-| --- | --- |
-| `GameModule` / `GameHarness` / `ReplaySession` / `TapeFile` | 完全不變。3D 遊戲一樣是 `init` / `step` / `present` |
-| `DeterministicMath`：`ANGLE_UNITS = 4096` | 剛好就是 PS1 GTE 的角度單位（4096 = 一圈）。`fixedSin`、`fixedCos`、`isqrt` 直接用 |
-| `RasterOutput`、`SnapshottableOutput` | 新的 `PolyConsole` 實作這兩個，`web` 的 `CanvasOutput` 不用改就能畫 |
-| `AudioSink` / `AudioSync`（command model） | SPU 風格的音效用同一個 command model |
-| `CycleBudget`、`estimateWorkload` | 用來做每幀多邊形、GPU 填充量的預算 |
-| `core/lint` 的 `DETERMINISM_RULES` | 繼續擋 `Math.sin` 這類函數，3D 遊戲更需要 |
+| 現有                                                        | 用途                                                                               |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GameModule` / `GameHarness` / `ReplaySession` / `TapeFile` | 完全不變。3D 遊戲一樣是 `init` / `step` / `present`                                |
+| `DeterministicMath`：`ANGLE_UNITS = 4096`                   | 剛好就是 PS1 GTE 的角度單位（4096 = 一圈）。`fixedSin`、`fixedCos`、`isqrt` 直接用 |
+| `RasterOutput`、`SnapshottableOutput`                       | 新的 `PolyConsole` 實作這兩個，`web` 的 `CanvasOutput` 不用改就能畫                |
+| `AudioSink` / `AudioSync`（command model）                  | SPU 風格的音效用同一個 command model                                               |
+| `CycleBudget`、`estimateWorkload`                           | 用來做每幀多邊形、GPU 填充量的預算                                                 |
+| `core/lint` 的 `DETERMINISM_RULES`                          | 繼續擋 `Math.sin` 這類函數，3D 遊戲更需要                                          |
 
 依賴規則不變：`poly` 只 import `core`，`poly-gl` 只 import `core` 和 `poly`。
 
@@ -163,16 +164,16 @@ Blender 可以用來產生測試素材，但所有素材都要原創，不放受
 
 ## 時程總覽
 
-| Phase | 內容 | 粗估 |
-| --- | --- | --- |
-| 0 | Spike 與決策關卡 | 已完成 |
-| 1 | VirtualGpu | 3–4 週 |
-| 2 | 幾何、鏡頭、3D 碰撞 | 2–3 週 |
-| 3 | 素材流程 | 3–4 週 |
-| 4 | 類比輸入（core） | 已完成（0.14.0） |
-| 5 | VirtualSpu | 2 週 |
-| 6 | 範例遊戲 | 3–4 週 |
-| 7 | 128-bit profile | 4–6 週 |
+| Phase | 內容                | 粗估             |
+| ----- | ------------------- | ---------------- |
+| 0     | Spike 與決策關卡    | 已完成           |
+| 1     | VirtualGpu          | 3–4 週           |
+| 2     | 幾何、鏡頭、3D 碰撞 | 2–3 週           |
+| 3     | 素材流程            | 3–4 週           |
+| 4     | 類比輸入（core）    | 已完成（0.14.0） |
+| 5     | VirtualSpu          | 2 週             |
+| 6     | 範例遊戲            | 3–4 週           |
+| 7     | 128-bit profile     | 4–6 週           |
 
 32-bit profile 可用（Phase 1–3、5、6）：約 13–17 週。加上 Phase 7：約 17–23 週。Phase 5 跟 2、3 沒有依賴，可以平行做。
 
@@ -182,40 +183,40 @@ Blender 可以用來產生測試素材，但所有素材都要原創，不放受
 
 ### A. core 的公開 API（只有 Phase 4 會動到；已在 0.14.0 完成，下表保留作紀錄）
 
-| 檔案 | 改動 | 相容性 |
-| --- | --- | --- |
-| `packages/core/src/FrameInput.ts` | `FrameInput` 加可選欄位 `axes?: number[]`（-128..127 的整數）；`validateFrameInput` 檢查它 | 可選欄位，舊資料不變 |
-| `packages/core/src/CompactLog.ts` | 現在的快速路徑只認「只有 `held`」的 frame（每幀 5 bytes）。有 `axes` 的 frame 會掉到慢路徑，每幀都存一個物件。要加一種 `HeldAxes` 的緊湊格式 | 內部格式，不影響 tape |
-| `packages/core/src/TapeFile.ts` | v2 frame `{ h, e?, c? }` 加 `a?`；`[count, held]` 的連續壓縮也要考慮 axes 不變的情況。可能要升到 version 4 | 舊 tape（v1、v2、v3）必須照讀，現有 golden 與 hash 不能變 |
-| `packages/core/src/InputMapper.ts` | `sampleFrame()` 要能帶入 axes（新增 `setAxis(index, value)` 或類似 API） | 新增方法 |
-| `packages/core/src/GameHarness.ts` | `checkInput` 透過 `validateFrameInput` 自動涵蓋，預期不用改，要加測試確認 | — |
+| 檔案                               | 改動                                                                                                                                         | 相容性                                                    |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `packages/core/src/FrameInput.ts`  | `FrameInput` 加可選欄位 `axes?: number[]`（-128..127 的整數）；`validateFrameInput` 檢查它                                                   | 可選欄位，舊資料不變                                      |
+| `packages/core/src/CompactLog.ts`  | 現在的快速路徑只認「只有 `held`」的 frame（每幀 5 bytes）。有 `axes` 的 frame 會掉到慢路徑，每幀都存一個物件。要加一種 `HeldAxes` 的緊湊格式 | 內部格式，不影響 tape                                     |
+| `packages/core/src/TapeFile.ts`    | v2 frame `{ h, e?, c? }` 加 `a?`；`[count, held]` 的連續壓縮也要考慮 axes 不變的情況。可能要升到 version 4                                   | 舊 tape（v1、v2、v3）必須照讀，現有 golden 與 hash 不能變 |
+| `packages/core/src/InputMapper.ts` | `sampleFrame()` 要能帶入 axes（新增 `setAxis(index, value)` 或類似 API）                                                                     | 新增方法                                                  |
+| `packages/core/src/GameHarness.ts` | `checkInput` 透過 `validateFrameInput` 自動涵蓋，預期不用改，要加測試確認                                                                    | —                                                         |
 
 core 其他部分不動。3D 數學放在 `poly`，不放 core，因為只有 `poly` 用得到（core 的規則是不依賴任何東西、維持小巧）。
 
 ### B. web（Phase 4、5）
 
-| 檔案 | 改動 |
-| --- | --- |
-| `packages/web/src/DomInput.ts` | 已在 0.14.0 完成：`bindInput` 的 `axes`、`deadZone`，`STANDARD_AXES`、`quantizeAxis` |
+| 檔案                                | 改動                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| `packages/web/src/DomInput.ts`      | 已在 0.14.0 完成：`bindInput` 的 `axes`、`deadZone`，`STANDARD_AXES`、`quantizeAxis`        |
 | `packages/web/src/ChipAudioSink.ts` | 0.14.0 已支援取樣樂器、echo 與 channel 靜音，不用另開 sink；需要時再加 ConvolverNode reverb |
-| `packages/web/src/CanvasOutput.ts` | 預期不用改（透過 `RasterOutput`）。640×448 interlace 時要確認縮放 |
+| `packages/web/src/CanvasOutput.ts`  | 預期不用改（透過 `RasterOutput`）。640×448 interlace 時要確認縮放                           |
 
 ### C. 登記新 package（每個新 package 都要做一次）
 
-| 檔案 | 改動 |
-| --- | --- |
-| `package.json` | `workspaces` 加 `packages/poly`（之後 `packages/poly-gl`、`games/<3d 範例>`）；`test` script 加範例遊戲的測試；加 `build:<遊戲>` |
-| `tsconfig.json` | `references` 加新 package 與遊戲 |
-| `eslint.config.mjs` | core 的 `no-restricted-imports` 加 `@rosie-engine/poly`、`poly-gl`；`DETERMINISM_RULES` 的 `files` 加 `packages/poly/src/**` 與新遊戲的 sim 目錄；host 端模組（例如素材預覽用的 canvas）列進 `ignores` |
-| `tests/synthetic/clean-source.test.mjs` | `allowed` 加 `poly: [core, core/retro]`、`poly-gl: [core, poly]`；`entries` 加兩者。**注意**：這是第一次有引擎 package 依賴另一個非 core 的 package，README 的規則表和這個測試的註解都要改 |
-| `scripts/api-report.mjs` | `ENTRIES` 加 `poly`、`poly-gl`；所有新模組先列進 `EXPERIMENTAL` |
-| `api/poly.api.md`、`api/poly-gl.api.md` | 由 `npm run api` 產生 |
-| `tests/synthetic/entry-points.test.mjs` | 加新 package 的 entry 檢查 |
-| `tests/golden/capture.mjs`、`hashes.json` | 加 poly 的合成畫面 golden |
-| `bench/run.mjs` | 加 rasterizer 的 benchmark（Phase 0 就要） |
-| `README.md` | package 列表、Layout、規則表 |
-| `CHANGELOG.md` | 每個 phase 的 Added / Changed；Phase 4 寫遷移說明 |
-| `docs/UPGRADE-*.md` | 只有 Phase 4 需要（FrameInput 與 tape 版本） |
+| 檔案                                      | 改動                                                                                                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `package.json`                            | `workspaces` 加 `packages/poly`（之後 `packages/poly-gl`、`games/<3d 範例>`）；`test` script 加範例遊戲的測試；加 `build:<遊戲>`                                                                       |
+| `tsconfig.json`                           | `references` 加新 package 與遊戲                                                                                                                                                                       |
+| `eslint.config.mjs`                       | core 的 `no-restricted-imports` 加 `@rosie-engine/poly`、`poly-gl`；`DETERMINISM_RULES` 的 `files` 加 `packages/poly/src/**` 與新遊戲的 sim 目錄；host 端模組（例如素材預覽用的 canvas）列進 `ignores` |
+| `tests/synthetic/clean-source.test.mjs`   | `allowed` 加 `poly: [core, core/retro]`、`poly-gl: [core, poly]`；`entries` 加兩者。**注意**：這是第一次有引擎 package 依賴另一個非 core 的 package，README 的規則表和這個測試的註解都要改             |
+| `scripts/api-report.mjs`                  | `ENTRIES` 加 `poly`、`poly-gl`；所有新模組先列進 `EXPERIMENTAL`                                                                                                                                        |
+| `api/poly.api.md`、`api/poly-gl.api.md`   | 由 `npm run api` 產生                                                                                                                                                                                  |
+| `tests/synthetic/entry-points.test.mjs`   | 加新 package 的 entry 檢查                                                                                                                                                                             |
+| `tests/golden/capture.mjs`、`hashes.json` | 加 poly 的合成畫面 golden                                                                                                                                                                              |
+| `bench/run.mjs`                           | 加 rasterizer 的 benchmark（Phase 0 就要）                                                                                                                                                             |
+| `README.md`                               | package 列表、Layout、規則表                                                                                                                                                                           |
+| `CHANGELOG.md`                            | 每個 phase 的 Added / Changed；Phase 4 寫遷移說明                                                                                                                                                      |
+| `docs/UPGRADE-*.md`                       | 只有 Phase 4 需要（FrameInput 與 tape 版本）                                                                                                                                                           |
 
 覆蓋率門檻（95% lines、90% branches）也會套用到新 package，software rasterizer 的邊界情況要寫足測試。
 
@@ -252,13 +253,13 @@ tests/synthetic/poly-*.test.mjs
 
 ## 主要風險
 
-| 風險 | 影響 | 應對 |
-| --- | --- | --- |
+| 風險                            | 影響                                              | 應對                                                       |
+| ------------------------------- | ------------------------------------------------- | ---------------------------------------------------------- |
 | TypeScript software raster 太慢 | 32-bit profile 要改用 GPU，失去精準和 golden hash | Phase 0 先量；不行就用 WebGL 搭 shader 模擬 affine 和 snap |
-| 3D 碰撞與鏡頭的工作量被低估 | Phase 2、6 延期 | Phase 6 的遊戲範圍刻意縮小，只做一種地形碰撞 |
-| VRAM snapshot 太大 | 存檔與 rewind 變慢 | Phase 1 就做 dirty-region |
-| 「Sprite」引擎做 3D，定位不清 | package 與文件混亂 | 決定是放在這個 repo 還是開新 repo（見下） |
-| 修改 core 的 `FrameInput` | 影響現有 NES/SNES 遊戲 | 欄位設為可選，tape 升版、舊 tape 照讀，現有 golden 不能變 |
+| 3D 碰撞與鏡頭的工作量被低估     | Phase 2、6 延期                                   | Phase 6 的遊戲範圍刻意縮小，只做一種地形碰撞               |
+| VRAM snapshot 太大              | 存檔與 rewind 變慢                                | Phase 1 就做 dirty-region                                  |
+| 「Sprite」引擎做 3D，定位不清   | package 與文件混亂                                | 決定是放在這個 repo 還是開新 repo（見下）                  |
+| 修改 core 的 `FrameInput`       | 影響現有 NES/SNES 遊戲                            | 欄位設為可選，tape 升版、舊 tape 照讀，現有 golden 不能變  |
 
 ## 待決事項
 

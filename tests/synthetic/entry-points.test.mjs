@@ -32,4 +32,18 @@ for (const f of fs.readdirSync(new URL('dist/', root)).filter((f) => f.endsWith(
   assert.ok(!fs.readFileSync(new URL(`dist/${f}`, root), 'utf8').includes('@rosie-engine/nes'), f);
 checks++;
 
+// poly (experimental 3D) depends on core only: no other package in its built code.
+const poly = new URL('../../packages/poly/', import.meta.url);
+eq(Object.keys(JSON.parse(fs.readFileSync(new URL('package.json', poly), 'utf8')).dependencies), [
+  '@rosie-engine/core',
+]);
+for (const f of fs.readdirSync(new URL('dist/', poly)).filter((f) => f.endsWith('.js')))
+  assert.ok(
+    !/@rosie-engine\/(nes|snes|render2d|web)/.test(
+      fs.readFileSync(new URL(`dist/${f}`, poly), 'utf8'),
+    ),
+    f,
+  );
+checks++;
+
 console.log(`PASS entry points (${checks} checks)`);
