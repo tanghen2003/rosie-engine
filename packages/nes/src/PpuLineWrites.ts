@@ -122,7 +122,8 @@ class PpuLineCursor {
   readonly palette = new Uint8Array(32);
   // The pattern window: the PPU's own, or a copy when a line write switches banks.
   chr: Uint8Array = new Uint8Array(0);
-  private readonly ownChr = new Uint8Array(8192);
+  // Made the first time a frame switches banks.
+  private ownChr: Uint8Array | null = null;
   private banks: ChrBanks | null = null;
   private writes: readonly PpuLineWrite[] = [];
   private next = 0;
@@ -143,6 +144,7 @@ class PpuLineCursor {
     this.banks = ppu.chrBanks;
     this.chr = ppu.chr;
     if (this.writes.some((w) => w.target === 'chrBank')) {
+      this.ownChr ??= new Uint8Array(8192);
       this.ownChr.set(ppu.chr);
       this.chr = this.ownChr;
     }

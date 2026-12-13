@@ -340,13 +340,14 @@ const rom = Uint8Array.from({ length: 32768 }, (_, i) => ((i & 15) < 8 ? i >> 10
   eq(Array.from(e.ppu.chrBanks.banks), Array.from(c.ppu.chrBanks.banks));
   eq(fnv32(e.render()), fnv32(c.render()), 'restored picture');
   const other = Uint8Array.from(rom, (v) => v ^ 1);
-  throws(
-    () =>
-      new NesConsole(system, 'vertical', {
-        chr: new ChrBanks({ rom: other, bankSize: 1024 }),
-      }).restore(s),
-    /another CHR ROM/,
-  );
+  const f = new NesConsole(system, 'vertical', {
+    chr: new ChrBanks({ rom: other, bankSize: 1024 }),
+  });
+  f.ppu.setChrBank(2, 9);
+  f.ppu.write(0x2000, [7, 7, 7]);
+  const before = JSON.stringify(f.snapshot());
+  throws(() => f.restore(s), /another CHR ROM/);
+  eq(JSON.stringify(f.snapshot()), before, 'a refused snapshot changes nothing');
   throws(() => new NesConsole(system).restore(s), /has CHR ROM banks/);
   throws(() => e.restore(new NesConsole(system).snapshot()), /has no CHR ROM banks/);
 }

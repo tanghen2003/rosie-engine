@@ -49,7 +49,8 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   (`VirtualPpu.setChrBank`, `chrBanks`; games without it do not bundle it), and the
   `chrBank` line write switches a slot from a line on. `VirtualPpu.chr` stays the mapped
   window, so the renderers read it as before; with a ROM, writes to the pattern space throw.
-  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM.
+  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM; `restore`
+  checks the whole snapshot (`ChrBanks.checkSnapshot` included) before it changes anything.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

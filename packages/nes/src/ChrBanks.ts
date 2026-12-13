@@ -83,10 +83,15 @@ class ChrBanks {
     return { banks: Array.from(this.banks), romHash: this.romHash };
   }
 
-  restore(s: ChrBanksSnapshot, window: Uint8Array): void {
+  // Throws unless `s` is a snapshot of these banks (the same ROM, slots and banks it has).
+  checkSnapshot(s: ChrBanksSnapshot): void {
     if (s.romHash !== this.romHash) throw new RangeError('PPU snapshot is for another CHR ROM');
     if (s.banks.length !== this.banks.length) throw new RangeError('invalid PPU snapshot');
     s.banks.forEach((bank, slot) => this.check(slot, bank));
+  }
+
+  restore(s: ChrBanksSnapshot, window: Uint8Array): void {
+    this.checkSnapshot(s);
     this.banks.set(s.banks);
     this.fill(window);
   }
