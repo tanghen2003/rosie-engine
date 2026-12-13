@@ -28,6 +28,7 @@
 // of a scanline, as plain data kept in snapshots (see PpuLineWrites).
 import { NesOamEntry } from './OamMemory.js';
 import { PpuLineWrite, checkLineWrites, paletteCell } from './PpuLineWrites.js';
+import type { ChrBanks, ChrBanksSnapshot } from './ChrBanks.js';
 
 type NesMirroring = 'horizontal' | 'vertical' | 'single0' | 'single1' | 'four';
 
@@ -67,13 +68,17 @@ type PpuSnapshot = {
   scrollSplits?: ScrollSplit[];
   // Only present when there are line writes.
   lineWrites?: PpuLineWrite[];
+  // Only present with a CHR ROM: its bank numbers and hash.
+  chrBanks?: ChrBanksSnapshot;
   // Only present for a bigger picture; missing means 256x240 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
   height?: number;
   oamYHigh?: number[];
 };
-type VirtualPpuOptions = { width?: number; height?: number };
+// `chr`: a CHR ROM switched in banks (a ChrBanks of its own; it is not bundled unless a
+// game makes one); without it, 8 KiB of pattern RAM.
+type VirtualPpuOptions = { width?: number; height?: number; chr?: ChrBanks };
 
 const PPU_WIDTH = 256;
 const PPU_HEIGHT = 240;
@@ -152,6 +157,8 @@ class VirtualPpu {
   scrollY = 0;
   private splits: ScrollSplit[] = [];
   private writes: PpuLineWrite[] = [];
+  // CHR ROM banks, or null for plain pattern RAM (the default).
+  readonly chrBanks: ChrBanks | null;
   // Bumped on every change to that region; renderers can use them to skip work.
   readonly revisions = { chr: 0, vram: 0, palette: 0, oam: 0 };
 
@@ -172,6 +179,15 @@ class VirtualPpu {
     this.vram = new Uint8Array(this.planeWidth === SCROLL_PLANE_WIDTH ? 4096 : 8192);
     this.mirroring = mirroring;
     if (this.tall) this.oamYHigh.fill(1);
+    this.chrBanks = options.chr ?? null;
+    this.chrBanks?.attach(this.chr);
+  }
+
+  // Shows CHR ROM bank `bank` in pattern slot `slot` (needs the `chr` option).
+  setChrBank(slot: number, bank: number): void {
+    if (!this.chrBanks) throw new RangeError('setChrBank needs a CHR ROM (the chr option)');
+    this.chrBanks.map(slot, bank, this.chr);
+    this.revisions.chr++;
   }
 
   // Wider than 256 / taller than 240: sprite X / Y have extra bits.
@@ -248,6 +264,9 @@ class VirtualPpu {
   // Writes bytes starting at `address`, advancing by `increment` (1 or 32) per byte.
   write(address: number, bytes: ArrayLike<number> | number, increment: 1 | 32 = 1): void {
     const data = typeof bytes === 'number' ? [bytes] : bytes;
+    if (this.chrBanks)
+      for (let i = 0, a = address & 0x3fff; i < data.length; i++, a = (a + increment) & 0x3fff)
+        if (a < 0x2000) throw new RangeError('the pattern tables are CHR ROM: use setChrBank');
     let a = address & 0x3fff;
     let chr = false,
       vram = false,
@@ -351,7 +370,7 @@ class VirtualPpu {
   // Replaces the line writes: each from the start of its line (1..height-1, not
   // decreasing) to the end of the frame. Pass [] to clear. They persist until replaced.
   setLineWrites(writes: readonly PpuLineWrite[]): void {
-    this.writes = checkLineWrites(writes, this.height);
+    this.writes = checkLineWrites(writes, this.height, this.chrBanks);
   }
 
   snapshot(): PpuSnapshot {
@@ -369,6 +388,7 @@ class VirtualPpu {
     };
     // Left out when unused, so default snapshots (and their hashes) stay as they were.
     if (this.writes.length) s.lineWrites = structuredClone(this.writes);
+    if (this.chrBanks) s.chrBanks = this.chrBanks.snapshot();
     if (this.wide) {
       s.width = this.width;
       s.oamXHigh = Array.from(this.oamXHigh);
@@ -392,7 +412,10 @@ class VirtualPpu {
     if (s.oam.length !== 256) throw new RangeError('invalid PPU snapshot');
     if ((this.wide && s.oamXHigh?.length !== 64) || (this.tall && s.oamYHigh?.length !== 64))
       throw new RangeError('invalid PPU snapshot');
+    if (!s.chrBanks !== !this.chrBanks)
+      throw new RangeError(`PPU snapshot ${s.chrBanks ? 'has' : 'has no'} CHR ROM banks`);
     this.chr.set(s.chr);
+    if (s.chrBanks) this.chrBanks!.restore(s.chrBanks, this.chr);
     this.vram.set(s.vram);
     this.palette.set(s.palette);
     this.oam.set(s.oam);

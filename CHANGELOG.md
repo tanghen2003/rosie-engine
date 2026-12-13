@@ -42,6 +42,13 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   from notes. `NesApuPcm` streams the synth to a host in the shared PCM source shape
   (`seekMusic`, `startSfx`, `setMutedChannels`, `render` into left and right, with an
   integer DC blocker). Games that do not import the entry are unchanged.
+- nes: CHR ROM bank switching (`docs/PLAN-nes-fidelity.md` F4). `VirtualPpuOptions.chr`
+  takes a `ChrBanks` (`new ChrBanks({ rom, bankSize })`: 8 to 256 KiB in banks of 1, 2, 4
+  or 8 KiB), which maps the ROM into the pattern tables a bank per slot
+  (`VirtualPpu.setChrBank`, `chrBanks`; games without it do not bundle it), and the
+  `chrBank` line write switches a slot from a line on. `VirtualPpu.chr` stays the mapped
+  window, so the renderers read it as before; with a ROM, writes to the pattern space throw.
+  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

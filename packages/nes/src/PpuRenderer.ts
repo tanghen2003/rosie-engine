@@ -28,7 +28,7 @@ import { maskedColor } from './NesEmphasis.js';
 
 type Rgb = readonly number[];
 // The registers a line is drawn with: the PPU's own, or a PpuLineCursor's.
-type LineRegs = { readonly mask: PpuMask; readonly control: PpuControl };
+type LineRegs = { readonly mask: PpuMask; readonly control: PpuControl; readonly chr: Uint8Array };
 const LITTLE_ENDIAN = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
 // true: 8 per line, as on hardware. false: no limit. A number: that many per line (1..64).
 type SpriteLimit = boolean | number;
@@ -81,8 +81,8 @@ function nesSpriteLine(
   out: SpriteLine,
   regs: LineRegs = ppu,
 ): number {
-  const { chr, oam, oamXHigh, oamYHigh } = ppu,
-    { control, mask } = regs;
+  const { oam, oamXHigh, oamYHigh } = ppu,
+    { control, mask, chr } = regs;
   const { pixels, selected } = out;
   // Clear only what the last line wrote.
   pixels.fill(0, out.from, out.to);
@@ -252,7 +252,8 @@ function nesBackgroundLine(
     bg.fill(0, 0, width);
     return;
   }
-  const { chr, vram } = ppu;
+  const { vram } = ppu,
+    chr = regs.chr;
   const tableBase = regs.control.backgroundTable * 4096;
   const wy = (((sy + y) % 480) + 480) % 480;
   const ntRow = wy >= 240 ? 2 : 0,
