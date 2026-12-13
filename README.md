@@ -414,6 +414,9 @@ sample-accurate path: `SnesDsp` plays BRR samples from 64 KiB of audio RAM on ei
 voices with pitch, interpolation, ADSR / GAIN envelopes and volumes, noise, pitch
 modulation and an echo with an 8-tap FIR in the same audio RAM, in integer maths at
 32 kHz, so its output can be hashed in tests. It does not run SPC700 programs.
+Songs are data (`SnesSong`: BRR instruments and notes by frame); `snesAramLayout` places
+them in audio RAM and `SnesDspSource` plays them as a pure function of (track, frame), so
+a seek after a rewind or rollback gives the same samples as playing on.
 
 ### `@rosie-engine/web`: browser host pieces
 

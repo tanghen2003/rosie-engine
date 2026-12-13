@@ -106,6 +106,15 @@ breaking changes are listed under **Breaking**.
 - snes/dsp (fidelity A2): noise (`noiseOn`, `noiseRate`, a 15-bit shift register), pitch
   modulation (`pitchMod`) and the echo (`SnesEcho`: a delay line in audio RAM, 16 ms per
   step, an 8-tap FIR, feedback, echo volumes, `echoOn` per voice, writes off by default).
+- snes/dsp (fidelity A3): song data and its player. `SnesSong` (instruments as BRR with
+  loop, root pitch, ADSR or GAIN; notes with start frame, length, voice, semitone, volume,
+  pan; loop point; echo settings), `snesAramLayout` (sample directory, samples and echo
+  placed in audio RAM, with a clear error when they do not fit), `notePitch`,
+  `SnesSequencer` (keys notes on and off frame by frame) and `SnesDspSource`: music as a
+  pure function of (track, frame), so `seekMusic` after a restore or rollback gives the
+  samples continuous play gives, using host-side checkpoints. Sound effects take voices
+  from the music while they play. `renderSnesSong` renders a song for tests and tools.
+  Tests: `tests/synthetic/snes-dsp-song.test.mjs`.
 
 **Changed**
 
