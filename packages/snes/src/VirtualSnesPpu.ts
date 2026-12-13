@@ -130,6 +130,12 @@ function objSnapshot(o: ObjRegs): ObjRegs {
   return firstSprite ? { ...rest, firstSprite } : rest;
 }
 
+// A VRAM word address that is a multiple of `step`.
+function checkStep(v: number, step: number, what: string): void {
+  checkInt(v, 0, VRAM_WORDS - 1, what);
+  if (v % step !== 0) throw new RangeError(`${what} ${v} is not a multiple of ${step}`);
+}
+
 class VirtualSnesPpu {
   readonly vram = new Uint16Array(VRAM_WORDS);
   readonly cgram = new Uint16Array(256);
@@ -319,8 +325,9 @@ class VirtualSnesPpu {
         throw new RangeError(`BG mode ${String(w.mode)}`);
       if (w.target === 'bgRegs') {
         checkInt(w.bg, 0, 3, 'BG');
-        if (w.tilemap !== undefined) checkInt(w.tilemap, 0, VRAM_WORDS - 1, 'tilemap address');
-        if (w.chars !== undefined) checkInt(w.chars, 0, VRAM_WORDS - 1, 'tile address');
+        // As BGnSC and BG12NBA hold them: maps on 0x400-word steps, tiles on 0x1000.
+        if (w.tilemap !== undefined) checkStep(w.tilemap, 0x400, 'tilemap address');
+        if (w.chars !== undefined) checkStep(w.chars, 0x1000, 'tile address');
       }
       if (w.target === 'window' && w.window !== 0 && w.window !== 1)
         throw new RangeError(`window ${String(w.window)}`);

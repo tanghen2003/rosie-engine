@@ -118,7 +118,8 @@ class SnesRenderer {
   // Sprites (or slivers) dropped by the per-line limits in the last frame.
   droppedSprites = 0;
   // The hardware's range over / time over flags for the last frame, per line and for the
-  // whole frame, on lines where sprites are on the main or sub screen. A renderer output
+  // whole frame, on every line out of force blank (as the hardware evaluates sprites
+  // whether or not they are shown). A renderer output
   // (as on the console, STAT77), not game state.
   readonly spriteFlags: SnesSpriteFlags = newSnesSpriteFlags();
 
@@ -151,14 +152,19 @@ class SnesRenderer {
     for (let y = 0; y < height; y++) {
       applyHdma(ppu, y, f.regs, this.cgram);
       const row = (ppu.interlace ? y * 2 : y) * outW;
-      if (ppu.forceBlank || f.regs.bright === 0)
-        emitSolidLine(out, f.words, row, outW, 0, f.colors);
-      else this.drawLine(f, y, 0, row);
+      if (ppu.forceBlank) emitSolidLine(out, f.words, row, outW, 0, f.colors);
+      else {
+        // Sprites are evaluated on every line out of force blank, shown or not (the flags).
+        const dropped = snesSpriteLine(ppu, y, f.limits, ppu.width, this.obj, f.order);
+        setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
+        if (f.regs.bright === 0) emitSolidLine(out, f.words, row, outW, 0, f.colors);
+        else this.drawLine(f, y, 0, row, dropped);
+      }
       if (!ppu.interlace) continue;
       // Interlace: field 1 is drawn when it differs, else line 2y is copied.
       const hiMode = f.regs.mode === 5 || f.regs.mode === 6;
       if (!ppu.forceBlank && f.regs.bright && ((ppu.bgInterlace && hiMode) || ppu.objInterlace))
-        this.drawLine(f, y, 1, row + outW);
+        this.drawLine(f, y, 1, row + outW, 0);
       else {
         out.copyWithin((row + outW) * 4, row * 4, (row + outW) * 4);
         f.colors?.copyWithin(row + outW, row, row + outW);
@@ -167,8 +173,10 @@ class SnesRenderer {
   }
 
   // One visible line of field `field` (output row `row`): backgrounds, sprites, windows,
-  // both screens, then output. Sprite counts and flags come from field 0.
-  private drawLine(f: FrameState, y: number, field: number, row: number): void {
+  // both screens, then output. Field 0's sprites are already evaluated into this.obj
+  // (`dropped` of them cut); field 1 evaluates its own rows, and counts and flags come
+  // from field 0.
+  private drawLine(f: FrameState, y: number, field: number, row: number, dropped: number): void {
     const { ppu, regs, hide } = f;
     const width = ppu.width,
       math = ppu.colorMath,
@@ -189,11 +197,8 @@ class SnesRenderer {
     // Direct color applies to BG1 when it has 8bpp tiles (mode 3, Mode 7).
     const direct = ppu.directColor && bpp[0] === 8;
     const objShown = (shown & 16) !== 0;
-    if ((main | sub) & 16) {
-      const dropped = snesSpriteLine(ppu, y, f.limits, width, this.obj, f.order, field);
-      if (objShown && !field) this.droppedSprites += dropped;
-      if (!field) setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
-    }
+    if (field) snesSpriteLine(ppu, y, f.limits, width, this.obj, f.order, field);
+    else if (objShown) this.droppedSprites += dropped;
     if (f.windowsUsed) windowLine(winRegs, regs.spans, width, line.win);
     else line.win.fill(0);
     const s = hiMode ? 1 : 0;
@@ -221,7 +226,7 @@ class SnesRenderer {
         winRegs.sub,
         s,
       );
-    if (direct) this.directLine(regs.mode === 7, useSub);
+    if (direct) this.directLine(regs.mode === 7, useSub || interleave);
     const m = {
       cgram: this.cgram,
       direct,
@@ -242,7 +247,8 @@ class SnesRenderer {
     emitHiresLine(f.out, f.words, row, width, line, m, f.colors, kind);
   }
 
-  // Fills mainDirect / subDirect where the pixel comes from BG1, for direct color.
+  // Fills mainDirect / subDirect where the pixel comes from BG1, for direct color (the sub
+  // screen when it is used for math or shown in half-pixels).
   private directLine(mode7: boolean, useSub: boolean) {
     const line = this.line,
       ix = this.bg.index[0]!,
