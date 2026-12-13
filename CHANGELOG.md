@@ -7,6 +7,72 @@ breaking changes are listed under **Breaking**.
 
 **Added**
 
+- nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
+model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`
+  (the default) reproduces the evaluation bug that reads tile, attribute and X bytes as Y
+  after 8 sprites are found, `'ideal'` the first line with more than 8. Always against the
+  hardware's 8 per line, whatever `spriteLimit` a renderer draws with. Computed when called
+  (call it after a render), not by the renderers, so games that never read it do not bundle
+  it. Not part of snapshots.
+- nes: greyscale and colour emphasis (`docs/PLAN-nes-fidelity.md` F2). `PpuMask` takes
+  optional `greyscale` (colour index & 0x30) and `emphasis` (0..7: red, green, blue);
+  `PpuRenderer` and `drawNesTo` draw them, backdrop included. The system palette may now
+  hold 512 colours (eight emphasis sets); with 64 the sets are derived
+  (`EMPHASIS_ATTENUATION`). New: `maskedIndex`, `maskedColor`, `withEmphasis`. Snapshots
+  hold the two fields only when on, so existing snapshots and their hashes do not change;
+  `tests/synthetic/nes-fidelity.test.mjs` pins them.
+- nes: line writes (`docs/PLAN-nes-fidelity.md` F3). `VirtualPpu.setLineWrites` takes
+  `PpuLineWrite`s, plain data like the SNES's HDMA: `mask` (any mask field), `control`
+  (background or sprite pattern table) and `palette` (one palette RAM cell), each from the
+  start of its line to the end of the frame. A PPU takes them only with the option
+  `lineWrites: NES_LINE_WRITES` (otherwise it refuses them, and snapshots holding some), so
+  games without them do not bundle the check and the cursor. `PpuRenderer` draws them; `drawNesTo` picks a
+  frame with line writes line by line (colour changes as `paletteLines`, which
+  `STYLE_NES_STRICT` reports). The overflow flag for a line follows the mask of the line before (when it is evaluated). Snapshots hold
+  `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
+  `PpuLineCursor` (`VirtualPpu.newLineCursor`), and `nesSpriteLine` takes the line's
+  registers. Changes in the middle of
+  a line stay out of scope.
+- nes: the sound chip's waveforms in a new entry point, `@rosie-engine/nes/apu`
+  (`docs/PLAN-nes-fidelity.md` F5). `NesApuSynth` plays scores (`NesApuScore`: register
+  writes per video frame, with a loop) for the console's sound commands as 16-bit PCM:
+  `renderMusic`, `renderSfx`, `sfxFrames`, and `frame(state)` for one frame of any
+  `AudioCommandState` (`VirtualApu`). `Apu2A03` is the chip: two pulses (duty, envelope,
+  sweep and its muting), triangle (linear counter), noise (15-bit shift register, both
+  modes), DMC (delta samples from up to 16 KiB of sample memory), the 4- and 5-step frame
+  counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
+  locked to video frames (48 kHz by default: 800 per frame at 60 fps, PAL 960 at 50); each
+  chip counts from its power-on level, so silence is 0; seeking replays from keyframes, so a
+  position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
+  from notes. `NesApuPcm` is core's `PcmSource` over the synth (`seekMusic`, `startSfx`,
+  `setMutedChannels`, `render` into left and right, with an integer DC blocker), so web's
+  `PcmStreamSink` plays it. Games that do not import the entry are unchanged.
+- firefly-night: a "Synthesize the sound chip" switch in the Hardware panel plays the
+  same music and effects through `NesApuSynth` and `PcmStreamSink` instead of Web Audio
+  voices (`synthBank()` turns `content/sound.ts` into chip scores). Page-only: the game's
+  state, tapes and goldens do not change. `node scripts/demo-media.mjs --wav` writes the
+  golden tape's sound through the synth to `dist-media/firefly-night-synth.wav`.
+- nes: CHR ROM bank switching (`docs/PLAN-nes-fidelity.md` F4). `VirtualPpuOptions.chr`
+  takes a `ChrBanks` (`new ChrBanks({ rom, bankSize })`: 8 to 256 KiB in banks of 1, 2, 4
+  or 8 KiB), which maps the ROM into the pattern tables a bank per slot
+  (`VirtualPpu.setChrBank`, `chrBanks`; games without it do not bundle it), and the
+  `chrBank` line write switches a slot from a line on. `VirtualPpu.chr` stays the mapped
+  window, so the renderers read it as before; with a ROM, writes to the pattern space throw.
+  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM; `restore`
+  checks the whole snapshot (`ChrBanks.checkSnapshot` included) before it changes anything.
+- `npm run test:browsers` (`tests/browsers/run.mjs`): replays every game's golden tapes
+  in Chromium, Firefox and WebKit through Playwright and compares each frame with the
+  Node recording, so determinism is checked across JavaScript engines. A CI workflow
+  runs it on each push to `main` and each pull request.
+- core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
+  16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
+  `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
+- web: `PcmStreamSink` (experimental), an `AudioSink` that streams a `PcmSource` through
+  Web Audio in chunks (`fps`, required and equal to AudioSync's; `volume`, `chunkSeconds`,
+  `pauseWhenHidden`, injectable context, timers and clock; `unlock()`, `close()`,
+  `volume`). It follows the music on a wall clock: a late unlock or audio-clock drift
+  re-seeks the source, and seeks keep the queued chunks, so effects do not skip. `fitCanvas` sets the CSS aspect
+  ratio for outputs with non-square pixels; `displaySize(output)`.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,
@@ -49,7 +115,7 @@ breaking changes are listed under **Breaking**.
   punctuation (`?`, `,`, `/`, `+`, `=`, brackets and more) in `FONT_3X5`;
   `AnimationClip.apply` remembers the objects it moves. A negative scale mirrors a figure
   (documented). Tests: `tests/synthetic/poly-tools.test.mjs`.
-- `seedRandom`, `nextRandom` and `randomBelow` (core, experimental): a seeded xorshift32
+- `seedRandom`, `nextRandom` and `randomBelow` (core, stable): a seeded xorshift32
   generator kept in the game state as one integer. Lantern Duel and Cinder Tide use it in
   place of their own copies (the same numbers, so their states are unchanged).
 - The poly demos use the new tools: Cinder Tide draws its turned sprites with
@@ -146,6 +212,13 @@ breaking changes are listed under **Breaking**.
   (`snesWindowLine`), and in `@rosie-engine/snes/render2d` `SnesStageRows` and
   `SnesStageTiles`. Existing names keep their declarations; the API report lists some
   under their new module.
+- Stable now (were experimental): `ReplaySession`, `BehaviorRecorder` (`recordBehavior`,
+  `firstBehaviorDifference`, `fnv32`) and `SeededRandom`. Every game host and the poly demos
+  run on `ReplaySession`, every golden suite on `BehaviorRecorder`, and neither has had a breaking
+  change since 0.14.0; `SeededRandom` cannot change without changing every replay that
+  uses it. The README's Stability section now sorts the packages into a primary tier
+  (core, nes, web) and extensions (snes, render2d, poly, experimental as a whole) and says
+  when a module becomes stable.
 
 ## 0.15.0
 
