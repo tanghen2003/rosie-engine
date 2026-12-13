@@ -24,7 +24,12 @@
 // - Sprites: on a wide picture X has ten bits (`oamXHigh`, 0..1023, so a negative X is off
 //   screen at the right of that range); on a tall one Y has nine (`oamYHigh`, 0..511).
 //   At 256x240 X and Y are one byte each, as on hardware.
+// Line writes: `setLineWrites` takes mask, pattern table and palette changes from the start
+// of a scanline, as plain data kept in snapshots (see PpuLineWrites). They need the option
+// `lineWrites: NES_LINE_WRITES`, so games without them do not bundle that code.
 import { NesOamEntry } from './OamMemory.js';
+import type { PpuLineWrite, LineWriteSupport, PpuLineCursor } from './PpuLineWrites.js';
+import type { ChrBanks, ChrBanksSnapshot } from './ChrBanks.js';
 
 type NesMirroring = 'horizontal' | 'vertical' | 'single0' | 'single1' | 'four';
 
@@ -40,6 +45,10 @@ type PpuMask = {
   // When false, the leftmost 8 pixels of that layer are hidden.
   backgroundLeft: boolean;
   spritesLeft: boolean;
+  // Greyscale (colour index & 0x30) and emphasis (0..7: bit 0 red, 1 green, 2 blue); see
+  // NesEmphasis. Optional: missing means off, and snapshots hold them only when on.
+  greyscale?: boolean;
+  emphasis?: number;
 };
 type PpuWrite = { address: number; bytes: ArrayLike<number> };
 // From `line` (1..239) to the next split, the background uses scroll (x, y) instead of the
@@ -58,13 +67,26 @@ type PpuSnapshot = {
   scrollY: number;
   // Optional for snapshots taken before splits existed; missing means none.
   scrollSplits?: ScrollSplit[];
+  // Only present when there are line writes.
+  lineWrites?: PpuLineWrite[];
+  // Only present with a CHR ROM: its bank numbers and hash.
+  chrBanks?: ChrBanksSnapshot;
   // Only present for a bigger picture; missing means 256x240 and no extra X/Y bits.
   width?: number;
   oamXHigh?: number[];
   height?: number;
   oamYHigh?: number[];
 };
-type VirtualPpuOptions = { width?: number; height?: number };
+// `chr`: a CHR ROM switched in banks (a ChrBanks of its own; it is not bundled unless a
+// game makes one); without it, 8 KiB of pattern RAM.
+// `lineWrites`: NES_LINE_WRITES (PpuLineWrites) to take line writes; without it the PPU
+// refuses them, and snapshots that hold some.
+type VirtualPpuOptions = {
+  width?: number;
+  height?: number;
+  chr?: ChrBanks;
+  lineWrites?: LineWriteSupport;
+};
 
 const PPU_WIDTH = 256;
 const PPU_HEIGHT = 240;
@@ -87,13 +109,30 @@ const MIRROR_MAP: Record<NesMirroring, readonly [number, number, number, number]
   four: [0, 1, 2, 3],
 };
 
+// Palette RAM cell of a palette address or index: 32 cells repeating, and 0x10, 0x14, 0x18,
+// 0x1C are the same cells as 0x00, 0x04, 0x08, 0x0C.
+function paletteCell(index: number): number {
+  const i = index & 31;
+  return (i & 0x13) === 0x10 ? i & 0x0f : i;
+}
+
 function wrap(v: number, size: number): number {
   return ((Math.trunc(v) % size) + size) % size;
 }
 
-function paletteCell(address: number): number {
-  const i = address & 31;
-  return (i & 0x13) === 0x10 ? i & 0x0f : i;
+// The mask as snapshots hold it: greyscale and emphasis only when on, so snapshots of
+// games that never use them stay as they were.
+function snapshotMask(m: PpuMask): PpuMask {
+  const { greyscale, emphasis, ...s } = m;
+  const out: PpuMask = s;
+  if (greyscale) out.greyscale = true;
+  if (emphasis! & 7) out.emphasis = emphasis! & 7;
+  return out;
+}
+function restoreMask(m: PpuMask, s: PpuMask): void {
+  delete m.greyscale;
+  delete m.emphasis;
+  Object.assign(m, snapshotMask(s));
 }
 
 class VirtualPpu {
@@ -123,6 +162,10 @@ class VirtualPpu {
   scrollX = 0;
   scrollY = 0;
   private splits: ScrollSplit[] = [];
+  private writes: PpuLineWrite[] = [];
+  private readonly lineSupport: LineWriteSupport | null;
+  // CHR ROM banks, or null for plain pattern RAM (the default).
+  readonly chrBanks: ChrBanks | null;
   // Bumped on every change to that region; renderers can use them to skip work.
   readonly revisions = { chr: 0, vram: 0, palette: 0, oam: 0 };
 
@@ -143,6 +186,16 @@ class VirtualPpu {
     this.vram = new Uint8Array(this.planeWidth === SCROLL_PLANE_WIDTH ? 4096 : 8192);
     this.mirroring = mirroring;
     if (this.tall) this.oamYHigh.fill(1);
+    this.chrBanks = options.chr ?? null;
+    this.chrBanks?.attach(this.chr);
+    this.lineSupport = options.lineWrites ?? null;
+  }
+
+  // Shows CHR ROM bank `bank` in pattern slot `slot` (needs the `chr` option).
+  setChrBank(slot: number, bank: number): void {
+    if (!this.chrBanks) throw new RangeError('setChrBank needs a CHR ROM (the chr option)');
+    this.chrBanks.map(slot, bank, this.chr);
+    this.revisions.chr++;
   }
 
   // Wider than 256 / taller than 240: sprite X / Y have extra bits.
@@ -219,6 +272,9 @@ class VirtualPpu {
   // Writes bytes starting at `address`, advancing by `increment` (1 or 32) per byte.
   write(address: number, bytes: ArrayLike<number> | number, increment: 1 | 32 = 1): void {
     const data = typeof bytes === 'number' ? [bytes] : bytes;
+    if (this.chrBanks)
+      for (let i = 0, a = address & 0x3fff; i < data.length; i++, a = (a + increment) & 0x3fff)
+        if (a < 0x2000) throw new RangeError('the pattern tables are CHR ROM: use setChrBank');
     let a = address & 0x3fff;
     let chr = false,
       vram = false,
@@ -293,14 +349,17 @@ class VirtualPpu {
   // Replaces the splits. Lines must be increasing integers in 1..height-1; coordinates
   // wrap to the scroll plane like setScroll. Pass [] to clear. Splits persist until replaced.
   setScrollSplits(splits: readonly ScrollSplit[]): void {
+    this.splits = this.checkSplits(splits);
+  }
+
+  private checkSplits(splits: readonly ScrollSplit[]): ScrollSplit[] {
     let last = 0;
-    const next = splits.map((s) => {
+    return splits.map((s) => {
       if (!Number.isInteger(s.line) || s.line <= last || s.line >= this.height)
         throw new RangeError(`scroll split lines must increase within 1..${this.height - 1}`);
       last = s.line;
       return { line: s.line, x: wrap(s.x, this.planeWidth), y: wrap(s.y, SCROLL_PLANE_HEIGHT) };
     });
-    this.splits = next;
   }
 
   // Background scroll in effect on a scanline.
@@ -315,6 +374,28 @@ class VirtualPpu {
     return { x, y };
   }
 
+  get lineWrites(): readonly PpuLineWrite[] {
+    return this.writes;
+  }
+
+  // Replaces the line writes: each from the start of its line (1..height-1, not
+  // decreasing) to the end of the frame. Pass [] to clear. They persist until replaced.
+  setLineWrites(writes: readonly PpuLineWrite[]): void {
+    this.writes = this.checkLineWrites(writes);
+  }
+
+  private checkLineWrites(writes: readonly PpuLineWrite[]): PpuLineWrite[] {
+    if (!writes.length) return [];
+    if (!this.lineSupport)
+      throw new RangeError('line writes need the PPU option lineWrites: NES_LINE_WRITES');
+    return this.lineSupport.check(writes, this.height, this.chrBanks);
+  }
+
+  // A new cursor over the line writes, for renderers; null without the lineWrites option.
+  newLineCursor(): PpuLineCursor | null {
+    return this.lineSupport?.cursor() ?? null;
+  }
+
   snapshot(): PpuSnapshot {
     const s: PpuSnapshot = {
       chr: Array.from(this.chr),
@@ -323,12 +404,14 @@ class VirtualPpu {
       oam: Array.from(this.oam),
       mirroring: this.mirroring,
       control: { ...this.control },
-      mask: { ...this.mask },
+      mask: snapshotMask(this.mask),
       scrollX: this.scrollX,
       scrollY: this.scrollY,
       scrollSplits: this.splits.map((s) => ({ ...s })),
     };
-    // Left out at 256x240 so default snapshots (and their hashes) stay as they were.
+    // Left out when unused, so default snapshots (and their hashes) stay as they were.
+    if (this.writes.length) s.lineWrites = structuredClone(this.writes);
+    if (this.chrBanks) s.chrBanks = this.chrBanks.snapshot();
     if (this.wide) {
       s.width = this.width;
       s.oamXHigh = Array.from(this.oamXHigh);
@@ -340,7 +423,34 @@ class VirtualPpu {
     return s;
   }
 
+  // Checks the whole snapshot before it changes anything: a refused one leaves the PPU as
+  // it was.
   restore(s: PpuSnapshot): void {
+    const { splits, writes } = this.checkSnapshot(s);
+    this.chr.set(s.chr);
+    if (s.chrBanks) this.chrBanks!.restore(s.chrBanks, this.chr);
+    this.vram.set(s.vram);
+    this.palette.set(s.palette);
+    this.oam.set(s.oam);
+    for (let i = 0; i < 64; i++) {
+      this.oamXHigh[i] = (s.oamXHigh?.[i] ?? 0) & 3;
+      this.oamYHigh[i] = (s.oamYHigh?.[i] ?? 0) & 1;
+    }
+    this.mirroring = s.mirroring;
+    Object.assign(this.control, s.control);
+    restoreMask(this.mask, s.mask);
+    this.scrollX = s.scrollX;
+    this.scrollY = s.scrollY;
+    this.splits = splits;
+    this.writes = writes;
+    this.revisions.chr++;
+    this.revisions.vram++;
+    this.revisions.palette++;
+    this.revisions.oam++;
+  }
+
+  // The checks of restore(); returns the checked splits and line writes.
+  private checkSnapshot(s: PpuSnapshot): { splits: ScrollSplit[]; writes: PpuLineWrite[] } {
     const width = s.width ?? PPU_WIDTH,
       height = s.height ?? PPU_HEIGHT;
     if (width !== this.width || height !== this.height)
@@ -352,24 +462,13 @@ class VirtualPpu {
     if (s.oam.length !== 256) throw new RangeError('invalid PPU snapshot');
     if ((this.wide && s.oamXHigh?.length !== 64) || (this.tall && s.oamYHigh?.length !== 64))
       throw new RangeError('invalid PPU snapshot');
-    this.chr.set(s.chr);
-    this.vram.set(s.vram);
-    this.palette.set(s.palette);
-    this.oam.set(s.oam);
-    for (let i = 0; i < 64; i++) {
-      this.oamXHigh[i] = (s.oamXHigh?.[i] ?? 0) & 3;
-      this.oamYHigh[i] = (s.oamYHigh?.[i] ?? 0) & 1;
-    }
-    this.mirroring = s.mirroring;
-    Object.assign(this.control, s.control);
-    Object.assign(this.mask, s.mask);
-    this.scrollX = s.scrollX;
-    this.scrollY = s.scrollY;
-    this.setScrollSplits(s.scrollSplits ?? []);
-    this.revisions.chr++;
-    this.revisions.vram++;
-    this.revisions.palette++;
-    this.revisions.oam++;
+    if (!s.chrBanks !== !this.chrBanks)
+      throw new RangeError(`PPU snapshot ${s.chrBanks ? 'has' : 'has no'} CHR ROM banks`);
+    if (s.chrBanks) this.chrBanks!.checkSnapshot(s.chrBanks);
+    return {
+      splits: this.checkSplits(s.scrollSplits ?? []),
+      writes: this.checkLineWrites(s.lineWrites ?? []),
+    };
   }
 }
 
@@ -389,6 +488,7 @@ export {
   PPU_MAX_HEIGHT,
   WIDE_PLANE_FROM,
   SCROLL_PLANE_WIDTH,
+  paletteCell,
   SCROLL_PLANE_HEIGHT,
   VirtualPpu,
 };
