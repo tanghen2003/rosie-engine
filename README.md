@@ -399,7 +399,13 @@ render2d, colour line writes (palette, greyscale, emphasis) become `paletteLines
 `STYLE_NES_STRICT` reports, so such a frame is outside STRICT; layer, clipping and pattern
 table writes stay inside it.
 
-Not modelled: changes in the middle of a line, and mapper features (bank switching, IRQ).
+A CHR ROM larger than the 8 KiB of pattern tables can be switched in banks of 1, 2, 4 or 8
+KiB (`new NesConsole(palette, 'vertical', { chr: new ChrBanks({ rom, bankSize }) })`, `setChrBank`, and
+`{ target: 'chrBank' }` line writes to switch under a status bar), as mapper boards do;
+snapshots hold the bank numbers and the ROM's hash, not the ROM.
+
+Not modelled: changes in the middle of a line, and the rest of a mapper (program banks,
+its IRQ counter: scroll splits and line writes stand for what it is used for).
 `VirtualApu` holds sound commands, not waveforms; `NesApuSynth` turns them into PCM on the
 playback side (a pure function of the command state, so rewinds sound the same), without
 the DMC's CPU cycle theft or the APU's interrupts.

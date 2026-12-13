@@ -56,6 +56,7 @@ const EXPERIMENTAL = new Set([
   'NesApuSynth',
   'ApuNotes',
   'NesApuPcm',
+  'ChrBanks', // CHR ROM bank switching
   'NesAssets',
   // snes (new in 0.14.0; the whole package is experimental: one game so far)
   'SnesColor',

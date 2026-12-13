@@ -1,4 +1,5 @@
 // Public API of @rosie-engine/nes. Import from the package name, not from internal files.
+export * from './ChrBanks.js';
 export * from './ChrTileAtlas.js';
 export * from './ChrTiles.js';
 export * from './GraphicsPrimitives.js';

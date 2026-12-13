@@ -5,6 +5,7 @@ import { fnv32 } from '@rosie-engine/core';
 import {
   NesConsole,
   VirtualPpu,
+  ChrBanks,
   PpuRenderer,
   maskedIndex,
   maskedColor,
@@ -248,6 +249,107 @@ function lineScene(c) {
   ppu.mask.showBackground = ppu.mask.showSprites = false;
   ppu.setLineWrites([{ line: 51, target: 'mask', mask: { showSprites: true } }]);
   eq(nesSpriteOverflow(ppu), 52, 'on from 51: line 51 was evaluated while off');
+}
+
+// ---- CHR ROM banks ----
+// A 32 KiB ROM in 1 KiB banks: every tile row of bank b is the byte b (colour 1 pixels).
+const rom = Uint8Array.from({ length: 32768 }, (_, i) => ((i & 15) < 8 ? i >> 10 : 0));
+{
+  const c = new NesConsole(system, 'vertical', { chr: new ChrBanks({ rom, bankSize: 1024 }) });
+  const ppu = c.ppu;
+  eq(Array.from(ppu.chrBanks.banks), [0, 1, 2, 3, 4, 5, 6, 7], 'banks 0..7 at first');
+  eq([ppu.read(0x0000), ppu.read(0x0400), ppu.read(0x1c00)], [0, 1, 7]);
+  ppu.setChrBank(0, 25);
+  eq([ppu.read(0x0000), ppu.read(0x03f0)], [25, 25], 'slot 0 shows bank 25');
+  throws(() => ppu.setChrBank(8, 0), /CHR slot 8: must be 0\.\.7/);
+  throws(() => ppu.setChrBank(0, 32), /CHR bank 32: must be 0\.\.31/);
+  throws(() => ppu.write(0x1ff0, [1, 2, 3]), /CHR ROM/);
+  throws(() => ppu.write(0x3fff, [1, 2], 1), /CHR ROM/, 'a run that wraps into it');
+  ppu.write(0x2000, [1]); // nametables are still RAM
+  throws(() => new VirtualPpu().setChrBank(0, 0), /needs a CHR ROM/);
+  throws(
+    () => new VirtualPpu('vertical', { chr: new ChrBanks({ rom, bankSize: 3000 }) }),
+    /bank size 3000/,
+  );
+  throws(() => new ChrBanks({ rom: rom.slice(0, 4096), bankSize: 1024 }), /8 KiB/);
+  throws(
+    () =>
+      new VirtualPpu('vertical', {
+        chr: new ChrBanks({ rom: new Uint8Array(512 * 1024), bankSize: 8192 }),
+      }),
+    /256 KiB/,
+  );
+  const shared = new ChrBanks({ rom, bankSize: 2048 });
+  new VirtualPpu('vertical', { chr: shared });
+  throws(() => new VirtualPpu('vertical', { chr: shared }), /already belongs to a PPU/);
+  const big = new VirtualPpu('vertical', { chr: new ChrBanks({ rom, bankSize: 4096 }) });
+  eq(Array.from(big.chrBanks.banks), [0, 1]);
+  big.setChrBank(1, 7);
+  eq(big.read(0x1000), 28, '4 KiB bank 7 starts with ROM bank 28 of 1 KiB');
+
+  // Picture: background table 0, tile 1 (in slot 0) everywhere; switch the bank under a bar.
+  ppu.write(0x3f00, [0x0f, 0x16, 0x27, 0x30]);
+  ppu.write(0x2000, new Array(960).fill(1));
+  const indices = new Uint8Array(256 * 240);
+  const draw = () =>
+    c.renderer.render(ppu, system, new Uint8ClampedArray(256 * 240 * 4), { indices });
+  ppu.setChrBank(0, 0); // bank 0: rows of byte 0, no pixels
+  draw();
+  eq(indices[50 * 256 + 7], 0x0f, 'bank 0 tile is empty');
+  ppu.setChrBank(0, 1); // byte 1: the last pixel of each row is colour 1
+  draw();
+  eq([indices[50 * 256 + 6], indices[50 * 256 + 7]], [0x0f, 0x16]);
+  ppu.setLineWrites([{ line: 32, target: 'chrBank', slot: 0, bank: 3 }]); // byte 3: colour 1 at x 6, 7
+  draw();
+  eq([indices[31 * 256 + 6], indices[32 * 256 + 6], indices[32 * 256 + 7]], [0x0f, 0x16, 0x16]);
+  eq(ppu.chrBanks.banks[0], 1, 'the line write leaves the PPU bank alone');
+  eq(ppu.read(0x0010), 1);
+  throws(
+    () => ppu.setLineWrites([{ line: 32, target: 'chrBank', slot: 0, bank: 99 }]),
+    /CHR bank 99/,
+  );
+  throws(() => ppu.setLineWrites([{ line: 32, target: 'chrBank', slot: 0 }]), /both fields/);
+  throws(
+    () => new VirtualPpu().setLineWrites([{ line: 32, target: 'chrBank', slot: 0, bank: 1 }]),
+    /chrBank needs a CHR ROM/,
+  );
+
+  // render2d draws the same.
+  const d = new NesConsole(system, 'vertical', { chr: new ChrBanks({ rom, bankSize: 1024 }) });
+  useNesRender2d(d);
+  d.restore(c.snapshot());
+  d.ppu.setOamEntries([{ x: 40, y: 20, tile: 1, attr: 0, slot: 0 }]);
+  c.ppu.setOamEntries([{ x: 40, y: 20, tile: 1, attr: 0, slot: 0 }]);
+  for (const cc of [c, d]) {
+    cc.ppu.control.spriteTable = 0;
+    cc.ppu.setLineWrites([
+      { line: 24, target: 'chrBank', slot: 0, bank: 6 },
+      { line: 60, target: 'chrBank', slot: 0, bank: 2 },
+    ]);
+  }
+  eq(fnv32(d.render()), fnv32(c.render()), 'render2d = PpuRenderer with bank switches');
+  for (const cc of [c, d]) cc.ppu.setLineWrites([]);
+  eq(fnv32(d.render()), fnv32(c.render()), 'and without');
+
+  // Snapshots hold bank numbers and the ROM's hash, not the ROM.
+  const s = c.snapshot();
+  eq(Object.keys(s.ppu.chrBanks), ['banks', 'romHash']);
+  ok(JSON.stringify(s).length < 60000, 'no ROM in the snapshot');
+  const e = new NesConsole(system, 'vertical', { chr: new ChrBanks({ rom, bankSize: 1024 }) });
+  e.restore(JSON.parse(JSON.stringify(s)));
+  eq(Array.from(e.ppu.chrBanks.banks), Array.from(c.ppu.chrBanks.banks));
+  eq(fnv32(e.render()), fnv32(c.render()), 'restored picture');
+  const other = Uint8Array.from(rom, (v) => v ^ 1);
+  const f = new NesConsole(system, 'vertical', {
+    chr: new ChrBanks({ rom: other, bankSize: 1024 }),
+  });
+  f.ppu.setChrBank(2, 9);
+  f.ppu.write(0x2000, [7, 7, 7]);
+  const before = JSON.stringify(f.snapshot());
+  throws(() => f.restore(s), /another CHR ROM/);
+  eq(JSON.stringify(f.snapshot()), before, 'a refused snapshot changes nothing');
+  throws(() => new NesConsole(system).restore(s), /has CHR ROM banks/);
+  throws(() => e.restore(new NesConsole(system).snapshot()), /has no CHR ROM banks/);
 }
 
 console.log(`PASS NES fidelity (${checks} checks)`);
