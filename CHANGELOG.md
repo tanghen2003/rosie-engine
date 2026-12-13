@@ -115,6 +115,13 @@ breaking changes are listed under **Breaking**.
   samples continuous play gives, using host-side checkpoints. Sound effects take voices
   from the music while they play. `renderSnesSong` renders a song for tests and tools.
   Tests: `tests/synthetic/snes-dsp-song.test.mjs`.
+- snes/dsp (fidelity A4): build-time sample tools. `encodeBrr` (integer and
+  deterministic: every filter and shift per block, nibbles chosen against the exact
+  decoder, filter 0 on the first and loop blocks, loop start on a 16-sample boundary),
+  `resamplePcm` (integer linear), `readWav` (8- / 16-bit PCM to mono) and
+  `snesAramReport` (how the 64 KiB are shared, without throwing when they do not fit).
+  New command `rosie-brr in.wav out.brr [--rate N] [--loop SAMPLE]` in `packages/snes/bin`.
+  Tests: `tests/synthetic/snes-brr-encode.test.mjs`.
 
 **Changed**
 

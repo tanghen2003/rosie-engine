@@ -64,13 +64,11 @@ type SnesAramLayout = {
   free: number;
 };
 
-// Places the instruments of every song given (in order, each once) and an echo buffer of
-// `echoDelay` steps. Throws if they do not fit, saying by how much.
-function snesAramLayout(
-  songs: readonly Pick<SnesSong, 'instruments'>[],
-  echoDelay = 0,
-): SnesAramLayout {
-  const samples = new Map<string, { number: number; start: number; loop: number }>();
+type Placed = Map<string, { number: number; start: number; loop: number; bytes: number }>;
+
+// Places each instrument once, in order, from DATA_START.
+function placeSamples(songs: readonly Pick<SnesSong, 'instruments'>[]): Placed {
+  const samples: Placed = new Map();
   let at = DATA_START;
   for (const song of songs)
     for (const [name, ins] of Object.entries(song.instruments)) {
@@ -79,10 +77,28 @@ function snesAramLayout(
       if (ins.brr.length === 0 || ins.brr.length % BRR_BLOCK_BYTES)
         throw new RangeError(`instrument ${name}: BRR data must be whole 9-byte blocks`);
       const loop = at + (ins.loopBlock ?? 0) * BRR_BLOCK_BYTES;
-      samples.set(name, { number: samples.size, start: at, loop });
+      samples.set(name, { number: samples.size, start: at, loop, bytes: ins.brr.length });
       at += ins.brr.length;
     }
-  const echoBytes = echoDelay ? (echoDelay & 15) * 2048 : 256;
+  return samples;
+}
+
+const echoSize = (delay: number) => (delay ? (delay & 15) * 2048 : 256);
+
+// Places the instruments of every song given (in order, each once) and an echo buffer of
+// `echoDelay` steps. Throws if they do not fit, saying by how much.
+function snesAramLayout(
+  songs: readonly Pick<SnesSong, 'instruments'>[],
+  echoDelay = 0,
+): SnesAramLayout {
+  const placed = placeSamples(songs);
+  const samples = new Map<string, { number: number; start: number; loop: number }>();
+  let at = DATA_START;
+  for (const [name, p] of placed) {
+    samples.set(name, { number: p.number, start: p.start, loop: p.loop });
+    at += p.bytes;
+  }
+  const echoBytes = echoSize(echoDelay);
   const echoStart = 0x10000 - echoBytes;
   const free = echoStart - at;
   if (free < 0)
@@ -97,6 +113,54 @@ function snesAramLayout(
     echoBytes,
     free,
   };
+}
+
+// One part of audio RAM in a budget report.
+type SnesAramPart = { name: string; start: number; bytes: number };
+
+type SnesAramReport = {
+  parts: SnesAramPart[];
+  used: number;
+  // Bytes left (negative: how far over 64 KiB).
+  free: number;
+  fits: boolean;
+  // The report as text, one part per line, for a build log.
+  lines: string[];
+};
+
+// How the 64 KiB would be shared, without throwing when they do not fit: the reserved
+// low pages (zero page and stack), the sample directory, each sample, the echo buffer.
+function snesAramReport(
+  songs: readonly Pick<SnesSong, 'instruments'>[],
+  echoDelay = 0,
+): SnesAramReport {
+  const placed = placeSamples(songs);
+  const parts: SnesAramPart[] = [
+    { name: 'reserved (zero page, stack)', start: 0, bytes: DIR_PAGE << 8 },
+    { name: `sample directory (${placed.size} of 64)`, start: DIR_PAGE << 8, bytes: 0x100 },
+  ];
+  for (const [name, p] of placed)
+    parts.push({
+      name: `${name} (${p.bytes / BRR_BLOCK_BYTES} blocks)`,
+      start: p.start,
+      bytes: p.bytes,
+    });
+  const echoBytes = echoSize(echoDelay);
+  parts.push({
+    name: `echo buffer (delay ${echoDelay & 15})`,
+    start: 0x10000 - echoBytes,
+    bytes: echoBytes,
+  });
+  const used = parts.reduce((n, p) => n + p.bytes, 0);
+  const free = 0x10000 - used;
+  const hex = (n: number) => '0x' + n.toString(16).padStart(4, '0');
+  const lines = [
+    free >= 0
+      ? `audio RAM: ${used} of 65536 bytes used, ${free} free`
+      : `audio RAM: ${used} of 65536 bytes, ${-free} over`,
+    ...parts.map((p) => `  ${hex(p.start)} ${String(p.bytes).padStart(6)}  ${p.name}`),
+  ];
+  return { parts, used, free, fits: free >= 0, lines };
 }
 
 // DSP pitch for a semitone offset from `root`: equal temperament from a 12-entry integer
@@ -138,6 +202,9 @@ export {
   SnesSong,
   SnesAramLayout,
   snesAramLayout,
+  SnesAramPart,
+  SnesAramReport,
+  snesAramReport,
   notePitch,
   songFrame,
 };

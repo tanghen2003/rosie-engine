@@ -77,6 +77,7 @@ const EXPERIMENTAL = new Set([
   'SnesSong',
   'SnesSequencer',
   'SnesDspSource',
+  'SnesBrrEncode',
   // web (new in 0.14.0)
   'BroadcastLink',
   'DebugOverlay',
