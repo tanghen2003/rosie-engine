@@ -38,6 +38,9 @@ type PolyLimits = {
   // A frame drawn over the last one instead of cleared: nothing stores that picture, so a
   // rewind or a restored snapshot cannot bring it back.
   keptPicture?: CheckRule;
+  // The frame's textures and color tables, with its picture (two when double), packed into
+  // video memory by the hardware's rules (see VramLayout).
+  vram?: CheckRule & { double?: boolean };
 };
 
 type PolyRuleName = keyof PolyLimits;
@@ -73,6 +76,7 @@ const POLY_LIMITS_STRICT: PolyLimits = {
   textureSize: { mode: 'check', max: 256 },
   extensions: { mode: 'check' },
   keptPicture: { mode: 'check' },
+  vram: { mode: 'check', double: true },
 };
 
 const POLY_LIMITS_HARDWARE: PolyLimits = {

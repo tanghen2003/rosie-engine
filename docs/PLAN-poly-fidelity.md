@@ -4,6 +4,7 @@
 
 - F1 完成（分支 `poly/f1-hardware-check`）：`HardwareCheck`、`PolyLimits`、`POLY_LIMITS_STRICT` / `POLY_LIMITS_LOOSE`。四個 demo 在 strict 下的量測（`node scripts/poly-hardware-report.mjs`）：Harbor Night 最多 505 個 primitive、填充 47 萬，沒有違規；Lantern Duel 最多 1,216 個，用了霧的 `mix`；Cinder Tide 填充最多 74 萬（20 幀超過預算），用了寬 320 的貼圖座標；Moonlit Gallery 最多 6,001 個（展示用的壓力場景），各種違規都有，正好是它要展示的東西。預算維持每幀 3,000 個三角形當量、56 萬加權填充（待決事項 6 照此定案）。
 - F2 完成（分支 `poly/f2-strict`）：`enforce` 模式（primitives、polygonSize、screenRange）、`POLY_LIMITS_HARDWARE`（strict 加上硬體本來的大小和座標行為）、`quadSplit: 'hardware'`。`POLY_LIMITS_STRICT` 維持全部 `check`；enforce 需要 `HardwareCheck` 在那一幀開著，跟 render2d 的 style 一樣。
+- F3 完成（分支 `poly/f3-vram`）：`VramLayout`、`packVram`（放在 `VramLayout.ts`，不放 `PolyImport`：它不需要解碼圖片，執行期和 build 時都能用）、`PolyTexture.vram`、硬體檢查的 `vram` 規則。四個 demo 的貼圖都放得進 VRAM。
 
 相關計劃：
 

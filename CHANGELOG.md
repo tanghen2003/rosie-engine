@@ -22,6 +22,12 @@ breaking changes are listed under **Breaking**.
   `PolyMeter.allow` and `dropped`; preset `POLY_LIMITS_HARDWARE` (strict, with the size
   and range the hardware's own behaviour); `RendererOptions.quadSplit: 'fan' | 'hardware'`
   (the default `'fan'` keeps every picture).
+- poly video memory layout (F3): `VramLayout` (`framebuffers`, `place`, `report`,
+  `picture`, `areas`) and `packVram` place pictures, textures and color tables in 1024 x
+  512 units by the era's rules, with no pixel memory; `PolyTexture.vram` holds a
+  texture's place (drawing ignores it). The hardware check gains a `vram` rule (in
+  `POLY_LIMITS_STRICT`) and `PolyMeter.textures`. Tests:
+  `tests/synthetic/poly-vram.test.mjs`.
 
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph

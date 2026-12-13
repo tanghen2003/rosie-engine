@@ -12,6 +12,7 @@
 // the extensions they used. A frame that never clears the whole picture breaks keptPicture.
 import type { Framebuffer15 } from './Framebuffer15.js';
 import type { PolyTexture, PolyVertex } from './PolyTypes.js';
+import { VramLayout } from './VramLayout.js';
 import {
   DEFAULT_WEIGHTS,
   FillWeights,
@@ -36,6 +37,8 @@ class PolyMeter {
   readonly found = new Map<PolyRuleName, Found>();
   // Extensions used, by name, with counts.
   readonly extensions = new Map<string, number>();
+  // Textures used, one per pair of texels and color table.
+  readonly textures = new Map<PolyTexture['texels'], Map<Uint16Array, PolyTexture>>();
 
   constructor(readonly limits: PolyLimits) {}
 
@@ -45,6 +48,7 @@ class PolyMeter {
     this.pixels.fill(0);
     this.found.clear();
     this.extensions.clear();
+    this.textures.clear();
   }
 
   // Marks pixels start .. end - 1 (picture indexes) as written over.
@@ -146,6 +150,9 @@ class PolyMeter {
     x: number,
     y: number,
   ): void {
+    let byClut = this.textures.get(t.texels);
+    if (!byClut) this.textures.set(t.texels, (byClut = new Map()));
+    if (!byClut.has(t.clut)) byClut.set(t.clut, t);
     const r = this.limits.textureSize;
     if (!r) return;
     if (t.w > r.max || t.h > r.max || 1 << t.shift > r.max)
@@ -168,6 +175,8 @@ class PolyMeter {
 class HardwareCheck {
   readonly meter: PolyMeter;
   private fb: Framebuffer15 | null = null;
+  // The last vram packing: the textures it was for and its problem (null if it fit).
+  private packed: { key: PolyTexture[]; problem: string | null } | null = null;
 
   constructor(readonly limits: PolyLimits) {
     this.meter = new PolyMeter(limits);
@@ -180,6 +189,28 @@ class HardwareCheck {
     this.meter.reset();
     fb.meter = this.meter;
     this.fb = fb;
+  }
+
+  // Whether the frame's textures (those no larger than a page) and pictures fit in video
+  // memory: null, or the reason they do not. The same textures as the last checked frame reuse its answer.
+  private vramProblem(w: number, h: number, double: boolean): string | null {
+    // Textures larger than a page are textureSize's to report.
+    const key = [...this.meter.textures.values()]
+      .flatMap((m) => [...m.values()])
+      .filter((t) => 1 << t.shift <= 256 && t.texels.length >> t.shift <= 256);
+    const last = this.packed;
+    if (last && last.key.length === key.length && last.key.every((t, i) => t === key[i]))
+      return last.problem;
+    let problem: string | null = null;
+    try {
+      const layout = new VramLayout();
+      layout.framebuffers(w, h, { double });
+      for (const t of key) layout.place(t);
+    } catch (e) {
+      problem = (e as Error).message;
+    }
+    this.packed = { key, problem };
+    return problem;
   }
 
   // Ends the frame: takes the meter off and reports the broken rules, in the order of
@@ -216,6 +247,8 @@ class HardwareCheck {
     }
     if (L.keptPicture && m.covered.includes(0))
       add('keptPicture', 1, 'the picture was not cleared: it depends on the last frame');
+    const vram = L.vram && this.vramProblem(fb.width, fb.height, !!L.vram.double);
+    if (vram) add('vram', 1, vram);
     return out;
   }
 }
