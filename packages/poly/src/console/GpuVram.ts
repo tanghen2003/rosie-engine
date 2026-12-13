@@ -32,13 +32,19 @@ function checkRect(what: string, x: number, y: number, w: number, h: number): vo
 }
 
 class GpuVram {
-  readonly units = new Uint16Array(VRAM_WIDTH * VRAM_HEIGHT);
+  // The memory. Only the methods below write it, so every write is recorded (touch).
+  private readonly mem = new Uint16Array(VRAM_WIDTH * VRAM_HEIGHT);
   // Counts writes; each block keeps the count of its last write, so a cache entry made at
   // count n is still good while none of its blocks was written after n.
   writes = 1;
   readonly written = new Uint32Array(BLOCKS);
   // Blocks written since the last snapshot.
   readonly dirty = new Uint8Array(BLOCKS).fill(1);
+
+  // The memory, row by row, to read: writes go through write, fill, copy and upload.
+  get units(): ArrayLike<number> {
+    return this.mem;
+  }
 
   // Records a write to a rectangle.
   touch(x: number, y: number, w: number, h: number): void {
@@ -59,7 +65,7 @@ class GpuVram {
     checkRect('VRAM write', x, y, w, h);
     if (data.length !== w * h)
       throw new RangeError(`VRAM write: ${data.length} units for ${w}x${h}`);
-    const u = this.units;
+    const u = this.mem;
     for (let r = 0; r < h; r++)
       for (let i = 0, o = (y + r) * VRAM_WIDTH + x; i < w; i++)
         u[o + i] = data[r * w + i]! & 0xffff;
@@ -70,14 +76,14 @@ class GpuVram {
     checkRect('VRAM read', x, y, w, h);
     const out = new Uint16Array(w * h);
     for (let r = 0; r < h; r++)
-      out.set(this.units.subarray((y + r) * VRAM_WIDTH + x, (y + r) * VRAM_WIDTH + x + w), r * w);
+      out.set(this.mem.subarray((y + r) * VRAM_WIDTH + x, (y + r) * VRAM_WIDTH + x + w), r * w);
     return out;
   }
 
   fill(x: number, y: number, w: number, h: number, value: number): void {
     checkRect('VRAM fill', x, y, w, h);
     for (let r = 0; r < h; r++)
-      this.units.fill(value & 0xffff, (y + r) * VRAM_WIDTH + x, (y + r) * VRAM_WIDTH + x + w);
+      this.mem.fill(value & 0xffff, (y + r) * VRAM_WIDTH + x, (y + r) * VRAM_WIDTH + x + w);
     this.touch(x, y, w, h);
   }
 
@@ -86,7 +92,7 @@ class GpuVram {
     checkRect('VRAM copy target', dx, dy, w, h);
     const from = this.read(sx, sy, w, h); // a copy first, so overlapping areas come out right
     for (let r = 0; r < h; r++)
-      this.units.set(from.subarray(r * w, r * w + w), (dy + r) * VRAM_WIDTH + dx);
+      this.mem.set(from.subarray(r * w, r * w + w), (dy + r) * VRAM_WIDTH + dx);
     this.touch(dx, dy, w, h);
   }
 

@@ -51,7 +51,8 @@ breaking changes are listed under **Breaking**.
   shift past 12 or an unknown filter. `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
   Tests: `tests/synthetic/poly-spu.test.mjs`.
 - poly GPU console (F4), new entry point `@rosie-engine/poly/console`: `VirtualGpu` (1024 x
-  512 units of video memory in `GpuVram`, a draw area opened as a `Framebuffer15` with
+  512 units of video memory in `GpuVram`, read-only from outside (`units`) so every write
+  is recorded, a draw area opened as a `Framebuffer15` with
   `begin` / `end`, textures read from VRAM through a decode cache (`GpuTextures`) so a
   color table written between primitives shows from the next one, the mask bit
   (`GpuMask`, `setMask`), `upload` / `write` / `read` / `fill` / `copy`, a display area,
