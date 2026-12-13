@@ -15,6 +15,8 @@ export * from './PolyRenderer.js';
 export * from './GridMesh.js';
 export * from './GridMap.js';
 export * from './PixelFont.js';
+export * from './VectorGlyphs.js';
+export * from './VectorFont.js';
 export * from './PolyScreen.js';
 export * from './Draw2d.js';
 export * from './Animation.js';

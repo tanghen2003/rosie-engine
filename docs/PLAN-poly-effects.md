@@ -164,3 +164,4 @@ P1–P5 合計約 2.5 週，做完 3D 和 2D 的常見效果大致齊全。加�
 - 已補：`transformSprite`（旋轉縮放 sprite）、`sprite` 的 `fill`（單色剪影，做影子和受擊閃白）、`semiTexture`（整張貼圖都混色）、`Material.fog: false`（網格和 billboard 不受霧影響）、renderer 的 `backFaces` / `nearFaces` / `offPicture` 計數、renderer 選項和 `Camera.focal` / `near` 可在兩次 render 之間更改、`Framebuffer15.dim` 可指定矩形、`resetCounts()`（viewport 渲染不清畫面，計數會累加，每幀自己歸零）、`FONT_3X5` 補標點、`AnimationClip.apply` 記住物件、說明負的 scale 可以鏡像。
 - core 新增 `seedRandom` / `nextRandom` / `randomBelow`（xorshift32），Lantern Duel 和 Cinder Tide 改用它，數字完全相同，tape 不變。
 - 未做：sub-pixel 頂點選項、斜裁切平面、`subdivide` 的 T 形接縫裂縫。這三項會改變光柵器或裁切的核心行為，留待之後另外規劃。
+- 平滑字型（2026-12-13）：新增 `VectorFont`，用原創的筆畫字形 `SANS_STROKES`，依指定大小以 4×4 取樣光柵化；邊緣像素用 50% 半透明混色，就像當年 32-bit 遊戲柔化字體的做法。結果是決定性的，仍算在畫面 hash 裡。四個 demo 的文字都改用它，`PixelFont` 保留給想要像素風格的遊戲。

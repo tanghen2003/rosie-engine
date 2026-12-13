@@ -59,6 +59,12 @@ breaking changes are listed under **Breaking**.
   counts, dims its panels with `dim(x, y, w, h)`, uses the built-in font and one renderer
   per ordering-table size. Their pictures changed (re-recorded `expected.json`); their
   states did not.
+- `VectorFont` (poly, experimental): smooth text from a stroke font (`SANS_STROKES`,
+  original glyphs: capitals, digits, punctuation; `strokeArc` for fonts of your own),
+  rendered once per size with 4 x 4 samples into glyphs whose edges mix half and half
+  with the picture, as 32-bit games softened their fonts. Deterministic, so it stays in
+  the picture hash. The four poly demos draw their text with it instead of the 3x5 pixel
+  font (pictures re-recorded; states unchanged).
 - README pictures of the poly demos: `npm run media` now also renders Harbor Night,
   Lantern Duel, Cinder Tide and Moonlit Gallery from their bots (stills, and animations at
   320x240), shown under the poly section.
