@@ -39,9 +39,14 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
   locked to video frames (800 per frame by default); seeking replays from keyframes, so a
   position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
-  from notes. `NesApuPcm` streams the synth to a host in the shared PCM source shape
-  (`seekMusic`, `startSfx`, `setMutedChannels`, `render` into left and right, with an
-  integer DC blocker). Games that do not import the entry are unchanged.
+  from notes. `NesApuPcm` is core's `PcmSource` over the synth (`seekMusic`, `startSfx`,
+  `setMutedChannels`, `render` into left and right, with an integer DC blocker), so web's
+  `PcmStreamSink` plays it. Games that do not import the entry are unchanged.
+- firefly-night: a "Synthesize the sound chip" switch in the Hardware panel plays the
+  same music and effects through `NesApuSynth` and `PcmStreamSink` instead of Web Audio
+  voices (`synthBank()` turns `content/sound.ts` into chip scores). Page-only: the game's
+  state, tapes and goldens do not change. `node scripts/demo-media.mjs --wav` writes the
+  golden tape's sound through the synth to `dist-media/firefly-night-synth.wav`.
 - nes: CHR ROM bank switching (`docs/PLAN-nes-fidelity.md` F4). `VirtualPpuOptions.chr`
   takes a `ChrBanks` (`new ChrBanks({ rom, bankSize })`: 8 to 256 KiB in banks of 1, 2, 4
   or 8 KiB), which maps the ROM into the pattern tables a bank per slot

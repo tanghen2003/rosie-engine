@@ -1,5 +1,5 @@
-// A streaming PCM source over NesApuSynth, in the shape hosts pull PCM from (the shared
-// PcmSource contract: seekMusic, startSfx, setMutedChannels, render).
+// A streaming PCM source over NesApuSynth: core's PcmSource, which web's PcmStreamSink
+// plays (seekMusic, startSfx, setMutedChannels, render).
 //
 // It keeps a playback cursor: the music track and the sample it is at, the effect and its
 // sample, the muted channels. render() mixes music and effect a frame's samples at a time
@@ -12,6 +12,7 @@
 // - The chip's output is never negative; a one-pole high-pass (about 37 Hz, in integers)
 //   removes that DC offset, as a TV's input does, unless `dcBlock` is false.
 // This is the host side: its state is not game state and is not snapshotted.
+import type { PcmSource } from '@rosie-engine/core';
 import { NesApuSynth } from './NesApuSynth.js';
 
 type NesApuPcmOptions = { dcBlock?: boolean };
@@ -19,7 +20,7 @@ type NesApuPcmOptions = { dcBlock?: boolean };
 // The high-pass's pole, 0.995 in Q15.
 const DC_POLE = 32604;
 
-class NesApuPcm {
+class NesApuPcm implements PcmSource {
   readonly sampleRate: number;
   private readonly perFrame: number;
   private readonly dcBlock: boolean;

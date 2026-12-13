@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/nes` 更接近 NES
 
-狀態（2026-12-13）：F1–F5 完成（分支 `nes-fidelity-f1` 到 `f5`，順序 F1、F2、F3、F5、F4）；F5 的播放端用三台主機共用的 `PcmSource`（`NesApuPcm`），等 core 的介面合併後再接上型別。待決定照建議處理：palette 的 line write 不畫黑線；CHR bank 先做任意等大的 bank。F4 的做法：`VirtualPpu.chr` 保持為「目前 map 進來的 8 KiB 視窗」，換 bank 時複製那一塊，所以 renderer 的 hot loop 完全不用改。
+狀態（2026-12-13）：F1–F5 完成（分支 `nes-fidelity-f1` 到 `f5`，順序 F1、F2、F3、F5、F4）；F5 的播放端用三台主機共用的 `PcmSource`（`NesApuPcm implements PcmSource`，分支 `nes-fidelity-f5c`，依賴 #32）；F5c 完成：Firefly Night 的合成音色開關（`PcmStreamSink`）和 `demo-media --wav`。待決定照建議處理：palette 的 line write 不畫黑線；CHR bank 先做任意等大的 bank。F4 的做法：`VirtualPpu.chr` 保持為「目前 map 進來的 8 KiB 視窗」，換 bank 時複製那一塊，所以 renderer 的 hot loop 完全不用改。
 
 相關計劃：`PLAN-limits.md`（可選的硬體限制，預設等於硬體）、`PLAN-nes-limits-demo.md`（Firefly Night，讓人看到限制）、`PLAN-render2d.md`（render2d 的 NES 翻譯要和 `PpuRenderer` 像素相同）。SNES 和 poly 各有一份同類的計劃。
 

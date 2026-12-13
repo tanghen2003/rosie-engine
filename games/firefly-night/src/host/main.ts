@@ -1,15 +1,24 @@
 // Browser entry. Everything generic comes from @rosie-engine/web and core's ReplaySession;
 // this file only wires Firefly Night's controls, sounds and page elements to them.
-import { FrameInput, InputMapper, ReplaySession, VerifyJob } from '@rosie-engine/core';
+import { AudioSink, FrameInput, InputMapper, ReplaySession, VerifyJob } from '@rosie-engine/core';
 import { AudioSync, NES_PAD, NesConsole } from '@rosie-engine/nes';
+import { NesApuPcm, NesApuSynth } from '@rosie-engine/nes/apu';
 import {
   ChipAudioSink,
   ConsoleCanvas,
+  PcmStreamSink,
   STANDARD_GAMEPAD,
   bindInput,
   runFrameLoop,
 } from '@rosie-engine/web';
-import { FireflyNight, GameEvent, SYSTEM_PALETTE, State, prepareConsole } from '../index.js';
+import {
+  FireflyNight,
+  GameEvent,
+  SYSTEM_PALETTE,
+  State,
+  prepareConsole,
+  synthBank,
+} from '../index.js';
 import { SFX, SONGS } from '../content/sound.js';
 import { createPanel } from './panel.js';
 import { createSoundPanel } from './sound-panel.js';
@@ -50,11 +59,22 @@ const watchBtn = $<HTMLButtonElement>('watch'),
   verifyBtn = $<HTMLButtonElement>('verify'),
   muteBtn = $<HTMLButtonElement>('mute');
 
-const sink = new ChipAudioSink({ songs: SONGS, sfx: SFX });
+// Two ways to play the same sound commands: Web Audio voices (the default), or the sound
+// chip's waveforms synthesized as PCM (made when first switched on).
+const chip = new ChipAudioSink({ songs: SONGS, sfx: SFX });
+let synth: PcmStreamSink | null = null;
+let sink: AudioSink & { unlock(): void } = chip;
+let muted = false;
+const synthToggle = $<HTMLInputElement>('hw-synth');
+const applyMute = () => {
+  chip.setMuted(muted);
+  if (synth) synth.volume = muted ? 0 : 0.5;
+};
 const toggleMute = () => {
-  sink.setMuted(!sink.muted);
-  muteBtn.textContent = sink.muted ? 'Sound off' : 'Sound on';
-  muteBtn.setAttribute('aria-pressed', String(!sink.muted));
+  muted = !muted;
+  applyMute();
+  muteBtn.textContent = muted ? 'Sound off' : 'Sound on';
+  muteBtn.setAttribute('aria-pressed', String(!muted));
 };
 const mapper = new InputMapper({ ...KEYS, ...OTHER });
 const input = bindInput(mapper, {
@@ -93,6 +113,16 @@ const resetAudio = () => {
   sink.stopSfx();
   sync = new AudioSync(sink, 60);
 };
+// Switches sink: the old one stops, the new one picks the music up at the same frame.
+synthToggle.addEventListener('change', () => {
+  sink.stopMusic();
+  sink.stopSfx();
+  synth ??= new PcmStreamSink(new NesApuPcm(new NesApuSynth(synthBank())), { fps: 60 });
+  sink = synthToggle.checked ? synth : chip;
+  applyMute();
+  sink.unlock();
+  sync = new AudioSync(sink, 60);
+});
 session.onReplayEnd = (r) => {
   const n = (x: number) => x.toLocaleString();
   result.textContent = `Replay finished: ${n(r.frames)} frames rebuilt from the input tape; ${n(r.matched)} of ${n(r.compared)} state hashes matched the live night.`;

@@ -201,7 +201,10 @@ MIT licence.
 Firefly Night is a catching game that keeps the console's limits on, and gets busier until
 it runs into each of them. A panel beside the screen shows what the hardware is doing and
 can switch the limits off; the switches are recorded in the tape like any input, so replays
-and Verify show them on the same frame.
+and Verify show them on the same frame. Another switch plays the sound through the sound
+chip's synthesized waveforms (`@rosie-engine/nes/apu`, streamed by `PcmStreamSink`) instead
+of Web Audio voices; `node scripts/demo-media.mjs --wav` writes the golden tape's sound
+that way to a WAV file.
 
 | Limit                       | In the game                                                                                                                                                          | How it is modelled                                                                                                                                                                                                                                           |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
