@@ -6,4 +6,7 @@ export * from './SnesDsp.js';
 export * from './SnesDspEcho.js';
 export * from './SnesDspEnvelope.js';
 export * from './SnesDspVoice.js';
+export * from './SnesDspSource.js';
+export * from './SnesSequencer.js';
+export * from './SnesSong.js';
 export { GAUSS as SNES_DSP_GAUSS } from './SnesDspGauss.js';

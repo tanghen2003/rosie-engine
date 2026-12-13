@@ -84,6 +84,9 @@ const EXPERIMENTAL = new Set([
   'SnesDspEcho',
   'SnesDspVoice',
   'SnesDspGauss',
+  'SnesSong',
+  'SnesSequencer',
+  'SnesDspSource',
   // web (new in 0.14.0)
   'BroadcastLink',
   'DebugOverlay',
