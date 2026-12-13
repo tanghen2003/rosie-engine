@@ -128,6 +128,11 @@ breaking changes are listed under **Breaking**.
   (`'rosie'` default, `'hardware'` drops the front sprites' slivers on a time over; in
   console snapshots only when not the default), `snesSpriteLoad` / `drawSnesSpriteLoad`
   debug views. Defaults draw exactly as before. Tests: `tests/synthetic/snes-sprites.test.mjs`.
+- snes (fidelity P3): BG modes 2 and 4 with offset-per-tile (BG3's tilemap scrolls BG1 /
+  BG2 per 8-pixel column; mode 4's 8bpp BG1 takes direct color), as HDMA `'mode'` targets
+  too; `optEntry` and `writeOffsetColumns` helpers. The render2d translation draws these
+  rows as per-line planes (`SnesStageOpt`) with the same pixels. Tests:
+  `tests/synthetic/snes-opt.test.mjs` (with a per-pixel reference), `render2d-snes`.
 
 **Changed**
 

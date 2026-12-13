@@ -50,3 +50,4 @@ export { STYLE_SNES, STYLE_SNES_STRICT } from './SnesStyle.js';
 export { SnesStageDraw, SnesStageOptions } from './SnesStage.js';
 export { Rows as SnesStageRows, stageRows as snesStageRows } from './SnesStageRows.js';
 export { SnesStageTiles } from './SnesStageTiles.js';
+export { SnesStageOpt, OptPlane as SnesOptPlane } from './SnesStageOpt.js';

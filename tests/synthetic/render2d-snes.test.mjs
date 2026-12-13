@@ -3,7 +3,7 @@
 // priorities and bg3Priority, sprites of every size and the line limits, main and sub
 // screens, colour math, the fixed colour, brightness and force blank, mosaic, windows and
 // the colour window, HDMA of every kind, a wide and tall picture, the sprite priority
-// rotation and drop order; then options and errors.
+// rotation and drop order, offset-per-tile; then options and errors.
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { SnesConsole } from '@rosie-engine/snes';
@@ -128,7 +128,12 @@ function randomize(snes, o = {}) {
     for (let line = rnd(60); line < H; line += 1 + rnd(70)) {
       const at = writes.findIndex((w) => w.line > line);
       const w = rnd(2)
-        ? { line, target: 'mode', mode: pick([0, 1, 3, 7]), bg3Priority: !!rnd(2) }
+        ? {
+            line,
+            target: 'mode',
+            mode: pick(o.p3 ? [0, 1, 2, 3, 4, 7] : [0, 1, 3, 7]),
+            bg3Priority: !!rnd(2),
+          }
         : { line, target: 'bgRegs', bg: rnd(4), tilemap: rnd(32) * 0x400, chars: rnd(8) * 0x1000 };
       // Mode switches inside a mosaic block can differ (see SnesStage.ts): keep mosaic off.
       writes.splice(at < 0 ? writes.length : at, 0, w);
@@ -212,6 +217,15 @@ for (let k = 0; k < 16; k++) {
   compare(snes, `P1 case ${k}`);
   // Direct color parts and HDMA layer switches use more maps (see SnesStage.ts).
   strict(snes, `P1 ${k}`, ['backgroundLayers']);
+}
+
+// Fidelity P3: offset-per-tile (modes 2 and 4) as per-line planes; with p1 also HDMA mode
+// switches into and out of them, and direct color on mode 4.
+for (let k = 0; k < 12; k++) {
+  const snes = k < 10 ? new SnesConsole() : new SnesConsole({ width: 398, height: 240 });
+  randomize(snes, { mode: [2, 4][k & 1], p1: k >= 4, p3: true });
+  snes.spriteLimit = [true, false, 7][k % 3];
+  compare(snes, `P3 case ${k}`);
 }
 
 // Fidelity P2: the priority rotation (obj.firstSprite) and the hardware drop order, with

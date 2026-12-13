@@ -45,6 +45,8 @@ function drawBgLine(
     // Palette bits only matter on BG1's 8bpp tiles (direct color).
     const pal = l === 0 && bpp[0] === 8 && regs.mode !== 7 ? out.pal : null;
     if (regs.mode === 7) drawMode7Line(ppu, regs.m7, my, width, ix, pr, l === 1);
+    else if (regs.mode === 2 || regs.mode === 4)
+      drawOptLine(ppu, regs, l, bpp[l]!, my, width, out, pal);
     else {
       const [sx, sy] = regs.scroll[l]!;
       drawTileLine(ppu.vram, regs.mode, regs.bg[l]!, l, bpp[l]!, sx, sy, my, width, ix, pr, pal);
@@ -61,7 +63,7 @@ function drawBgLine(
 }
 
 // One line of a tiled background (layer registers `layer`, BG number `l`) into ix / pr,
-// and the entries' palette bits into `pal` when given.
+// and the entries' palette bits into `pal` when given; from x0 up to `width`.
 function drawTileLine(
   vram: Uint16Array,
   mode: BgMode,
@@ -75,6 +77,7 @@ function drawTileLine(
   ix: Uint8Array,
   pr: Uint8Array,
   pal: Uint8Array | null = null,
+  x0 = 0,
 ): void {
   const tileSize = layer.bigTiles ? 16 : 8;
   const [columns, rows] = mapEntries(layer.mapSize);
@@ -87,7 +90,7 @@ function drawTileLine(
   // Mode 0 gives each BG its own 32 colors; other 2bpp/4bpp layers share 0-127.
   const palBase = mode === 0 ? l * 32 : 0;
   const palStride = bpp === 2 ? 4 : bpp === 4 ? 16 : 0;
-  let x = 0;
+  let x = x0;
   while (x < width) {
     const wx = (((sx + x) % mapW) + mapW) % mapW;
     const col = Math.floor(wx / tileSize);
@@ -123,6 +126,67 @@ function drawTileLine(
       pr[x] = prio;
       if (pal) pal[x] = palBits;
     }
+  }
+}
+
+// The BG3 map entry at pixel (x, y) of BG3's plane: how modes 2 and 4 read their
+// offset-per-tile table.
+function bg3Entry(vram: Uint16Array, bg3: BgLayer, x: number, y: number): number {
+  const tileSize = bg3.bigTiles ? 16 : 8;
+  const [columns, rows] = mapEntries(bg3.mapSize);
+  const col = Math.floor((x & 0xffff) / tileSize) % columns,
+    row = Math.floor((y & 0xffff) / tileSize) % rows;
+  return vram[layerMapAddress(bg3, col, row)]!;
+}
+
+// One line of BG1 or BG2 (l = 0, 1) in mode 2 or 4: drawn per 8-pixel column of the layer
+// (columns start where the layer's own fine scroll puts them). Column 0 uses the layer's
+// scroll. Column n >= 1 reads entry n - 1 of BG3's map from BG3's scroll (horizontal
+// scroll bits 3+ only): the entry on BG3's row is the horizontal offset and, in mode 2,
+// the entry 8 pixels below is the vertical one. An entry applies when its bit 13 (BG1) or
+// 14 (BG2) is set. A horizontal offset replaces the scroll above the 3 fine bits; a
+// vertical one replaces the whole vertical scroll. In mode 4 there is one entry per
+// column, vertical when bit 15 is set. After the hardware as public documents describe
+// it (fullsnes, higan), not checked against a console.
+function drawOptLine(
+  ppu: VirtualSnesPpu,
+  regs: LineRegs,
+  l: number,
+  bpp: number,
+  y: number,
+  width: number,
+  out: BgLineBuffers,
+  pal: Uint8Array | null,
+): void {
+  const [sx, sy] = regs.scroll[l]!;
+  const [tx, ty] = regs.scroll[2]!;
+  const layer = regs.bg[l]!,
+    bg3 = regs.bg[2]!,
+    vram = ppu.vram,
+    mode = regs.mode;
+  const ix = out.index[l]!,
+    pr = out.prio[l]!;
+  const fine = sx & 7;
+  const applies = l === 0 ? 0x2000 : 0x4000;
+  // Column 0, the part left of the first column boundary, as usual.
+  drawTileLine(vram, mode, layer, l, bpp, sx, sy, y, Math.min(width, 8 - fine), ix, pr, pal);
+  for (let n = 1, x = 8 - fine; x < width; n++, x += 8) {
+    const at = (n - 1) * 8 + (tx & ~7);
+    const h = bg3Entry(vram, bg3, at, ty);
+    let hs = sx,
+      vs = sy;
+    if (mode === 4) {
+      if (h & applies) {
+        if (h & 0x8000) vs = h & 0x3ff;
+        else hs = (h & 0x3f8) | fine;
+      }
+    } else {
+      const v = bg3Entry(vram, bg3, at, ty + 8);
+      if (h & applies) hs = (h & 0x3f8) | fine;
+      if (v & applies) vs = v & 0x3ff;
+    }
+    // The column's pixels sit at x + fine + (hs & ~7) on the layer's plane.
+    drawTileLine(vram, mode, layer, l, bpp, hs, vs, y, Math.min(width, x + 8), ix, pr, pal, x);
   }
 }
 
@@ -174,4 +238,13 @@ function drawMode7Line(
   }
 }
 
-export { BgLineBuffers, newBgLineBuffers, drawBgLine, drawTileLine, drawMode7Line, s13, clip10 };
+export {
+  BgLineBuffers,
+  newBgLineBuffers,
+  drawBgLine,
+  drawTileLine,
+  drawOptLine,
+  drawMode7Line,
+  s13,
+  clip10,
+};

@@ -10,7 +10,7 @@
 //   oam    128 sprites, set through `setSprites` (SnesSprite) and stored as the hardware's
 //          544-byte image (`oam`), so a snapshot is a byte copy
 //
-// Registers (fields below) cover BG modes 0, 1, 3 and 7, 8x8/16x16 BG tiles, all six
+// Registers (fields below) cover BG modes 0-4 and 7 (2 and 4 with offset-per-tile), 8x8/16x16 BG tiles, all six
 // sprite size pairs, main/sub screens, color math (add/subtract, half, fixed color or sub
 // screen), master brightness, forced blank, mosaic and Mode 7.
 //
@@ -283,7 +283,7 @@ class VirtualSnesPpu {
       last = w.line;
       if (w.target === 'cgram') checkInt(w.index, 0, 255, 'CGRAM index');
       if (w.target === 'brightness') checkInt(w.value, 0, 15, 'brightness');
-      if (w.target === 'mode' && ![0, 1, 3, 7].includes(w.mode))
+      if (w.target === 'mode' && ![0, 1, 2, 3, 4, 7].includes(w.mode))
         throw new RangeError(`BG mode ${String(w.mode)}`);
       if (w.target === 'bgRegs') {
         checkInt(w.bg, 0, 3, 'BG');

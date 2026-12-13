@@ -25,6 +25,8 @@
 // palette), and HDMA 'mode' / 'bgRegs' switches draw each run of rows with its own maps: a
 // frame may then use more than four maps, which STYLE_SNES_STRICT's backgroundLayers
 // reports although the console has four layers.
+// Modes 2 and 4 (offset-per-tile) draw BG1 / BG2 as per-line planes (SnesStageOpt) with the
+// renderer's own line function, since a tilemap scrolls per row, not per 8-pixel column.
 // Known difference: with mosaic, a change by HDMA of a mosaic layer's scroll or Mode 7
 // matrix inside a mosaic block (or a main / sub change there) can show different rows.
 //
@@ -38,6 +40,7 @@ import { Rows, RowSegment, stageRows, rgb555 } from './SnesStageRows.js';
 import { cachedDepth, layerBpp } from './SnesLineRegs.js';
 import { directColor } from './SnesColorMath.js';
 import { SnesStageTiles } from './SnesStageTiles.js';
+import { OptPlane, SnesStageOpt } from './SnesStageOpt.js';
 import {
   SnesRenderOptions,
   snesLineLimits,
@@ -78,6 +81,8 @@ type DrawState = {
   base: number;
   hide: number;
   useSub: boolean;
+  // Offset-per-tile planes, filled at the first mode 2 / 4 run of the frame.
+  opt?: OptPlane[];
 };
 
 class SnesStageDraw {
@@ -90,6 +95,7 @@ class SnesStageDraw {
   private planes: IndexedImage[] = [];
   private readonly line = newSnesSpriteLine();
   private readonly direct: (Palette | undefined)[] = [];
+  private readonly optPlanes = new SnesStageOpt();
 
   draw(ppu: VirtualSnesPpu, stage: Stage, o: SnesStageOptions = {}): void {
     const W = ppu.width,
@@ -203,6 +209,10 @@ class SnesStageDraw {
     const bpp = layerBpp(seg.mode, ppu.extBg);
     // Direct color: BG1's 8bpp tiles take their colors from the pixel and palette bits.
     const direct = ppu.directColor && bpp[0] === 8;
+    if (seg.mode === 2 || seg.mode === 4) {
+      this.optLayers(d);
+      return;
+    }
     const mosaic = Math.max(1, Math.min(16, Math.trunc(ppu.mosaicSize)));
     for (let l = 0; l < 4; l++) {
       if (!bpp[l]) continue;
@@ -242,6 +252,22 @@ class SnesStageDraw {
         );
       }
     }
+  }
+
+  // Modes 2 and 4: BG1 / BG2 as per-line planes (SnesStageOpt), at their depths.
+  private optLayers(d: DrawState): void {
+    d.opt ??= this.optPlanes.fill(d.ppu, this.palette);
+    for (const p of d.opt)
+      this.perScreens(d, 1 << p.layer, (s) =>
+        d.stage.image(p.image.frame(), 0, 0, {
+          ...s,
+          layer: d.base + d.depth[p.layer * 2 + p.prio]!,
+          palette: p.part >= 0 ? this.directPalette(p.part) : this.palette,
+          paletteLines: p.part >= 0 ? undefined : d.lines,
+          live: true,
+          sprite: false,
+        }),
+      );
   }
 
   // Mode 7: an affine tilemap of the 128x128 plane, the registers as its matrix. BG2
