@@ -30,16 +30,13 @@ const ENTRIES = [
 ];
 
 const EXPERIMENTAL = new Set([
-  // core
-  'ReplaySession',
-  'BehaviorRecorder',
+  // core (ReplaySession, BehaviorRecorder and SeededRandom became stable after 0.15.0)
   'Animation',
   'LruCache',
   'MusicLoop',
   'SoundArbiter',
   'MaskedTileLookup',
   'RollbackSession', // 0.14.0
-  'SeededRandom',
   // nes
   'PpuDebugViews',
   'NesObservation',
@@ -49,7 +46,7 @@ const EXPERIMENTAL = new Set([
   'NesSpriteRaster',
   'NesSpriteEval', // sprite overflow flag
   'NesAssets',
-  // snes (new in 0.14.0; the whole package is experimental until a game ships on it)
+  // snes (new in 0.14.0; the whole package is experimental: one game so far)
   'SnesColor',
   'SnesConsole',
   'SnesController',
@@ -64,7 +61,7 @@ const EXPERIMENTAL = new Set([
   'BroadcastLink',
   'DebugOverlay',
   'SaveSlots',
-  // render2d (new; the whole package is experimental until a game ships on it)
+  // render2d (the whole package is experimental: one game so far)
   'Image2d',
   'BitmapFont',
   'Stage',
@@ -102,9 +99,18 @@ const EXPERIMENTAL = new Set([
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',
+  // web
+  'PcmStreamSink',
+  // single exports of a stable module
+  'PcmSource',
 ]);
-const stabilityOf = (module, deprecated) =>
-  deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';
+// A module's exports, or one export by its name, can be listed in EXPERIMENTAL.
+const stabilityOf = (module, deprecated, name) =>
+  deprecated
+    ? 'deprecated'
+    : EXPERIMENTAL.has(module) || EXPERIMENTAL.has(name)
+      ? 'experimental'
+      : 'stable';
 
 function declarationText(checker, printer, symbol, decl) {
   const sf = decl.getSourceFile();
@@ -146,7 +152,12 @@ function report(pkg, file, importPath) {
     const module = path.basename(decls[0].getSourceFile().fileName, '.d.ts');
     const deprecated = symbol.getJsDocTags(checker).some((t) => t.name === 'deprecated');
     const text = decls.map((d) => declarationText(checker, printer, symbol, d)).join('\n');
-    rows.push({ name: exported.name, module, stability: stabilityOf(module, deprecated), text });
+    rows.push({
+      name: exported.name,
+      module,
+      stability: stabilityOf(module, deprecated, exported.name),
+      text,
+    });
   }
   rows.sort((a, b) => a.module.localeCompare(b.module) || a.name.localeCompare(b.name));
   const counts = { stable: 0, experimental: 0, deprecated: 0 };
