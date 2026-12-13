@@ -10,7 +10,10 @@ import {
   runFrameLoop,
 } from '@rosie-engine/web';
 import { HarborNight, Screen } from '../game.mjs';
+import { DEFAULT_VIEW } from '../present/screen.mjs';
 import { PAD } from '../sim/pad.mjs';
+import { hardwarePanel } from './panel.mjs';
+import { soundCard } from './sound.mjs';
 
 const KEYS = PAD.bindings({
   ArrowUp: 'Up',
@@ -49,6 +52,10 @@ const status = $('status'),
 const watchBtn = /** @type {HTMLButtonElement} */ ($('watch')),
   verifyBtn = /** @type {HTMLButtonElement} */ ($('verify'));
 
+// Every screen (the live one and the replays') shares the hardware panel's switches.
+const view = { ...DEFAULT_VIEW };
+const newScreen = () => Object.assign(new Screen(), { view });
+
 const mapper = new InputMapper({ ...KEYS, ...PADS });
 const input = bindInput(mapper, {
   keys: Object.keys(KEYS),
@@ -59,8 +66,8 @@ const input = bindInput(mapper, {
 /** @type {ReplaySession<any, any, Screen, import('@rosie-engine/core').FrameInput>} */
 const session = new ReplaySession({
   game: HarborNight,
-  output: new Screen(),
-  createOutput: () => new Screen(),
+  output: newScreen(),
+  createOutput: newScreen,
   seed: 1,
   frameMs: 1000 / 60,
   readInput: () => mapper.sampleFrame(),
@@ -105,11 +112,16 @@ function continueVerify() {
       : `Replay diverged at frame ${v.divergence}.`;
 }
 
+const panel = hardwarePanel(() => session.output),
+  sound = soundCard();
+
 let lastStatus = 0;
 picture.draw(session.output);
 runFrameLoop((now) => {
   input.poll();
   continueVerify();
+  sound();
+  panel(now);
   if (!session.pump(now)) return;
   picture.draw(session.output);
   const r = session.replaying;

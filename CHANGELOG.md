@@ -63,6 +63,11 @@ breaking changes are listed under **Breaking**.
   pixels do not change. Tests: `tests/synthetic/poly-gpu.test.mjs`, and Moonlit Gallery's
   tour drawn through the console matches its recorded pictures
   (`demos/moonlit-gallery/test/console.test.mjs`).
+- Harbor Night (F7): a collapsible hardware panel (the strict check's counts and report
+  each frame, a view of video memory, switches for quad split, near plane, fog and
+  dither, which change the picture but never the game) and a sound card that plays notes
+  and a test tune through `@rosie-engine/poly/audio` with Web Audio. README: what poly
+  models of the era and what it leaves out; `docs/media/harbor-night-vram.png`.
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`

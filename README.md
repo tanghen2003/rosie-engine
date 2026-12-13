@@ -572,6 +572,32 @@ and textures swim as on the hardware; there is no depth buffer, so the ordering 
 buckets decide what is in front. A scene graph lives in the presenter, never in the game
 state, so snapshots and replays stay plain data. It emulates no console.
 
+#### What poly models of the 32-bit era
+
+Harbor Night has a collapsible hardware panel beside the screen: the strict check's counts
+and report for each frame, a view of video memory, and switches for how the picture is
+drawn (quad split, near plane, fog, dither). The switches change only the picture, never
+the game, so replays and Verify are the same with any setting. A sound card beside it plays
+notes and a test tune through the sound unit; the tune's hash is the same in every engine.
+
+<img src="docs/media/harbor-night-vram.png" alt="Harbor Night's video memory: the 320 x 240 picture at the top left, the 4-bit textures beside it as gray levels, the color tables in the bottom row" width="512">
+
+| Part of the hardware | How poly models it                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Geometry             | 4.12 integer transforms, whole-pixel vertices (wobble), no perspective correction (swimming textures)                        |
+| Ordering table       | Buckets by depth, no depth buffer; faces in the wrong bucket cut through each other                                          |
+| Pixels               | BGR555, dithered gouraud, four semi-transparency modes, 4 / 8 / 16-bit textures with color tables, texture windows           |
+| Per-frame budgets    | `HardwareCheck`: primitives, weighted fill, triangle size, coordinate range, texture size, display sizes (report or enforce) |
+| Quad split           | `quadSplit: 'hardware'`: the GPU's own diagonal                                                                              |
+| Video memory         | `VramLayout` places pictures, textures and color tables by the era's rules; `PolyConsole` draws through 1 MiB of it          |
+| Color tables in VRAM | Written between primitives, seen by the next (color cycling); the mask bit; fill and copy                                    |
+| Sound unit           | 24 voices, block ADPCM in 512 KiB, pitch, envelope, integer reverb and mixer, 735 samples a frame                            |
+
+Not modelled: the CPU and its timing (a frame that draws too much is reported or cut, not
+slowed), the geometry coprocessor's divide table and saturation, the GPU's command FIFO and
+its timing, texture cache stalls, interlaced output, the CD drive and streamed audio, and
+the sound unit's own reverb program and noise generator (poly's reverb is its own design).
+
 ## Where the line is
 
 The engine provides mechanisms. Each game supplies its own content and rules:

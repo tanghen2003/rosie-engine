@@ -25,6 +25,7 @@ import * as firefly from '../games/firefly-night/dist/index.js';
 import { createBot as glowmothBot } from '../games/glowmoth-hollow/test/bot.mjs';
 import { createBot as saltwindBot } from '../games/saltwind-saga/test/bot.mjs';
 import * as harbor from '../demos/harbor-night/src/game.mjs';
+import { vramView } from '../demos/harbor-night/src/present/vram.mjs';
 import * as lantern from '../demos/lantern-duel/src/game.mjs';
 import * as cinder from '../demos/cinder-tide/src/game.mjs';
 import * as moonlit from '../demos/moonlit-gallery/src/game.mjs';
@@ -239,6 +240,19 @@ function edgeComparison() {
   });
 }
 
+// Harbor Night's video memory as the hardware panel shows it, at its second still.
+function harborVram() {
+  const def = GAMES['harbor-night'],
+    out = def.output(),
+    h = new GameHarness(def.game, out, def.seed()),
+    input = def.input(),
+    at = def.stills[1];
+  for (let f = 0; f < at; f++) h.advance(input(h.state, f));
+  const pic = { rgba: vramView(out.fb), w: 1024, h: 512 };
+  fs.writeFileSync(new URL('harbor-night-vram.png', outDir), encodePng(pic));
+  console.log(`harbor-night-vram.png: frame ${at}`);
+}
+
 // Firefly Night's golden tape through the sound chip synth, the page's way: each frame's
 // sound commands (the console's VirtualApu) go to NesApuPcm, which renders that frame's
 // samples with its DC blocker.
@@ -304,3 +318,4 @@ for (const [name, def] of Object.entries(GAMES)) {
   }
 }
 if (!survey && (!only || only === 'firefly-night')) edgeComparison();
+if (!survey && (!only || only === 'harbor-night')) harborVram();
