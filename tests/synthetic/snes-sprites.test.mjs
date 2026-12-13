@@ -210,6 +210,44 @@ function frame(c) {
   eq(c.renderer.droppedSprites, 0);
 }
 
+// ---- which lines are evaluated: force blank, brightness 0, OBJ off; X = -256 ----
+{
+  const c = setup();
+  c.ppu.setSprites(sprites(33, (i) => (i * 7) % 250, 40));
+  const both = (msg) => {
+    const stage = new Stage(W, H);
+    stage.begin();
+    drawSnesTo(c, stage);
+    eq(stage.render().slice(), c.render(), `${msg}: same pixels`);
+    eq(snesStageDraw(c).spriteFlags, c.renderer.spriteFlags, `${msg}: renderer and Stage agree`);
+    eq(snesStageDraw(c).droppedSprites, c.renderer.droppedSprites, `${msg}: same drops`);
+    return c.renderer.spriteFlags;
+  };
+  c.ppu.forceBlank = true;
+  eq(both('force blank').rangeOver, false, 'force blank: no evaluation');
+  c.ppu.forceBlank = false;
+  c.ppu.brightness = 0;
+  eq(both('brightness 0').lines[40], 1, 'brightness 0: evaluated (only shown black)');
+  eq(c.renderer.droppedSprites, 0, 'nothing shown, nothing counted as dropped');
+  c.ppu.brightness = 15;
+  c.ppu.setHdma([{ line: 44, target: 'brightness', value: 0 }]);
+  eq(both('brightness 0 from a line').lines[45], 1);
+  eq(c.renderer.droppedSprites, 4, 'drops counted on the four bright lines');
+  c.ppu.setHdma([]);
+  c.ppu.mainScreen = 0;
+  eq(both('OBJ off').lines[40], 1, 'OBJ off on both screens: still evaluated');
+  c.ppu.mainScreen = LAYER.OBJ;
+  // 32 sprites on the line plus one parked at X = -256: range over, as on hardware, and the
+  // last visible one is dropped.
+  c.ppu.setSprites([{ x: -256, y: 40, tile: 0 }, ...sprites(32, (i) => i * 7, 40)]);
+  const f = both('X = -256');
+  eq(f.lines[40], 1, 'a sprite at X = -256 counts toward the 32');
+  const at = frame(c);
+  eq(at(31 * 7 + 1, 40), 0, 'the 33rd sprite on the line is not drawn');
+  c.ppu.setSprites([{ x: -255, y: 40, tile: 0 }, ...sprites(32, (i) => i * 7, 40)]);
+  eq(both('X = -255').lines[40], 0, 'X = -255 (off the line) does not count');
+}
+
 // ---- the sprite load debug view ----
 {
   const c = setup(3);

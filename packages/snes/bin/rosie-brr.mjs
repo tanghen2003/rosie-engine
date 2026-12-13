@@ -3,7 +3,8 @@
 //
 //   rosie-brr in.wav out.brr                    keeps the WAV's rate
 //   rosie-brr in.wav out.brr --rate 16000       resamples first (linear)
-//   rosie-brr in.wav out.brr --loop 1024        loops back to sample 1024 (a multiple of 16)
+//   rosie-brr in.wav out.brr --loop 1024        loops back to sample 1024 (a multiple of 16;
+//                                               the loop is repeated to end on a block)
 //
 // Prints the size, the loop block for SnesInstrument.loopBlock, the root pitch that plays
 // the sample at its own rate, and how far the decoded sample is from the input.
@@ -22,6 +23,7 @@ const flag = (name) => {
 };
 try {
   const rate = flag('--rate');
+  if (rate === 0) throw new Error('--rate needs a positive whole number');
   const loopStart = flag('--loop');
   const [inPath, outPath] = args;
   if (!inPath || !outPath || args.length > 2) {

@@ -97,7 +97,8 @@ class SnesRenderer {
   // Sprites (or slivers) dropped by the per-line limits in the last frame.
   droppedSprites = 0;
   // The hardware's range over / time over flags for the last frame, per line and for the
-  // whole frame, on lines where sprites are on the main or sub screen. A renderer output
+  // whole frame, on every line out of force blank (as the hardware evaluates sprites
+  // whether or not they are shown). A renderer output
   // (as on the console, STAT77), not game state.
   readonly spriteFlags: SnesSpriteFlags = newSnesSpriteFlags();
 
@@ -127,7 +128,14 @@ class SnesRenderer {
     for (let y = 0; y < height; y++) {
       applyHdma(ppu, y, regs, cgram);
       const row = y * width;
-      if (ppu.forceBlank || regs.bright === 0) {
+      if (ppu.forceBlank) {
+        emitSolidLine(out, words, row, width, 0, options.colors);
+        continue;
+      }
+      // Sprites are evaluated on every line out of force blank, shown or not (the flags).
+      const dropped = snesSpriteLine(ppu, y, limits, width, this.obj, order);
+      setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
+      if (regs.bright === 0) {
         emitSolidLine(out, words, row, width, 0, options.colors);
         continue;
       }
@@ -140,11 +148,7 @@ class SnesRenderer {
       // Direct color applies to BG1 when it has 8bpp tiles (mode 3, Mode 7).
       const direct = ppu.directColor && bpp[0] === 8;
       const objShown = (shown & 16) !== 0;
-      if ((main | sub) & 16) {
-        const dropped = snesSpriteLine(ppu, y, limits, width, this.obj, order);
-        if (objShown) this.droppedSprites += dropped;
-        setSnesSpriteFlags(this.spriteFlags, y, this.obj.flags);
-      }
+      if (objShown) this.droppedSprites += dropped;
       if (windowsUsed) windowLine(winRegs, regs.spans, width, line.win);
       else line.win.fill(0);
 

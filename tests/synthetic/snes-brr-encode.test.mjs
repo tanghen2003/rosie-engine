@@ -95,6 +95,21 @@ const headers = (brr) => Array.from({ length: brr.length / 9 }, (_, b) => brrHea
   throws(() => encodeBrr(tone, { loopStart: 100 }), /loop start 100 is not a multiple of 16/);
   throws(() => encodeBrr(tone, { loopStart: -16 }), /loop start -16/);
   throws(() => encodeBrr(tone, { loopStart: 1008 }), /past the end \(1000 samples\)/);
+  throws(
+    () => encodeBrr(tone.subarray(0, 992), { loopStart: 992 }),
+    /past the end \(992/,
+    'an empty loop',
+  );
+  // A loop that does not end on a block is repeated until it does, not padded: the 680
+  // samples of 320..999 twice (1360, a multiple of 16), and the stream ends on tone[999],
+  // which the loop start follows as in the input.
+  eq(hs.length, (320 + 680 * 2) / 16, 'the loop repeated to a block boundary');
+  const back = decodeBrr(brr);
+  const unrolled = Int16Array.from({ length: 1680 }, (_, i) =>
+    i < 1000 ? tone[i] : tone[320 + ((i - 1000) % 680)],
+  );
+  ok(rms(unrolled, back) < 300, 'the decoded stream is the loop repeated');
+  eq(headers(encodeBrr(tone.subarray(0, 992), { loopStart: 320 })).length, 62, 'whole loop: as is');
 }
 
 // ---- resamplePcm ----
@@ -117,7 +132,15 @@ const headers = (brr) => Array.from({ length: brr.length / 9 }, (_, b) => brrHea
 }
 
 // ---- readWav ----
-const wav = ({ rate = 22050, channels = 1, bits = 16, frames, format = 1, extra = [] }) => {
+const wav = ({
+  rate = 22050,
+  channels = 1,
+  bits = 16,
+  frames,
+  format = 1,
+  sub = 1,
+  extra = [],
+}) => {
   const data = new Uint8Array(frames.length * channels * (bits >> 3));
   const dv = new DataView(data.buffer);
   frames.forEach((f, i) =>
@@ -128,8 +151,10 @@ const wav = ({ rate = 22050, channels = 1, bits = 16, frames, format = 1, extra 
     }),
   );
   const chunks = [...extra];
-  const fmt = new Uint8Array(16);
+  // WAVE_FORMAT_EXTENSIBLE: 40 bytes, the real format first in the sub-format GUID.
+  const fmt = new Uint8Array(format === 0xfffe ? 40 : 16);
   const fv = new DataView(fmt.buffer);
+  if (format === 0xfffe) fv.setUint16(24, sub, true);
   fv.setUint16(0, format, true);
   fv.setUint16(2, channels, true);
   fv.setUint32(4, rate, true);
@@ -175,6 +200,17 @@ const wav = ({ rate = 22050, channels = 1, bits = 16, frames, format = 1, extra 
   throws(() => readWav(new Uint8Array(20)), /not a WAV file/);
   throws(() => readWav(wav({ format: 3, frames: [] })), /only integer PCM/);
   throws(() => readWav(wav({ bits: 24, frames: [] })), /24-bit samples/);
+  throws(() => readWav(wav({ channels: 0, frames: [] })), /WAV: 0 channels/);
+  throws(
+    () => readWav(wav({ frames: [], extra: [['fmt ', new Uint8Array(12)]] })),
+    /fmt chunk is 12 bytes \(16 needed\)/,
+  );
+  eq(
+    Array.from(readWav(wav({ format: 0xfffe, frames: [[5], [-9]] })).pcm),
+    [5, -9],
+    'WAVE_FORMAT_EXTENSIBLE with PCM',
+  );
+  throws(() => readWav(wav({ format: 0xfffe, sub: 3, frames: [] })), /only integer PCM/);
   const noData = wav({ frames: [[1]] }).subarray(0, 36);
   throws(() => readWav(noData), /no data chunk/);
 }
@@ -233,6 +269,9 @@ const wav = ({ rate = 22050, channels = 1, bits = 16, frames, format = 1, extra 
     eq(bad.status, 1);
     ok(bad.stderr.startsWith('rosie-brr: loop start 7'), bad.stderr);
     ok(run('in.wav', 'x.brr', '--rate', 'fast').stderr.includes('--rate needs a whole number'));
+    const zero = run('in.wav', 'x.brr', '--rate', '0');
+    eq(zero.status, 1);
+    ok(zero.stderr.includes('--rate needs a positive whole number'), zero.stderr);
     eq(run('missing.wav', 'x.brr').status, 1, 'unreadable input');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
