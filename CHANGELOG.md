@@ -113,8 +113,11 @@ breaking changes are listed under **Breaking**.
   placed in audio RAM, with a clear error when they do not fit), `notePitch`,
   `SnesSequencer` (keys notes on and off frame by frame) and `SnesDspSource`: music as a
   pure function of (track, frame), so `seekMusic` after a restore or rollback gives the
-  samples continuous play gives, using host-side checkpoints. Sound effects take voices
-  from the music while they play. `renderSnesSong` renders a song for tests and tools.
+  samples continuous play gives, using host-side checkpoints (saved on seeks and while
+  the music plays; `prepare(track, frames, budget)` builds them ahead in slices;
+  `seekFrames` gives the cost of the last seek). Sound effects take voices from the music
+  while they play and go on across a seek. A song without a loop keys off its notes at
+  its end. `renderSnesSong` renders a song for tests and tools.
   Tests: `tests/synthetic/snes-dsp-song.test.mjs`.
 
 **Changed**
