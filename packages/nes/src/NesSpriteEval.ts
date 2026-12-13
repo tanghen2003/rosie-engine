@@ -10,9 +10,11 @@
 //   with more than 8 sprites.
 // - The test always uses the hardware's 8, whatever `spriteLimit` a renderer draws with, so
 //   a game that lifts the limit still learns where a real NES would overflow.
-// - Lines 1..height are evaluated (the hardware also evaluates for the line after the
-//   picture, so 240 at the default size). Nothing is evaluated when both background and
-//   sprites are off.
+// - The PPU evaluates the sprites of line y while it draws line y - 1, and sets the flag
+//   then: the line reported is the line that overflows (51 when line 50's evaluation finds
+//   a ninth sprite for line 51). Lines 1..height are evaluated (the hardware also evaluates
+//   for the line after the picture, so 240 at the default size). Nothing is evaluated when
+//   both background and sprites are off.
 // - On a tall picture (a ROSIE extension) a sprite's Y has nine bits (oamYHigh); a byte the
 //   bug reads in place of Y gets that sprite's ninth bit too, so unused sprites (moved to
 //   511) stay off every line.

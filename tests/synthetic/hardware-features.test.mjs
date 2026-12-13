@@ -256,7 +256,8 @@ function nesScene() {
       c.render();
     }
     eq(own.spriteOverflow, nesSpriteOverflow(own.ppu), 'console = nesSpriteOverflow');
-    eq(staged.spriteOverflow, own.spriteOverflow, 'render2d = PpuRenderer');
+    // Both call nesSpriteOverflow: this checks that drawNesTo sets the console's field.
+    eq(staged.spriteOverflow, own.spriteOverflow, 'drawNesTo sets spriteOverflow');
     eq(own.renderer.spriteOverflow, own.spriteOverflow, 'renderer = console');
     if (own.spriteOverflow !== null) set++;
   }
