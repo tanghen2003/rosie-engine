@@ -38,6 +38,18 @@ breaking changes are listed under **Breaking**.
   per visible tile; `get` off the map is 0), and `PolyRenderer.drawAt(z, draw)` (2D
   drawing sorted in the ordering table among the faces; `clearQueue` drops a queue whose
   render was skipped). `line` keeps its pixels. Tests: `tests/synthetic/poly-2d.test.mjs`.
+- poly sound (F6), new entry point `@rosie-engine/poly/audio`: `VirtualSpu` (24 voices
+  playing block ADPCM samples from a 512 KiB sound memory, pitch, stereo volume, an
+  envelope, a reverb send, priority voice stealing, music, `audioState()` for core's
+  `AudioSync`, plain-data snapshots counted in frames), `encodeAdpcm` / `decodeAdpcm` /
+  `decodeBlock` (16-byte blocks of 28 samples, five integer prediction filters, loop
+  flags), `envelopeAt` (attack, decay, sustain, release as a pure function of time, linear
+  or square curve), `SpuReverb` (integer combs and allpasses, lines saturated at 24 bits)
+  and `SpuMixer` (735 or 882 interleaved 16-bit stereo samples a frame, integers only,
+  rendered from the state alone, mixed again when the state changes within a frame
+  (`VirtualSpu.changes`); nearest or linear interpolation). `load` refuses blocks with a
+  shift past 12 or an unknown filter. `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
+  Tests: `tests/synthetic/poly-spu.test.mjs`.
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`

@@ -29,6 +29,7 @@ const ENTRIES = [
   ['web', 'web', 'index', '@rosie-engine/web'],
   ['render2d', 'render2d', 'index', '@rosie-engine/render2d'],
   ['poly', 'poly', 'index', '@rosie-engine/poly'],
+  ['poly-audio', 'poly', 'audio', '@rosie-engine/poly/audio'],
 ];
 
 const EXPERIMENTAL = new Set([
@@ -133,6 +134,11 @@ const EXPERIMENTAL = new Set([
   'HardwareCheck',
   'VramLayout',
   'TileLayer2d',
+  'BlockAdpcm',
+  'SpuEnvelope',
+  'VirtualSpu',
+  'SpuReverb',
+  'SpuMixer',
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',
