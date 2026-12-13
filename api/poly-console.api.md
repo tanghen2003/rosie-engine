@@ -19,7 +19,7 @@ declare class GpuMask {
     area(x0: number, y0: number, x1: number, y1: number): void;
     flush(): void;
     fill(x0: number, y0: number, x1: number, y1: number): void;
-    load(units: Uint16Array, at: number, stride: number): void;
+    load(units: ArrayLike<number>, at: number, stride: number): void;
 }
 ```
 
@@ -71,10 +71,10 @@ declare function checkRect(what: string, x: number, y: number, w: number, h: num
 
 ```ts
 declare class GpuVram {
-    readonly units: Uint16Array<ArrayBuffer>;
     writes: number;
     readonly written: Uint32Array<ArrayBuffer>;
     readonly dirty: Uint8Array<ArrayBuffer>;
+    get units(): ArrayLike<number>;
     touch(x: number, y: number, w: number, h: number): void;
     unchanged(x: number, y: number, w: number, h: number, since: number): boolean;
     write(x: number, y: number, w: number, h: number, data: ArrayLike<number>): void;

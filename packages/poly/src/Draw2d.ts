@@ -11,11 +11,10 @@ import { fixedCos, fixedSin } from '@rosie-engine/core';
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 import { PolyMode, PolyTexture, PolyVertex, SemiMode } from './PolyTypes.js';
 import { triangle } from './PolyRaster.js';
-import { DITHER, NO_DITHER, blend15 } from './PolySpans.js';
+import { DITHER, NO_DITHER, SEMI_CODES as SEMI, blend15 } from './PolySpans.js';
 import { FILL_SEMI, FILL_TEXTURE } from './PolyLimits.js';
 
 type Color = readonly number[];
-const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
 const clamp5 = (v: number) => (v < 0 ? 0 : v > 31 ? 31 : v);
 
 type SpriteOptions = {
@@ -47,6 +46,15 @@ function put(fb: Framebuffer15, i: number, c: number, k: number): void {
   fb.pixels[i] = k && c & 0x8000 ? blend15(fb.pixels[i]!, c, k) : c & 0x7fff;
 }
 
+// The texel range n texels from `start` read along one side of a texture `size` wide:
+// sprites wrap their coordinates within the texture (on the hardware too, at 8 bits), so
+// the range never leaves it.
+function wrapped(start: number, n: number, size: number): [number, number] {
+  if (n >= size) return [0, size - 1];
+  const a = start & (size - 1);
+  return a + n - 1 < size ? [a, a + n - 1] : [0, size - 1];
+}
+
 // Records a textured rectangle for the hardware check.
 function meterSprite(
   fb: Framebuffer15,
@@ -62,7 +70,9 @@ function meterSprite(
   const m = fb.meter!;
   if (!m.sprite(x, y, w, h, FILL_TEXTURE | (k ? FILL_SEMI : 0), fb.clippedArea(x, y, w, h)))
     return false;
-  m.texture(tex, u, v, u + w - 1, v + h - 1, x, y);
+  const [u0, u1] = wrapped(u, w, tex.w),
+    [v0, v1] = wrapped(v, h, tex.h);
+  m.texture(tex, u0, v0, u1, v1, x, y);
   return true;
 }
 
@@ -203,7 +213,9 @@ function meterTransform(
     !first
   )
     return false;
-  m.texture(tex, o.u ?? 0, o.v ?? 0, (o.u ?? 0) + w - 1, (o.v ?? 0) + h - 1, x, y);
+  const [u0, u1] = wrapped(o.u ?? 0, w, tex.w),
+    [v0, v1] = wrapped(o.v ?? 0, h, tex.h);
+  m.texture(tex, u0, v0, u1, v1, x, y);
   return true;
 }
 

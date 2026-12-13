@@ -13,7 +13,11 @@
 // - setDisplay: the rectangle picture() shows; picture() converts it to RGBA.
 // - snapshot / restore: VRAM in 64 x 64 blocks, copy-on-write: each snapshot copies the
 //   blocks written since the last one and shares the rest; blocks inside `skip`
-//   rectangles (pictures redrawn every frame) are left out.
+//   rectangles (pictures redrawn every frame) are left out. The sharing is between the
+//   arrays this GPU made: a snapshot that went through structuredClone or JSON (as a
+//   harness or a save file keeps them) holds copies of every block, and after restoring
+//   one the next snapshots share the restored copies. restore() during a frame drops the
+//   open draw area and what was drawn into it.
 import { snapshotVersion } from '@rosie-engine/core';
 import { Framebuffer15 } from '../Framebuffer15.js';
 import { GpuHooks, PolyTexture } from '../PolyTypes.js';
@@ -54,6 +58,8 @@ class VirtualGpu {
   // The last snapshot's blocks, shared with the next one where nothing changed.
   private saved: GpuBlock[] = new Array<GpuBlock>(BLOCKS).fill(null);
   private rgba = new Uint8ClampedArray(0);
+  // The draw area's units, reused by store.
+  private out = new Uint16Array(0);
 
   constructor() {
     this.textures.sync = (x, y, w, h) => this.sync(x, y, w, h);
@@ -194,11 +200,8 @@ class VirtualGpu {
       if (blk === null) return;
       const bx = (b % BLOCKS_X) * BLOCK,
         by = Math.trunc(b / BLOCKS_X) * BLOCK;
-      for (let r = 0; r < BLOCK; r++) {
-        const o = (by + r) * VRAM_WIDTH + bx;
-        if (blk === 0) v.units.fill(0, o, o + BLOCK);
-        else v.units.set(blk.slice(r * BLOCK, r * BLOCK + BLOCK), o);
-      }
+      if (blk === 0) v.fill(bx, by, BLOCK, BLOCK, 0);
+      else v.write(bx, by, BLOCK, BLOCK, blk);
     });
     v.touch(0, 0, VRAM_WIDTH, VRAM_HEIGHT); // every cached texture is read again
     s.blocks.forEach((blk, b) => (v.dirty[b] = blk === null ? 1 : 0));
@@ -239,13 +242,12 @@ class VirtualGpu {
   private store(): void {
     const a = this.area!,
       p = this.fb!.pixels,
-      bits = this.mask!.bits,
-      u = this.vram.units;
+      bits = this.mask!.bits;
     this.mask!.flush();
-    for (let y = 0; y < a.h; y++)
-      for (let x = 0, i = (a.y + y) * VRAM_WIDTH + a.x; x < a.w; x++, i++)
-        u[i] = p[y * a.w + x]! | (bits[y * a.w + x]! << 15);
-    this.vram.touch(a.x, a.y, a.w, a.h);
+    if (this.out.length !== p.length) this.out = new Uint16Array(p.length);
+    const out = this.out;
+    for (let i = 0; i < p.length; i++) out[i] = p[i]! | (bits[i]! << 15);
+    this.vram.write(a.x, a.y, a.w, a.h, out);
   }
 }
 
@@ -254,7 +256,7 @@ const inside = (r: GpuRect, bx: number, by: number) =>
   bx >= r.x && by >= r.y && bx + BLOCK <= r.x + r.w && by + BLOCK <= r.y + r.h;
 
 // A copy of the block at (bx, by), or 0 when it is all zeros.
-function blockOf(u: Uint16Array, bx: number, by: number): GpuBlock {
+function blockOf(u: ArrayLike<number>, bx: number, by: number): GpuBlock {
   const out = new Array<number>(BLOCK * BLOCK);
   let any = 0;
   for (let r = 0; r < BLOCK; r++)

@@ -181,6 +181,15 @@ function meter0(fb) {
   });
   eq(uv.report[0].message, 'texture coordinates 0..299, 0..29 outside 0..255');
   eq(uv.report[0].count, 1);
+  // Sprites wrap their coordinates inside the texture (as the hardware's 8-bit u and v
+  // do), so a sprite wider than its texture, or starting past it, reads only its texels.
+  const wrap = frame(POLY_LIMITS_STRICT, new Framebuffer15(320, 240), (fb) => {
+    fb.clear(0);
+    sprite(fb, tex, 0, 0, { w: 320, h: 20 });
+    sprite(fb, tex, 0, 40, { u: 300, v: 260, w: 8, h: 8 });
+    transformSprite(fb, tex, 100, 100, { u: 500, w: 300, h: 4, angle: 100 });
+  });
+  eq(wrap.report, []);
 }
 
 // --- extensions: fog mixed into a texture, near-plane clipping ---
@@ -337,6 +346,21 @@ eq(POLY_LIMITS_HARDWARE.primitives.mode, 'check');
   const want = new Framebuffer15(64, 64);
   triangle(want, 'flat', { ...v(0, 0), r: 255 }, v(10, 0), v(0, 10));
   eq(hash(fb), hash(want));
+  // A turned sprite is two triangles: with budget for only one, neither is drawn (half a
+  // sprite would show a seam), and both count.
+  const half = new Framebuffer15(64, 64);
+  const one = frame({ primitives: { mode: 'enforce', limit: 1 } }, half, (f) =>
+    transformSprite(f, tex, 30, 30),
+  );
+  eq([one.meter.primitives, one.meter.dropped], [2, 1]);
+  eq(hash(half), hash(new Framebuffer15(64, 64)));
+  // A clear past the budget is not drawn either.
+  const late = new Framebuffer15(8, 8);
+  frame({ primitives: { mode: 'enforce', limit: 1 } }, late, (f) => {
+    triangle(f, 'flat', { ...v(0, 0), r: 255 }, v(8, 0), v(0, 8));
+    f.clear(0x7fff);
+  });
+  ok(late.pixels[0] !== 0x7fff && late.pixels[63] === 0);
 }
 
 // --- the hardware quad split ---

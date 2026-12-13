@@ -4,9 +4,7 @@
 // it, the drawing functions record what they draw there.
 import { FILL_SEMI } from './PolyLimits.js';
 import { GpuHooks, SemiMode } from './PolyTypes.js';
-import { blend15 } from './PolySpans.js';
-
-const SEMI: Record<SemiMode, number> = { blend: 1, add: 2, subtract: 3, quarter: 4 };
+import { SEMI_CODES as SEMI, blend15 } from './PolySpans.js';
 import type { PolyMeter } from './HardwareCheck.js';
 
 // A BGR555 color from 8-bit channels (the low 3 bits of each are dropped).
@@ -63,10 +61,10 @@ class Framebuffer15 {
 
   // Fills the picture with one BGR555 color and resets the counts.
   clear(color: number): void {
+    if (this.meter && !this.meter.allow()) return; // past an enforced budget: not drawn
     this.gpu?.fill(0, 0, this.width, this.height);
     this.pixels.fill(color);
     if (this.meter) {
-      this.meter.allow(); // the first primitive of a frame: always within a budget
       this.meter.fill(0, this.pixels.length);
       this.meter.cover(0, this.pixels.length);
     }

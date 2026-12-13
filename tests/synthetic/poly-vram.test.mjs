@@ -17,6 +17,7 @@ import {
   Framebuffer15,
   HardwareCheck,
   POLY_LIMITS_STRICT,
+  PixelFont,
 } from '@rosie-engine/poly';
 
 let checks = 0;
@@ -170,8 +171,92 @@ eq([unitsFor(64, 4), unitsFor(64, 8), unitsFor(64, 15), unitsFor(2, 4)], [16, 32
     for (const t of big) sprite(fb, t, 0, 0, { w: 8, h: 8 });
   });
   eq(r[0].message, 'VRAM full: no room for a 256x256 texture at depth 15');
-  // The strict preset has the rule, double buffered.
-  eq(POLY_LIMITS_STRICT.vram, { mode: 'check', double: true });
+  // The strict preset has the rule; left out, `double` follows the picture's height: two
+  // pictures up to 256 rows, one for interlaced pictures (640 x 480 fits once).
+  eq(POLY_LIMITS_STRICT.vram, { mode: 'check' });
+  const strict = (fb) => {
+    const c = new HardwareCheck({ vram: POLY_LIMITS_STRICT.vram });
+    c.begin(fb);
+    fb.clear(0);
+    return c.end();
+  };
+  eq(strict(new Framebuffer15(640, 480)), []);
+  eq(strict(new Framebuffer15(320, 240)), []);
+}
+
+// A texture with its own place keeps it, and the check sees overlaps and page crossings.
+{
+  const v = new VramLayout();
+  v.framebuffers(320, 240);
+  const own = { ...tex4(64, 64), vram: { x: 448, y: 0, clutX: 32, clutY: 500 } };
+  eq(place(v.place(own)), [448, 0, 32, 500]);
+  eq(place(v.place({ ...own })), [448, 0, 32, 500]); // the same texels: shared
+  // A texture placed by the layout goes elsewhere.
+  ok(place(v.place(tex4(64, 64)))[0] !== 448);
+  throws(
+    () => v.place({ ...tex4(16, 16), vram: { x: 452, y: 8, clutX: 0, clutY: 0 } }),
+    /16x16 texture at 452,8 overlaps something else/,
+  );
+  throws(
+    () => v.place({ ...tex4(64, 64), vram: { x: 504, y: 0, clutX: 0, clutY: 0 } }),
+    /crosses a texture page/,
+  );
+  throws(
+    () => v.place({ ...tex4(16, 16), vram: { x: 600, y: 300, clutX: 8, clutY: 0 } }),
+    /16-color table at 8,0 overlaps or is misaligned/,
+  );
+  throws(
+    () => new VramLayout().place({ ...tex4(16, 16), vram: { x: 0, y: 250, clutX: 0, clutY: 0 } }),
+    /crosses a texture page/,
+  );
+  // semiTexture's new table has no place yet: the copy drops `vram`.
+  ok(!('vram' in semiTexture(own)));
+  // In the hardware check: a texture placed over the picture.
+  const c = new HardwareCheck({ vram: { mode: 'check' } });
+  const fb = new Framebuffer15(320, 240);
+  c.begin(fb);
+  fb.clear(0);
+  sprite(fb, { ...tex4(16, 16), vram: { x: 0, y: 0, clutX: 0, clutY: 511 } }, 0, 0);
+  eq(c.end()[0].message, 'VRAM: a 16x16 texture at 0,0 overlaps something else');
+}
+
+// The check's packing is reused while the frame uses the same texels, tables and places,
+// even through new texture objects, and redone when they change.
+{
+  const c = new HardwareCheck({ vram: { mode: 'check' } }),
+    fb = new Framebuffer15(320, 240),
+    base = tex4(64, 64);
+  const run = (draw) => {
+    c.begin(fb);
+    fb.clear(0);
+    draw();
+    const r = c.end();
+    return [r, c.packed];
+  };
+  const [, p1] = run(() => sprite(fb, { ...base }, 0, 0));
+  const [, p2] = run(() => sprite(fb, { ...base }, 0, 0));
+  ok(p1 === p2, 'same texels and tables: the packing is reused');
+  const [, p3] = run(() => sprite(fb, tex4(64, 64), 0, 0));
+  ok(p3 !== p2, 'new texels: packed again');
+  const [r4, p4] = run(() =>
+    sprite(fb, { ...base, vram: { x: 0, y: 0, clutX: 0, clutY: 0 } }, 0, 0),
+  );
+  ok(p4 !== p3);
+  eq(r4[0].rule, 'vram');
+}
+
+// Text counts towards video memory: a pixel font's glyph sheet is a 16-color texture.
+{
+  const font = new PixelFont();
+  eq([font.sheet.w, font.sheet.h, font.sheet.depth], [64, 32, 4]);
+  ok(font.sheet === font.sheet);
+  const c = new HardwareCheck({ vram: { mode: 'check' } }),
+    fb = new Framebuffer15(320, 240);
+  c.begin(fb);
+  fb.clear(0);
+  font.draw(fb, 'HI', 0, 0);
+  eq(c.end(), []);
+  eq([...c.meter.textures.keys()], [font.sheet.texels]);
 }
 
 console.log(`PASS poly-vram (${checks} checks)`);

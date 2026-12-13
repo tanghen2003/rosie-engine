@@ -155,7 +155,8 @@ function randomFrame(n) {
 
 // --- a rendered scene, with the hardware check on ---
 {
-  const { pc, placed } = consoleWith();
+  // Double buffered, as the strict check assumes for pictures up to 256 rows.
+  const { pc, placed } = consoleWith({ double: true });
   const build = (tex) => {
     const scene = new Scene();
     scene.background = rgb15(20, 20, 60);
@@ -242,6 +243,64 @@ function randomFrame(n) {
   const direct = new Framebuffer15(40, 20);
   sprite(direct, t, 0, 0);
   eq(px(direct, 0, 1), first[0]);
+}
+
+// --- a copy into a color table or texture area shows from the next primitive ---
+{
+  const { pc, placed } = consoleWith();
+  const t = placed[0],
+    c = t.vram,
+    d = placed[2],
+    at = (x, y) => pc.gpu.read(x, y, 1, 1)[0];
+  // A white table and a block of direct-color red, somewhere free, to copy from.
+  pc.gpu.write(0, 500, 16, 1, [0, ...new Array(15).fill(0x7fff)]);
+  pc.gpu.fill(0, 400, 8, 8, rgb15(255, 0, 0));
+  const fb = pc.begin();
+  fb.clear(0);
+  sprite(fb, t, 0, 0);
+  sprite(fb, d, 0, 30);
+  pc.gpu.copy(0, 500, c.clutX, c.clutY, 16, 1);
+  pc.gpu.copy(0, 400, d.vram.x, d.vram.y, 8, 8);
+  sprite(fb, t, 20, 0);
+  sprite(fb, d, 20, 30);
+  pc.end();
+  const row = (x0, y) => Array.from({ length: 8 }, (_, x) => at(x0 + x, y));
+  ok(
+    row(0, 1).some((p) => p !== 0x7fff && p !== 0),
+    'before the copy: its own colors',
+  );
+  ok(
+    row(20, 1).every((p) => p === 0x7fff || p === 0),
+    'after: the copied table',
+  );
+  ok(row(0, 30).some((p) => p !== rgb15(255, 0, 0)));
+  eq(row(20, 30), new Array(8).fill(rgb15(255, 0, 0)), 'after: the copied texels');
+}
+
+// --- restore during a frame drops the open draw area ---
+{
+  const { pc, placed } = consoleWith();
+  const fb0 = pc.begin();
+  fb0.clear(rgb15(0, 0, 200));
+  pc.end();
+  const s = pc.snapshot(),
+    before = pc.gpu.read(0, 0, 1024, 512);
+  const fb = pc.begin();
+  fb.clear(rgb15(255, 255, 255));
+  sprite(fb, placed[0], 0, 0);
+  pc.restore(s);
+  eq(fb.gpu, null, 'the old draw area is closed');
+  sprite(fb, placed[0], 10, 10); // drawing on it reaches nothing
+  pc.gpu.end();
+  ok(
+    pc.gpu.read(0, 0, 1024, 512).every((u, i) => u === before[i]),
+    'VRAM as saved',
+  );
+  // The next frame opens normally.
+  const again = pc.begin();
+  again.clear(rgb15(0, 255, 0));
+  pc.end();
+  eq(pc.gpu.read(0, 0, 1, 1)[0], rgb15(0, 255, 0));
 }
 
 // --- VRAM commands on the picture being drawn ---

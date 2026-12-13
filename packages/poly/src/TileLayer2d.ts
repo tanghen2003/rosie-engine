@@ -56,8 +56,10 @@ class TileLayer2d {
     this.cells[row * this.columns + column] = cell;
   }
 
+  // The cell at (column, row); 0 (empty) off the map.
   get(column: number, row: number): number {
-    return this.cells[row * this.columns + column] ?? 0;
+    if (column < 0 || row < 0 || column >= this.columns || row >= this.rows) return 0;
+    return this.cells[row * this.columns + column]!;
   }
 
   // Draws the map with its pixel (scrollX, scrollY) at the clip rectangle's top-left

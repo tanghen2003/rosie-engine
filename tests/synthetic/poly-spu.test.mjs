@@ -14,6 +14,7 @@ import {
   VirtualSpu,
   SpuMixer,
   SpuPcmSource,
+  SpuReverb,
   SPU_VOICES,
   SOUND_RAM,
   ADPCM_END,
@@ -124,6 +125,12 @@ function flat(n, level = 4096, loop = false) {
   spu.load('hum', flat(2, 4096, true));
   eq(spu.ramUsed, 5 * 16);
   throws(() => spu.load('blip', flat(1)), /already loaded/);
+  // A block header with a shift past 12 or a filter past the fifth is refused.
+  for (const head of [13, 15, 5 << 4]) {
+    const bad = flat(2);
+    bad.data[16] = head;
+    throws(() => spu.load('bad', bad), /block 1 has a bad header/);
+  }
   throws(() => spu.load('odd', { data: new Uint8Array(10), rate: 1 }), /not whole blocks/);
   throws(() => spu.play('nope'), /no sound nope/);
   // Sound memory: the hardware's size, or more if a game relaxes it.
@@ -227,8 +234,32 @@ function flat(n, level = 4096, loop = false) {
   const at = 735 % (4 * 28); // the first sample of frame 1, in the loop
   const s = (pcm[at] * 32767) >> 15;
   eq([f[0], f[1]], [(s * 64) >> 7, (s * 128) >> 7]);
-  eq(mixer.mix(), f); // the same frame again: the same samples
+  const first = Array.from(f);
+  eq(Array.from(mixer.mix()), first); // the same frame again: the same samples
+  // Changed in the same frame: mixed again, from the reverb as it was before the frame.
+  spu.setReverb({ bytes: 4096, feedback: 90, mix: 64 });
+  spu.play('hum', { volume: [100, 100], reverb: true });
+  const changed = Array.from(mixer.mix());
+  ok(
+    changed.some((v, i) => v !== first[i]),
+    'a voice keyed on in the frame is heard',
+  );
+  spu.play('hum', { volume: [20, 20], reverb: true });
+  const again = Array.from(mixer.mix()),
+    fresh = new SpuMixer(spu);
+  eq(again, Array.from(fresh.mix()), 'mixing a frame again = mixing it once');
+  spu.tick();
+  eq(Array.from(mixer.mix()), Array.from(fresh.mix()), 'and the reverb goes on alike');
   throws(() => new SpuMixer(spu, { interpolation: 'cubic' }), /interpolation cubic/);
+}
+
+// The reverb's lines saturate: full feedback on a loud, long input never overflows 32 bits.
+{
+  const rv = new SpuReverb({ bytes: 512, feedback: 127, mix: 128 });
+  let worst = 0;
+  for (let i = 0; i < 200000; i++) worst = Math.max(worst, Math.abs(rv.step(32767 * 24)));
+  ok(worst < 1 << 24, `reverb output ${worst}`);
+  ok(worst > 1 << 20, 'it still rings');
 }
 
 // A short sequence: a looping hum with reverb, blips at changing pitches, releases.
