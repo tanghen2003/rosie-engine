@@ -25,27 +25,34 @@ breaking changes are listed under **Breaking**.
 - poly video memory layout (F3): `VramLayout` (`framebuffers`, `place`, `report`,
   `picture`, `areas`) and `packVram` place pictures, textures and color tables in 1024 x
   512 units by the era's rules, with no pixel memory; `PolyTexture.vram` holds a
-  texture's place (drawing ignores it). The hardware check gains a `vram` rule (in
-  `POLY_LIMITS_STRICT`) and `PolyMeter.textures`. Tests:
+  texture's place (drawing ignores it); a texture that already has one keeps it, checked
+  for page crossings and overlaps. The hardware check gains a `vram` rule (in
+  `POLY_LIMITS_STRICT`: two pictures up to 256 rows, one for interlaced ones, unless
+  `double` says otherwise) and `PolyMeter.textures`; a `PixelFont`'s glyph sheet counts
+  too. Tests:
   `tests/synthetic/poly-vram.test.mjs`.
 - poly 2D (F5): `polyline` (a line strip, joints drawn once), `quad2d` (a four-cornered
   shape in any triangle mode, fan or hardware split), `Framebuffer15.rect(..., semi)` and
   `Framebuffer15.fill` (ignores the clip rectangle, like the era's GPU fill), `TileLayer2d`
   (`TILE2D_FLIP_X`, `TILE2D_FLIP_Y`, `TILE2D_INDEX`: a tile background drawn as one sprite
-  per visible tile), and `PolyRenderer.drawAt(z, draw)` (2D drawing sorted in the ordering
-  table among the faces). `line` keeps its pixels. Tests: `tests/synthetic/poly-2d.test.mjs`.
+  per visible tile; `get` off the map is 0), and `PolyRenderer.drawAt(z, draw)` (2D
+  drawing sorted in the ordering table among the faces; `clearQueue` drops a queue whose
+  render was skipped). `line` keeps its pixels. Tests: `tests/synthetic/poly-2d.test.mjs`.
 - poly sound (F6), new entry point `@rosie-engine/poly/audio`: `VirtualSpu` (24 voices
   playing block ADPCM samples from a 512 KiB sound memory, pitch, stereo volume, an
   envelope, a reverb send, priority voice stealing, music, `audioState()` for core's
   `AudioSync`, plain-data snapshots counted in frames), `encodeAdpcm` / `decodeAdpcm` /
   `decodeBlock` (16-byte blocks of 28 samples, five integer prediction filters, loop
   flags), `envelopeAt` (attack, decay, sustain, release as a pure function of time, linear
-  or square curve), `SpuReverb` (integer combs and allpasses) and `SpuMixer` (735 or 882
-  interleaved 16-bit stereo samples a frame, integers only, rendered from the state alone;
-  nearest or linear interpolation). `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
+  or square curve), `SpuReverb` (integer combs and allpasses, lines saturated at 24 bits)
+  and `SpuMixer` (735 or 882 interleaved 16-bit stereo samples a frame, integers only,
+  rendered from the state alone, mixed again when the state changes within a frame
+  (`VirtualSpu.changes`); nearest or linear interpolation). `load` refuses blocks with a
+  shift past 12 or an unknown filter. `scripts/poly-adpcm.mjs` turns a WAV into block ADPCM.
   Tests: `tests/synthetic/poly-spu.test.mjs`.
 - poly GPU console (F4), new entry point `@rosie-engine/poly/console`: `VirtualGpu` (1024 x
-  512 units of video memory in `GpuVram`, a draw area opened as a `Framebuffer15` with
+  512 units of video memory in `GpuVram`, read-only from outside (`units`) so every write
+  is recorded, a draw area opened as a `Framebuffer15` with
   `begin` / `end`, textures read from VRAM through a decode cache (`GpuTextures`) so a
   color table written between primitives shows from the next one, the mask bit
   (`GpuMask`, `setMask`), `upload` / `write` / `read` / `fill` / `copy`, a display area,

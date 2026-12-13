@@ -3,7 +3,15 @@
 // texture coordinates step in 16.16, gouraud colors are 8 bits per channel dithered down
 // to 5, and texels are looked up as clut[texel] (a direct-color texture uses an identity
 // table), where 0 is transparent and bit 15 marks a semi-transparent texel.
-import { PolyTexture, PolyVertex } from './PolyTypes.js';
+import { PolyTexture, PolyVertex, SemiMode } from './PolyTypes.js';
+
+// The semi-transparent modes' codes, as blend15 and spanSemi take them (0 is opaque).
+const SEMI_CODES: Readonly<Record<SemiMode, number>> = {
+  blend: 1,
+  add: 2,
+  subtract: 3,
+  quarter: 4,
+};
 
 const DITHER = [-4, 0, -3, 1, 2, -2, 3, -1, -3, 1, -4, 0, 3, -1, 2, -2];
 const NO_DITHER = new Array<number>(16).fill(0);
@@ -283,6 +291,7 @@ const spanTextureFog: SpanFill = (px, row, x0, x1, skip, len, dt, drow, _flat, t
 };
 
 export {
+  SEMI_CODES,
   DITHER,
   NO_DITHER,
   NEED_COLOR,

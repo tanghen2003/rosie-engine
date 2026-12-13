@@ -177,9 +177,16 @@ class PolyRenderer {
   // Queues a 2D drawing (sprites, lines, text) for the next render, drawn in the ordering
   // table at view depth z among the faces: nearer faces cover it, farther ones it covers.
   // project() gives the depth of a world point (after setCamera for this frame's camera).
+  // The queue waits for a render: a frame that queues and then skips rendering should
+  // call clearQueue, or its drawings appear in the next frame.
   drawAt(z: number, draw: Draw2d): void {
     if (!Number.isInteger(z)) throw new RangeError(`depth ${z}`);
     this.queued.push([z, draw]);
+  }
+
+  // Drops the drawings queued with drawAt and not yet rendered.
+  clearQueue(): void {
+    this.queued.length = 0;
   }
 
   render(scene: Scene, camera: Camera, fb: Framebuffer15, o: RenderOptions = {}): void {

@@ -89,7 +89,7 @@ class GpuMask {
   }
 
   // Loads the bits from VRAM units (bit 15), for the picture being checked out.
-  load(units: Uint16Array, at: number, stride: number): void {
+  load(units: ArrayLike<number>, at: number, stride: number): void {
     const { width: w, height: h } = this.fb;
     this.count = 0;
     for (let y = 0; y < h; y++)
