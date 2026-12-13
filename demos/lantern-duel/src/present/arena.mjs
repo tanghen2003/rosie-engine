@@ -10,6 +10,7 @@ import {
   boxGeometry,
   cylinderGeometry,
   polyTexture,
+  semiTexture,
 } from '@rosie-engine/poly';
 import { TEXTURES } from '../content/textures.mjs';
 
@@ -60,11 +61,13 @@ const pillars = [-1, 1].map((side) => {
 });
 
 const LANTERN = texture(TEXTURES.lantern),
-  GLOW = texture(TEXTURES.glow);
+  GLOW = semiTexture(texture(TEXTURES.glow));
+// The lanterns are lit from inside, so fog does not dim them; their glow on the wall fades
+// with the fog like the wall does.
 const lanterns = [-270, -90, 90, 270].flatMap((x) => {
   const glow = new Billboard(GLOW, 150, 150, { blending: 'add' }, 'center');
   glow.position.set(x, -150, WALL_Z - 24);
-  const lamp = new Billboard(LANTERN, 34, 34, {}, 'center');
+  const lamp = new Billboard(LANTERN, 34, 34, { fog: false }, 'center');
   lamp.position.set(x, -150, WALL_Z - 26);
   return [glow, lamp];
 });

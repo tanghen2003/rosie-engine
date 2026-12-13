@@ -40,6 +40,25 @@ breaking changes are listed under **Breaking**.
   ordering-table errors, the near plane, 15-bit banding, the four mixes, texture depths,
   lighting and fog, render targets). `npm run build:lantern`, `build:cinder`,
   `build:moonlit`.
+- poly tools the demos asked for: `transformSprite` (turned and scaled about a pivot) and
+  `sprite(..., { fill })` for one-color silhouettes; `semiTexture` (every color mixes, for
+  textured `add` glows); `Material.fog: false` for meshes and billboards; the renderer's
+  `backFaces`, `nearFaces` and `offPicture` counts; `nearMode`, `subdivideSize`,
+  `subdivideLevels`, `Camera.focal` and `Camera.near` may change between renders (checked
+  at render); `Framebuffer15.dim(x, y, w, h)` and `resetCounts()`; the common
+  punctuation (`?`, `,`, `/`, `+`, `=`, brackets and more) in `FONT_3X5`;
+  `AnimationClip.apply` remembers the objects it moves. A negative scale mirrors a figure
+  (documented). Tests: `tests/synthetic/poly-tools.test.mjs`.
+- `seedRandom`, `nextRandom` and `randomBelow` (core, experimental): a seeded xorshift32
+  generator kept in the game state as one integer. Lantern Duel and Cinder Tide use it in
+  place of their own copies (the same numbers, so their states are unchanged).
+- The poly demos use the new tools: Cinder Tide draws its turned sprites with
+  `transformSprite`, its shadows flattened from the sprites with `fill` and its hit flashes
+  as white silhouettes; Lantern Duel's glows and sparks use `semiTexture` and its lanterns,
+  shot glows and sparks `fog: false`; Moonlit Gallery shows the renderer's three skip
+  counts, dims its panels with `dim(x, y, w, h)`, uses the built-in font and one renderer
+  per ordering-table size. Their pictures changed (re-recorded `expected.json`); their
+  states did not.
 - `CycleBudget.snapshot()` and `restore(snapshot)` (`@rosie-engine/core/retro`): the budget's
   state as plain data (`CycleBudgetSnapshot`), so a game can keep slowdown in its own state
   and replay, verify and roll it back. `restore` throws a `RangeError` for state no budget

@@ -59,7 +59,7 @@ function continueScreen(fb, s) {
 function clearScreen(fb, s) {
   const age = RUN.clearFrames - s.timer;
   if (age < 40) return;
-  fb.dim();
+  fb.dim(0, 40, fb.width, 150); // a band behind the text; the sea shows above and below
   text(fb, 'STAGE CLEAR', 'center', 50, 4, GOLD);
   if (age > 70) text(fb, `SCORE ${pad(s.score, 7)}`, 'center', 100, 2);
   if (age > 100) text(fb, `LIVES ${s.lives}  BOMBS ${s.bombs}`, 'center', 120, 2);

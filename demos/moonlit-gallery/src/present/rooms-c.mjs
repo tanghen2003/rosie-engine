@@ -102,7 +102,8 @@ function statueRoom() {
   };
 }
 
-// Two sizes of target, each with its own camera (the focal length spans the width).
+// Two sizes of target, each with its own camera (the focal length spans the width), and a
+// mirror camera whose near plane follows the visitor.
 const SIZES = [
   [128, 64],
   [32, 16],
@@ -110,6 +111,7 @@ const SIZES = [
   monitor: new RenderTarget(w, h),
   mirror: new RenderTarget(w, h),
   cam: new Camera({ focal: w >> 1, near: 16 }),
+  mirrorCam: new Camera({ focal: w, near: 16 }),
   w,
   h,
 }));
@@ -163,13 +165,14 @@ function targetRoom() {
 // by a near plane at about the glass's depth; the screen's uv flips the picture. An
 // approximation of a reflection, the way games of the era faked one.
 /**
- * @param {{ mirror: RenderTarget, w: number }} t @param {import('@rosie-engine/poly').Scene} scene
+ * @param {{ mirror: RenderTarget, mirrorCam: Camera }} t @param {import('@rosie-engine/poly').Scene} scene
  * @param {{ eye: number[], look: number[] }} v @param {number} mz
  */
 function drawMirror(t, scene, v, mz) {
   const d = mz - v.eye[2],
     ahead = Math.abs(v.look[2] - v.eye[2]); // of 256: how squarely the eye faces the glass
-  const cam = new Camera({ focal: t.w, near: Math.max(16, Math.trunc((d * ahead) / 256) - 8) });
+  const cam = t.mirrorCam;
+  cam.near = Math.max(16, Math.trunc((d * ahead) / 256) - 8);
   cam.position.set(v.eye[0], v.eye[1], 2 * mz - v.eye[2]);
   cam.target.set(v.look[0], v.eye[1] - 16, 2 * mz - v.look[2]); // tipped up: the glass is above the eye
   rendererFor({ near: 'clip' }).render(scene, cam, t.mirror.fb);

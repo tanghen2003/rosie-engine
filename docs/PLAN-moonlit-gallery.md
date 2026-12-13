@@ -20,7 +20,7 @@
 
 手把：A 模式、X 分割、Start / Select 換展區、L / R 側移、左搖桿類比轉向與行走。走過門口進入別的展區，目前展區也會跟著換。
 
-畫面上方是展區編號、名稱和即時計數（三角形數、填了多少像素、被剔除的面數），下方是模式名稱和兩行說明。
+畫面上方是展區編號、名稱和即時計數（三角形數、填了多少像素，以及背面／太近／畫面外三種被剔除的面數），下方是模式名稱和兩行說明。
 
 ## 每個展區看什麼
 
@@ -49,7 +49,8 @@ test/         bot（固定腳本走完每個展區和模式）、replay（state 
               expected.json，加 --record 重錄）、rules（移動、碰撞、換展區、模式循環）
 ```
 
-- PolyRenderer 的 `buckets`、`zShift`、`near` 在建構時就固定，所以每組設定各建一個、快取起來。
+- PolyRenderer 的 `buckets`、`zShift` 在建構時就固定，所以每種大小各建一個；`nearMode` 和細分參數每次 render 前再設定。半像素模式暫時把相機的 `focal` 加倍。
+- 每幀先 `fb.resetCounts()`，分割畫面兩次 viewport 渲染的計數會加總。
 - 分割畫面用 `render(..., { viewport })` 畫兩次，每次先依該半邊的模式重新設定場景。
 - render target 每幀都重畫（不管看不看得到），畫面才只取決於 state。
 - Node 上一幀約 4 ms（含兩個 render target），HALF PIXELS 模式較慢。

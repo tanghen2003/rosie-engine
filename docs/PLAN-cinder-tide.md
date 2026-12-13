@@ -45,8 +45,9 @@ demos/cinder-tide/
   test/         bot.mjs、replay.test.mjs、rules.test.mjs、expected.json
 ```
 
-- 狀態全為整數（位置以 1/16 像素），亂數為存在狀態中的 xorshift32；sim 只用 `fixedSin`、
+- 狀態全為整數（位置以 1/16 像素），亂數用 core 的 `nextRandom`（xorshift32，存在狀態中）；sim 只用 `fixedSin`、
   `fixedAtan2`、`fixedVector`。
+- 旋轉縮放的 sprite 用 poly 的 `transformSprite`；影子是同一張 sprite 用 `fill` 畫成單色、壓扁一半、以 `'subtract'` 混入海面；受擊時整個 sprite 變成白色剪影。
 - 關卡時鐘在頭目出場時停止，頭目被擊敗或逾時離開後繼續。
 - bot 每幀在狀態副本上試九個方向（按住一會再停一會），排除會失去機體的方向，偏好對準目標、
   遠離子彈；全都會被擊中時放炸彈。

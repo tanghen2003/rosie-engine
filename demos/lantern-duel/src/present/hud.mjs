@@ -86,7 +86,7 @@ function titleScreen(fb, s) {
   text(fb, 'LANTERN DUEL', 'center', 54, 4, GOLD);
   text(fb, 'KESH  VS  VORA', 'center', 92, 2);
   text(fb, 'BEST OF THREE ROUNDS', 'center', 108, 2);
-  text(fb, 'DOWN  FORWARD  PUNCH: THROW', 'center', 130, 1);
+  text(fb, 'DOWN+FORWARD+PUNCH: THROW', 'center', 130, 1);
   if ((s.frame >> 5) & 1) text(fb, 'PRESS ENTER', 'center', 168, 2);
 }
 

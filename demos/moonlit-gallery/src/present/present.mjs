@@ -57,7 +57,7 @@ function configure(s, mode) {
 function present(s, _events, screen) {
   const fb = screen.fb,
     eye = aim(s.cam),
-    n = { culled: 0, triangles: 0, filled: 0 },
+    n = { back: 0, near: 0, off: 0 },
     mode = s.modes[s.exhibit],
     count = EXHIBITS[s.exhibit].modes.length;
   const views = s.split
@@ -66,6 +66,7 @@ function present(s, _events, screen) {
         [(mode + 1) % count, HALVES[1]],
       ]
     : [[mode, FULL]];
+  fb.resetCounts(); // the views draw into viewports, which do not clear
   for (const [m, vp] of /** @type {[number, typeof FULL][]} */ (views)) {
     const o = configure(s, m);
     ROOMS[8].prepare?.(s.exhibit === 8 ? m : s.modes[8], s.frame, scene, eye);

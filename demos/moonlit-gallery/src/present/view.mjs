@@ -1,9 +1,9 @@
 // @ts-check
-// Drawing one view of the gallery: the visitor's camera, a renderer for each set of
-// ordering-table and near-plane options (they are fixed when a PolyRenderer is made, so
-// each set gets its own, made once), and the half-pixel path: the scene drawn at twice the
-// size with twice the focal length, then every other pixel of every other row taken back.
-// That puts corners on half pixels without blurring edges.
+// Drawing one view of the gallery: the visitor's camera, a renderer for each ordering-table
+// size (fixed when a PolyRenderer is made; the near-plane options are set per view), and
+// the half-pixel path: the scene drawn at twice the size with twice the focal length, then
+// every other pixel of every other row taken back. That puts corners on half pixels
+// without blurring edges. The framebuffer's counts gather every view of the frame.
 import { fixedCos, fixedSin } from '@rosie-engine/core';
 import { Camera, Framebuffer15, PolyRenderer } from '@rosie-engine/poly';
 import { EYE, SUB } from '../content/tuning.mjs';
@@ -16,21 +16,23 @@ import { EYE, SUB } from '../content/tuning.mjs';
  *   fog?: import('@rosie-engine/poly').Fog | null, background?: number }} Settings
  */
 /** @typedef {{ x: number, y: number, w: number, h: number }} Viewport */
-/** @typedef {{ culled: number, triangles: number, filled: number }} Counts */
+/** @typedef {{ back: number, near: number, off: number }} Counts faces left out, and why */
 
 const FOCAL = 256,
   NEAR = 24;
 const camera = new Camera({ focal: FOCAL, near: NEAR });
-const camera2x = new Camera({ focal: FOCAL * 2, near: NEAR });
 const renderers = new Map();
 /** @type {Framebuffer15 | null} */
 let big = null;
 
 /** @param {Settings} o @returns {PolyRenderer} */
 function rendererFor(o) {
-  const key = [o.near, o.buckets, o.zShift, o.subdivideSize, o.subdivideLevels].join('/');
+  const key = `${o.buckets}/${o.zShift}`;
   let r = renderers.get(key);
   if (!r) renderers.set(key, (r = new PolyRenderer(o)));
+  r.nearMode = o.near ?? 'drop';
+  r.subdivideSize = o.subdivideSize ?? 64;
+  r.subdivideLevels = o.subdivideLevels ?? 2;
   return r;
 }
 
@@ -48,14 +50,13 @@ function aim(c) {
     -EYE + (sp >> 4),
     z + ((((fixedCos(c.yaw) >> 4) * cp) >> 12) >> 4),
   ];
-  for (const cam of [camera, camera2x]) {
-    cam.position.set(eye[0], eye[1], eye[2]);
-    cam.target.set(look[0], look[1], look[2]);
-  }
+  camera.position.set(eye[0], eye[1], eye[2]);
+  camera.target.set(look[0], look[1], look[2]);
   return { eye, look };
 }
 
-// Draws the scene into the viewport of fb with the given settings, adding to the counts.
+// Draws the scene into the viewport of fb with the given settings, adding to fb's counts
+// and to the counts of faces left out.
 /**
  * @param {import('@rosie-engine/poly').Scene} scene @param {Settings} o
  * @param {Framebuffer15} fb @param {Viewport} vp @param {Counts} n
@@ -63,24 +64,23 @@ function aim(c) {
 function renderView(scene, o, fb, vp, n) {
   const r = rendererFor(o);
   fb.dither = o.dither !== false;
-  if (!o.subpixel) {
-    const t = fb.triangles,
-      f = fb.filled;
-    r.render(scene, camera, fb, { viewport: vp });
-    n.triangles += fb.triangles - t;
-    n.filled += fb.filled - f;
-  } else {
+  if (!o.subpixel) r.render(scene, camera, fb, { viewport: vp });
+  else {
     big ??= new Framebuffer15(fb.width * 2, fb.height * 2);
     big.dither = fb.dither;
-    big.triangles = big.filled = 0;
-    r.render(scene, camera2x, big, {
+    big.resetCounts();
+    camera.focal = FOCAL * 2;
+    r.render(scene, camera, big, {
       viewport: { x: vp.x * 2, y: vp.y * 2, w: vp.w * 2, h: vp.h * 2 },
     });
+    camera.focal = FOCAL;
     sampleBack(big, fb, vp);
-    n.triangles += big.triangles;
-    n.filled += big.filled >> 2;
+    fb.triangles += big.triangles;
+    fb.filled += big.filled >> 2;
   }
-  n.culled += r.faces - r.drawn;
+  n.back += r.backFaces;
+  n.near += r.nearFaces;
+  n.off += r.offPicture;
 }
 
 // Every other pixel of every other row of the double-size picture, into the viewport.

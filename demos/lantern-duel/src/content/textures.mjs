@@ -102,7 +102,6 @@ const spark = draw(
     [255, 220, 120],
     [200, 110, 40],
   ],
-  [1, 2, 3],
 );
 
 // A shot: a bright core, a solid ring, and a semi-transparent halo.
@@ -130,7 +129,7 @@ const frost = orb([
   [30, 70, 150],
 ]);
 
-// A soft round glow, drawn added to the picture.
+// A soft round glow, drawn added to the picture (the presenter marks all of it).
 const glow = draw(
   16,
   16,
@@ -144,7 +143,6 @@ const glow = draw(
     [48, 30, 14],
     [22, 14, 8],
   ],
-  [1, 2, 3, 4],
 );
 
 // A paper lantern: red ribs, a dark cap and tassel.

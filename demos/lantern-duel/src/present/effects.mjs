@@ -3,7 +3,7 @@
 // the shots (semi-transparent orbs with an added glow) and hit sparks (added to the
 // picture, growing and fading). Pools are built once; each frame shows as many as the
 // state has.
-import { Billboard, Group, Mesh, ONE, discGeometry } from '@rosie-engine/poly';
+import { Billboard, Group, Mesh, ONE, discGeometry, semiTexture } from '@rosie-engine/poly';
 import { FIGHTERS } from '../content/fighters.mjs';
 import { TEXTURES } from '../content/textures.mjs';
 import { SHOT, SUB } from '../content/tuning.mjs';
@@ -16,8 +16,9 @@ const shadows = [0, 1].map(
 );
 
 const ORBS = { ember: texture(TEXTURES.ember), frost: texture(TEXTURES.frost) };
-const GLOW = texture(TEXTURES.glow),
-  SPARK = texture(TEXTURES.spark);
+// Glows and sparks mix every texel, and light that fog does not dim.
+const GLOW = semiTexture(texture(TEXTURES.glow)),
+  SPARK = semiTexture(texture(TEXTURES.spark));
 const shots = FIGHTERS.map((look) => {
   const orb = new Billboard(
     ORBS[/** @type {'ember' | 'frost'} */ (look.shot)],
@@ -32,6 +33,7 @@ const shots = FIGHTERS.map((look) => {
     80,
     {
       blending: 'add',
+      fog: false,
       color: look.shot === 'ember' ? [255, 150, 70] : [90, 170, 255],
     },
     'center',
@@ -40,7 +42,7 @@ const shots = FIGHTERS.map((look) => {
 });
 const sparks = Array.from(
   { length: 6 },
-  () => new Billboard(SPARK, 20, 20, { blending: 'add' }, 'center'),
+  () => new Billboard(SPARK, 20, 20, { blending: 'add', fog: false }, 'center'),
 );
 
 const shadowLayer = new Group().add(...shadows);

@@ -1,9 +1,7 @@
 // @ts-check
-// Drawing helpers on poly's triangles: a sprite turned and scaled about its center (two
-// textured triangles, as the 32-bit consoles drew big turning sprites), a rectangle mixed
-// into the picture, and a vertical gouraud gradient.
-import { fixedCos, fixedSin } from '@rosie-engine/core';
-import { triangle } from '@rosie-engine/poly';
+// Drawing helpers: a sprite turned and scaled about its center (poly's transformSprite),
+// a rectangle mixed into the picture (two flat triangles), and a vertical gouraud gradient.
+import { transformSprite, triangle } from '@rosie-engine/poly';
 
 /** @typedef {import('@rosie-engine/poly').Framebuffer15} Framebuffer15 */
 /** @typedef {import('@rosie-engine/poly').PolyTexture} PolyTexture */
@@ -11,33 +9,24 @@ import { triangle } from '@rosie-engine/poly';
 
 /** @param {number} x @param {number} y @param {number} u @param {number} v @param {number[]} c */
 const vtx = (x, y, u, v, c) => ({ x, y, u, v, r: c[0], g: c[1], b: c[2] });
-const PLAIN = [128, 128, 128];
 
 /**
  * A texture centered on (cx, cy), turned by `angle` (ANGLE_UNITS) and scaled by
- * scale / 256. A color other than [128, 128, 128] tints it ('texture-shaded'); `semi`
- * mixes its semi-transparent texels into the picture.
+ * scale / 256. `color` tints it; `semi` mixes its semi-transparent texels into the
+ * picture; `fill` draws it in one BGR555 color (with `semi`, every texel mixes).
  * @param {Framebuffer15} fb @param {PolyTexture} tex @param {number} cx @param {number} cy
  * @param {number} angle @param {number} scale @param {number[]} [color] @param {SemiMode} [semi]
+ * @param {{ fill?: number, scaleY?: number }} [o] fill, and a separate scale / 256 for height
  */
-function quad(fb, tex, cx, cy, angle, scale, color = PLAIN, semi) {
-  const c = fixedCos(angle),
-    s = fixedSin(angle),
-    hw = (tex.w * scale) >> 9,
-    hh = (tex.h * scale) >> 9;
-  const at = (
-    /** @type {number} */ dx,
-    /** @type {number} */ dy,
-    /** @type {number} */ u,
-    /** @type {number} */ v,
-  ) => vtx(cx + ((dx * c - dy * s) >> 16), cy + ((dx * s + dy * c) >> 16), u, v, color);
-  const a = at(-hw, -hh, 0, 0),
-    b = at(hw, -hh, tex.w, 0),
-    d = at(hw, hh, tex.w, tex.h),
-    e = at(-hw, hh, 0, tex.h);
-  const mode = color === PLAIN ? 'texture' : 'texture-shaded';
-  triangle(fb, mode, a, b, d, tex, semi);
-  triangle(fb, mode, a, d, e, tex, semi);
+function quad(fb, tex, cx, cy, angle, scale, color, semi, o = {}) {
+  transformSprite(fb, tex, cx, cy, {
+    angle,
+    scaleX: scale << 4,
+    scaleY: (o.scaleY ?? scale) << 4,
+    color,
+    semi,
+    fill: o.fill,
+  });
 }
 
 /**

@@ -1,14 +1,14 @@
 // @ts-check
-// Everything that moves, drawn from the state: shadows subtracted from the sea, barges on
-// the water, items, foes (flashing white when hit), the bosses as turned and scaled
+// Everything that moves, drawn from the state: shadows (the sprite flattened in one grey,
+// subtracted from the sea), barges on the water, items, foes (a white silhouette when hit), the bosses as turned and scaled
 // sprites, the glider's shots added, the glider, enemy bullets, explosions as added glows
 // that grow and fade, the Tidewarden's laser, the lance and the bomb's blast.
 import { fixedSin } from '@rosie-engine/core';
-import { sprite } from '@rosie-engine/poly';
+import { rgb15, sprite } from '@rosie-engine/poly';
 import { VIEW } from '../content/tuning.mjs';
 import { ENTER, laserStage } from '../sim/bosses.mjs';
 import { blastLife } from '../sim/fire.mjs';
-import { ART, SHADOWS } from './art.mjs';
+import { ART } from './art.mjs';
 import { mix, quad } from './draw.mjs';
 
 /** @typedef {import('@rosie-engine/poly').Framebuffer15} Framebuffer15 */
@@ -17,6 +17,11 @@ import { mix, quad } from './draw.mjs';
 
 const px = (/** @type {number} */ v) => v >> 4;
 const WHITE = [255, 255, 255];
+// A hit flash: the sprite as one white silhouette.
+const FLASH = rgb15(240, 240, 240);
+// Shadow greys (subtracted): small craft, then the bosses' deeper shadows.
+const SHADE = rgb15(72, 72, 64),
+  DEEP = rgb15(48, 48, 40);
 
 // Where a flying thing's shadow falls on the sea, or -1 above the horizon.
 const shadowY = (/** @type {number} */ y) => {
@@ -26,32 +31,23 @@ const shadowY = (/** @type {number} */ y) => {
 
 /** @param {Framebuffer15} fb @param {State} s */
 function shadows(fb, s) {
-  const cast = (/** @type {any} */ tex, /** @type {number} */ x, /** @type {number} */ y) => {
+  const cast = (
+    /** @type {import('@rosie-engine/poly').PolyTexture} */ tex,
+    /** @type {number} */ x,
+    /** @type {number} */ y,
+    /** @type {number} */ scale,
+    /** @type {number} */ grey,
+  ) => {
     const sy = shadowY(y);
     if (sy >= 0)
-      sprite(fb, tex, x + 10 - (tex.w >> 1), sy - (tex.h >> 2), {
-        h: tex.h >> 1,
-        semi: 'subtract',
-      });
+      quad(fb, tex, x, sy, 0, scale, undefined, 'subtract', { fill: grey, scaleY: scale >> 1 });
   };
   const p = s.player;
-  if (s.phase === 'play' && !p.dead) cast(SHADOWS.wren, px(p.x), px(p.y));
-  for (const f of s.foes) if (f.kind === 'kite') cast(SHADOWS.kite, px(f.x), px(f.y));
+  if (s.phase === 'play' && !p.dead) cast(ART.wren, px(p.x) + 10, px(p.y), 256, SHADE);
+  for (const f of s.foes) if (f.kind === 'kite') cast(ART.kite, px(f.x) + 10, px(f.y), 256, SHADE);
   const b = s.boss;
-  if (b) {
-    const sy = shadowY(px(b.y) + 20);
-    if (sy >= 0)
-      quad(
-        fb,
-        b.kind === 'warden' ? SHADOWS.warden : SHADOWS.spindle,
-        px(b.x) + 16,
-        sy,
-        0,
-        200,
-        undefined,
-        'subtract',
-      );
-  }
+  if (b)
+    cast(b.kind === 'warden' ? ART.warden : ART.spindle, px(b.x) + 16, px(b.y) + 20, 200, DEEP);
 }
 
 /** @param {Framebuffer15} fb @param {State} s @param {boolean} sea */
@@ -61,7 +57,7 @@ function foes(fb, s, sea) {
     const tex = /** @type {any} */ (ART)[f.kind],
       x = px(f.x) - (tex.w >> 1),
       y = px(f.y) - (tex.h >> 1);
-    sprite(fb, tex, x, y, { color: f.flash ? WHITE : undefined });
+    sprite(fb, tex, x, y, { fill: f.flash ? FLASH : undefined });
   }
 }
 
@@ -81,16 +77,17 @@ function warden(fb, b) {
     shake = b.dying ? ((b.dying * 7) % 5) - 2 : 0,
     x = px(b.x) + shake,
     y = px(b.y);
-  const tint = b.flash ? [230, 230, 230] : sc < 256 ? [sc >> 1, sc >> 1, sc >> 1] : undefined;
+  const tint = sc < 256 ? [sc >> 1, sc >> 1, sc >> 1] : undefined,
+    flash = b.flash ? { fill: FLASH } : undefined;
   b.arms.forEach((arm, i) => {
     if (arm.hp <= 0) return;
     const jx = x - ((6 * sc) >> 8),
       jy = y + (((i ? 46 : -46) * sc) >> 8),
       cx = jx + ((fixedSin(arm.angle + 1024) * 9) >> 16),
       cy = jy + ((fixedSin(arm.angle) * 9) >> 16);
-    quad(fb, ART.arm, cx, cy, arm.angle, sc, arm.flash ? [230, 230, 230] : tint);
+    quad(fb, ART.arm, cx, cy, arm.angle, sc, tint, undefined, arm.flash ? { fill: FLASH } : flash);
   });
-  quad(fb, ART.warden, x, y, (fixedSin(b.age * 6) * 40) >> 16, sc, tint);
+  quad(fb, ART.warden, x, y, (fixedSin(b.age * 6) * 40) >> 16, sc, tint, undefined, flash);
 }
 
 /** @param {Framebuffer15} fb @param {Boss} b */
@@ -113,7 +110,9 @@ function boss(fb, s) {
   if (!b) return;
   if (b.dying && (b.dying >> 1) & 1 && b.dying < 40) return;
   if (b.kind === 'spindle')
-    quad(fb, ART.spindle, px(b.x), px(b.y), b.angle, 512, b.flash ? [230, 230, 230] : undefined);
+    quad(fb, ART.spindle, px(b.x), px(b.y), b.angle, 512, undefined, undefined, {
+      fill: b.flash ? FLASH : undefined,
+    });
   else warden(fb, b);
   laser(fb, b);
 }
