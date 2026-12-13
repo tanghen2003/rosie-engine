@@ -419,6 +419,26 @@ function run(frames, interpolation, from = null, reverb = true) {
     src.seekMusic(null, live.frame);
     ok(!silent(pull(src, 1)[0]));
   }
+
+  // A sink seeks on unlock and on drift, mid-play: notes keyed on between seeks are
+  // still heard, and a held voice is not cut.
+  {
+    const live = unit(false),
+      src = new SpuPcmSource(live);
+    src.seekMusic('song', 0); // unlock
+    live.play('hum', { volume: 100 });
+    for (let f = 0; f < 40; f++) {
+      if (f % 7 === 3) src.seekMusic('song', live.frame); // drift
+      ok(!silent(pull(src, 1)[0]), `the hum at ${f}`);
+      live.tick();
+      if (f === 20) live.play('blip', { volume: 127 });
+    }
+    const quiet = new SpuPcmSource(live);
+    live.stop(0);
+    live.stop(1);
+    quiet.seekMusic(null, live.frame); // stopMusic
+    ok(silent(pull(quiet, 2)[0]), 'nothing playing: silence');
+  }
 }
 
 console.log(`PASS poly-spu (${checks} checks)`);
