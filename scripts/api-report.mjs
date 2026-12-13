@@ -99,6 +99,8 @@ const EXPERIMENTAL = new Set([
   'Animation',
   'RenderTarget',
   'PolyImport',
+  'VectorGlyphs',
+  'VectorFont',
 ]);
 const stabilityOf = (module, deprecated) =>
   deprecated ? 'deprecated' : EXPERIMENTAL.has(module) ? 'experimental' : 'stable';

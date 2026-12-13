@@ -1,10 +1,11 @@
 // poly (experimental) tools the demos asked for: the fuller 3x5 font, dimming a rectangle,
 // resetting the counts, silhouette and transformed sprites, all-semi textures, fog-free
 // materials, mirrored figures, the renderer's skip counts and its changeable options, and
-// keyframe clips that remember their objects. Also core's seeded generator.
+// keyframe clips that remember their objects, and the smooth stroke font. Also core's
+// seeded generator.
 // Synthetic data only.
 import assert from 'node:assert/strict';
-import { seedRandom, nextRandom, randomBelow } from '@rosie-engine/core';
+import { fnv32, seedRandom, nextRandom, randomBelow } from '@rosie-engine/core';
 import {
   ONE,
   Framebuffer15,
@@ -26,6 +27,9 @@ import {
   Camera,
   PolyRenderer,
   AnimationClip,
+  VectorFont,
+  SANS_STROKES,
+  strokeArc,
 } from '@rosie-engine/poly';
 
 let checks = 0;
@@ -350,6 +354,58 @@ const sign = polyTexture(2, 2, new Uint8Array([1, 1, 1, 1]), [[200, 200, 200]]);
   root2.add(arm2);
   clip.apply(root2, 2); // a second figure keeps its own lookups
   eq(arm2.rotation.z, 20);
+}
+
+// --- the stroke font ---
+{
+  throws(() => new VectorFont(3), /font size 3/);
+  throws(() => new VectorFont(10.5), /font size/);
+  throws(() => new VectorFont(10, { weight: 0 }), /stroke weight 0/);
+  throws(() => new VectorFont(10, {}, { A: SANS_STROKES.A }), /needs a ' ' glyph/);
+  for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:!?\'"-+=/()<>%_*# ')
+    ok(c in SANS_STROKES, `stroke glyph ${c}`);
+  eq(strokeArc(0, 0, 10, 20, 0, 90), [
+    [10, 0],
+    [9.66, 5.19],
+    [8.66, 9.99],
+    [7.07, 14.14],
+    [5, 17.33],
+    [2.59, 19.32],
+    [0, 20],
+  ]);
+  const f = new VectorFont(10);
+  eq([f.weight > 1, f.textWidth(''), f.textWidth('I'), f.textWidth('II')], [true, 0, 3, 6]);
+  eq(f.textWidth('ab'), f.textWidth('AB'), 'lower case draws as capitals');
+  eq(f.textWidth('~'), f.textWidth(' '), 'a missing character is a space');
+  const spaced = new VectorFont(10, { tracking: 2 });
+  eq(spaced.textWidth('II'), 8, 'tracking between letters, not after the last');
+  const fb = new Framebuffer15(64, 24),
+    BG = rgb15(0, 0, 128);
+  fb.clear(BG);
+  f.draw(fb, 'H', 2, 2, { color: W, shadow: null });
+  const edge = blend15(BG, W, 1);
+  ok(count(fb, W) > 20 && count(fb, edge) > 4, 'solid and softened edge pixels');
+  eq(count(fb, W) + count(fb, edge) + count(fb, BG), 64 * 24, 'nothing else');
+  eq([fb.pixels[4 * 64 + 3], fb.pixels[4 * 64 + 5]], [W, BG], 'the left stem, then the gap');
+  fb.clear(BG);
+  f.draw(fb, 'H', 2, 2, { color: W, shadow: 1 });
+  ok(count(fb, 1) > 0, 'a shadow');
+  fb.clear(BG);
+  f.draw(fb, 'I', 'center', 2, { color: W, shadow: null });
+  eq(fb.pixels[7 * 64 + 31], W, 'centered: (64 - 3) / 2, then the stem 1.4 in');
+  fb.setClip(0, 0, 4, 24);
+  fb.clear(BG);
+  f.draw(fb, 'HHH', 2, 2, { color: W });
+  eq(
+    fb.pixels.filter((_, i) => i % 64 >= 4).every((p) => p === BG),
+    true,
+    'nothing past the clip',
+  );
+  fb.resetClip();
+  const big = new Framebuffer15(160, 40);
+  big.clear(BG);
+  new VectorFont(22).draw(big, 'ROSIE 0.15?', 2, 4);
+  eq(fnv32(new Uint8Array(big.pixels.buffer)), 'a428c611', 'the glyphs draw the same pixels');
 }
 
 console.log(`PASS poly-tools (${checks} checks)`);

@@ -1,10 +1,14 @@
 // @ts-check
-// Screen text in poly's 3x5 pixel font with a drop shadow, and the title, timer and result screens.
-import { PixelFont, rgb15 } from '@rosie-engine/poly';
+// Screen text in poly's smooth stroke font with a drop shadow, and the title, timer and result screens.
+import { VectorFont, rgb15 } from '@rosie-engine/poly';
 
 /** @typedef {import('@rosie-engine/poly').Framebuffer15} Framebuffer15 */
 
-const FONT = new PixelFont();
+// The stroke font for text laid out at a scale: cap height 5 pixels a step (scale 1 is 7,
+// so small text stays legible). Each size is made once, when first drawn.
+/** @type {VectorFont[]} */
+const FONTS = [];
+const font = (/** @type {number} */ s) => (FONTS[s] ??= new VectorFont(s === 1 ? 7 : 5 * s));
 const INK = rgb15(232, 236, 244),
   GOLD = rgb15(240, 196, 72);
 
@@ -16,8 +20,8 @@ const text = (
   /** @type {number} */ y,
   s = 2,
   color = INK,
-) => FONT.draw(fb, str, x, y, { scale: s, color });
-const textWidth = (/** @type {string} */ str, /** @type {number} */ s) => FONT.textWidth(str, s);
+) => font(s).draw(fb, str, x, y, { color });
+const textWidth = (/** @type {string} */ str, /** @type {number} */ s) => font(s).textWidth(str);
 
 const clock = (/** @type {number} */ frames) => {
   const sec = Math.trunc(frames / 60);

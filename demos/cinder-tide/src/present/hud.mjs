@@ -1,7 +1,7 @@
 // @ts-check
-// Screen text and panels in poly's 3x5 pixel font: the score line, lives, bombs and power
+// Screen text and panels in poly's smooth stroke font: the score line, lives, bombs and power
 // level, the boss's hull bar, and the title, continue, game over and stage clear screens.
-import { PixelFont, rgb15, sprite } from '@rosie-engine/poly';
+import { VectorFont, rgb15, sprite } from '@rosie-engine/poly';
 import { BOMB, LEVEL_MAX, RUN, SPINDLE, WARDEN } from '../content/tuning.mjs';
 import { ART } from './art.mjs';
 import { quad } from './draw.mjs';
@@ -9,14 +9,18 @@ import { quad } from './draw.mjs';
 /** @typedef {import('@rosie-engine/poly').Framebuffer15} Framebuffer15 */
 /** @typedef {import('../sim/state.mjs').State} State */
 
-const FONT = new PixelFont();
+// The stroke font for text laid out at a scale: cap height 5 pixels a step (scale 1 is 7,
+// so small text stays legible). Each size is made once, when first drawn.
+/** @type {VectorFont[]} */
+const FONTS = [];
+const font = (/** @type {number} */ s) => (FONTS[s] ??= new VectorFont(s === 1 ? 7 : 5 * s));
 const INK = rgb15(240, 236, 228),
   GOLD = rgb15(255, 196, 80),
   EMBER = rgb15(255, 110, 60),
   DARK = rgb15(20, 12, 24);
 
 /** @param {Framebuffer15} fb @param {string} str @param {number | 'center'} x @param {number} y */
-const text = (fb, str, x, y, scale = 2, color = INK) => FONT.draw(fb, str, x, y, { scale, color });
+const text = (fb, str, x, y, scale = 2, color = INK) => font(scale).draw(fb, str, x, y, { color });
 const pad = (/** @type {number} */ n, /** @type {number} */ w) => String(n).padStart(w, '0');
 
 /** @param {Framebuffer15} fb @param {State} s */

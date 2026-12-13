@@ -1,8 +1,8 @@
 // @ts-check
 // The screen over the 3D picture: health bars (fb.rect, with the red part that drains
-// after a hit), portraits (sprites), names, round pips and the clock in poly's 3x5 pixel
+// after a hit), portraits (sprites), names, round pips and the clock in poly's stroke
 // font, and the title, round, KO and result texts.
-import { PixelFont, rgb15, sprite } from '@rosie-engine/poly';
+import { VectorFont, rgb15, sprite } from '@rosie-engine/poly';
 import { FIGHTERS } from '../content/fighters.mjs';
 import { TEXTURES } from '../content/textures.mjs';
 import { MATCH } from '../content/tuning.mjs';
@@ -11,7 +11,11 @@ import { texture } from './arena.mjs';
 /** @typedef {import('@rosie-engine/poly').Framebuffer15} Framebuffer15 */
 /** @typedef {import('../sim/state.mjs').State} State */
 
-const FONT = new PixelFont();
+// The stroke font for text laid out at a scale: cap height 5 pixels a step (scale 1 is 7,
+// so small text stays legible). Each size is made once, when first drawn.
+/** @type {VectorFont[]} */
+const FONTS = [];
+const font = (/** @type {number} */ s) => (FONTS[s] ??= new VectorFont(s === 1 ? 7 : 5 * s));
 const INK = rgb15(240, 236, 228),
   GOLD = rgb15(250, 200, 80),
   RED = rgb15(236, 60, 44),
@@ -34,7 +38,7 @@ const text = (
   /** @type {number} */ y,
   s = 2,
   color = INK,
-) => FONT.draw(fb, str, x, y, { scale: s, color });
+) => font(s).draw(fb, str, x, y, { color });
 
 // One fighter's corner: portrait, bar (draining toward the portrait), name and pips.
 /** @param {Framebuffer15} fb @param {State} s @param {number} i */
@@ -52,7 +56,7 @@ function corner(fb, s, i) {
   fb.rect(at(hp), BAR.y, hp, BAR.h, f.hp * 4 < MATCH.hp ? LOW : FULL);
   fb.rect(at(hp), BAR.y, hp, 2, rgb15(255, 240, 170));
   const name = FIGHTERS[i].name;
-  text(fb, name, left ? bx : bx + BAR.w - FONT.textWidth(name, 2), 22, 2);
+  text(fb, name, left ? bx : bx + BAR.w - font(2).textWidth(name), 22, 2);
   for (let k = 0; k < MATCH.roundsToWin; k++) {
     const px = left ? bx + BAR.w - 8 - k * 10 : bx + 2 + k * 10;
     fb.rect(px, 23, 7, 7, FRAME);
