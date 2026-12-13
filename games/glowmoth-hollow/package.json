@@ -5,9 +5,9 @@
   "type": "module",
   "description": "An original NES-looking platformer built on @rosie-engine/core and @rosie-engine/render2d (STYLE_NES_LOOSE).",
   "dependencies": {
-    "@rosie-engine/core": "0.15.0",
-    "@rosie-engine/nes": "0.15.0",
-    "@rosie-engine/render2d": "0.15.0",
-    "@rosie-engine/web": "0.15.0"
+    "@rosie-engine/core": "0.16.0",
+    "@rosie-engine/nes": "0.16.0",
+    "@rosie-engine/render2d": "0.16.0",
+    "@rosie-engine/web": "0.16.0"
   }
 }

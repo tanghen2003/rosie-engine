@@ -1,6 +1,6 @@
 {
   "name": "@rosie-engine/web",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Browser host pieces for @rosie-engine: canvas output for any console, Web Audio chip sink, DOM/gamepad input, frame loop.",
   "license": "MIT",
   "private": true,
@@ -18,7 +18,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.15.0"
+    "@rosie-engine/core": "0.16.0"
   },
   "engines": {
     "node": ">=20"

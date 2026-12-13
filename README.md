@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-e0405a">
+  <img alt="version 0.16.0" src="https://img.shields.io/badge/version-0.16.0-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
   <img alt="no runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-8a8a99">
@@ -290,7 +290,7 @@ docs/                   design plans, upgrade guides, the logo and README media
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
-line like the source. Published sizes (packed, 0.15.0): core 39 kB, nes 48 kB, snes 30 kB, web 12 kB, render2d 59 kB.
+line like the source. Published sizes (packed, 0.16.0): core 40 kB, nes 68 kB, snes 68 kB, web 14 kB, render2d 59 kB, poly 84 kB.
 
 Rules, each enforced by a check:
 

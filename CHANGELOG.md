@@ -3,7 +3,22 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
-## Unreleased
+## 0.16.0
+
+poly: a third output, the 32-bit consoles, as a new experimental package. 3D written like
+three.js with integer maths and an ordering table, the era's 2D (sprites, tile layers),
+semi-transparency and the hardware check; its GPU as a virtual device with 1 MiB of video
+memory (`@rosie-engine/poly/console`); its sound unit with an integer mixer, sequenced
+music and the era's own SEQ, VAB and TIM data (`@rosie-engine/poly/audio`). Three demos
+run on it. The consoles get closer to the hardware: the NES sprite overflow flag, colour
+emphasis, line writes, CHR banks and the sound chip's waveforms; the SNES direct color,
+offset-per-tile, hi-res, interlace and a DSP model that plays songs. core and web stream
+sample-accurate sound (`PcmSource`, `PcmStreamSink`). A fourth sample game, Firefly
+Night, shows the NES limits. `ReplaySession`, `BehaviorRecorder` and `SeededRandom` are
+stable.
+
+Nothing is removed or renamed: games on 0.15.0 build unchanged and draw the same pixels.
+Their tapes and golden files are unchanged.
 
 **Added**
 

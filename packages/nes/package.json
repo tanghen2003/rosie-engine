@@ -1,6 +1,6 @@
 {
   "name": "@rosie-engine/nes",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Virtual NES video/audio state, renderer and NES-specific helpers built on @rosie-engine/core.",
   "license": "MIT",
   "private": true,
@@ -26,8 +26,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.15.0",
-    "@rosie-engine/render2d": "0.15.0"
+    "@rosie-engine/core": "0.16.0",
+    "@rosie-engine/render2d": "0.16.0"
   },
   "engines": {
     "node": ">=20"
