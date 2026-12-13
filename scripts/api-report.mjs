@@ -88,6 +88,8 @@ const EXPERIMENTAL = new Set([
   'SnesSequencer',
   'SnesDspSource',
   'SnesBrrEncode',
+  'SnesOffsetPerTile',
+  'SnesStageOpt',
   // web (new in 0.14.0)
   'BroadcastLink',
   'DebugOverlay',

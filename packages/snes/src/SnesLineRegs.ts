@@ -13,7 +13,7 @@ function depthTable(mode: BgMode, bg3Priority: boolean, extBg = false): Int8Arra
         ? bg3Priority
           ? ['2H', 'O3', '0H', '1H', 'O2', '0L', '1L', 'O1', 'O0', '2L']
           : ['O3', '0H', '1H', 'O2', '0L', '1L', 'O1', '2H', 'O0', '2L']
-        : mode === 3
+        : mode === 2 || mode === 3 || mode === 4
           ? ['O3', '0H', 'O2', '1H', 'O1', '0L', 'O0', '1L']
           : extBg
             ? ['O3', 'O2', '1H', 'O1', '0L', '1L', 'O0']
@@ -33,7 +33,9 @@ function depthTable(mode: BgMode, bg3Priority: boolean, extBg = false): Int8Arra
 const LAYER_BPP: Record<BgMode, readonly number[]> = {
   0: [2, 2, 2, 2],
   1: [4, 4, 2, 0],
+  2: [4, 4, 0, 0],
   3: [8, 4, 0, 0],
+  4: [8, 2, 0, 0],
   7: [8, 0, 0, 0],
 };
 // Mode 7 with EXTBG: BG2 is the plane's low seven bits.

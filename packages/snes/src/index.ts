@@ -12,6 +12,7 @@ export * from './VirtualSnesPpu.js';
 // Window registers all off, as a new PPU has them.
 export { newWindowRegs as newSnesWindowRegs } from './SnesRegisters.js';
 export * from './SnesSpriteLine.js';
+export * from './SnesOffsetPerTile.js';
 // The steps of a SnesRenderer scanline, for translations that draw some layers line by line.
 export {
   BgLineBuffers as SnesBgLineBuffers,

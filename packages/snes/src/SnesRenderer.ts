@@ -13,7 +13,8 @@
 // Priority order, front to back (H/L = tile priority bit set/clear, OBJn = sprite priority):
 //   mode 0  OBJ3 BG1H BG2H OBJ2 BG1L BG2L OBJ1 BG3H BG4H OBJ0 BG3L BG4L
 //   mode 1  OBJ3 BG1H BG2H OBJ2 BG1L BG2L OBJ1 BG3H OBJ0 BG3L   (BG3H first with bg3Priority)
-//   mode 3  OBJ3 BG1H OBJ2 BG2H OBJ1 BG1L OBJ0 BG2L
+//   mode 2, 3, 4  OBJ3 BG1H OBJ2 BG2H OBJ1 BG1L OBJ0 BG2L
+//                 (modes 2 and 4 scroll BG1 / BG2 per 8-pixel column from BG3's map)
 //   mode 7  OBJ3 OBJ2 OBJ1 BG1 OBJ0
 // Sprites: evaluated from ppu.obj.firstSprite (default 0) through all 128; earlier ones win
 // where they overlap, then the winner sits at its own priority. At most 32 sprites and 34

@@ -419,7 +419,7 @@ the DMC's CPU cycle theft or the APU's interrupts.
 
 | Area            | Modules                                                                                                                                                                                                                                                                                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Virtual console | `SnesConsole` (video + audio + renderer as one 256x224 output), `VirtualSnesPpu` (64 KiB VRAM in words, 256-color CGRAM, 128-sprite OAM via `setSprites`, BG modes 0/1/3/7, 8x8 and 16x16 BG tiles, map sizes up to 64x64, main/sub screens, color math, master brightness, mosaic, Mode 7 registers, `setHdma` per-scanline writes), `SnesRenderer` |
+| Virtual console | `SnesConsole` (video + audio + renderer as one 256x224 output), `VirtualSnesPpu` (64 KiB VRAM in words, 256-color CGRAM, 128-sprite OAM via `setSprites`, BG modes 0-4 and 7 (2 and 4 with offset-per-tile), 8x8 and 16x16 BG tiles, map sizes up to 64x64, main/sub screens, color math, master brightness, mosaic, Mode 7 registers, `setHdma` per-scanline writes), `SnesRenderer` |
 | Tiles & color   | `encodeTile`/`decodeTile`/`tilePixel` (2, 4 and 8 bpp planar), `mapEntry`/`readMapEntry`, `SnesTileBank` (deduplicates tiles, mirrored ones included), `sliceTiles`, `rgb15`/`toRgb15`/`rgb24`/`mixRgb15` (BGR555)                                                                                                                                   |
 | Mode 7          | `mode7Words` (pack the 128x128 plane), `mode7Matrix` (rotate and zoom), `mode7Perspective` (a perspective floor as one matrix per line through HDMA)                                                                                                                                                                                                 |
 | Sound & input   | `VirtualSnesAudio` (eight-voice command model; `AudioSync` from core plays it), `SNES_PAD`/`SNES_BUTTON` (12 buttons), `SNES_KEYBOARD`, `SNES_GAMEPAD`                                                                                                                                                                                               |
@@ -437,6 +437,10 @@ than 32 sprites on a line) and time over (more than 34 slivers) per line, whatev
 `spriteLimit` draws. `ppu.obj.firstSprite` rotates sprite priority (evaluation starts
 there), and `SnesConsole.spriteDropOrder = 'hardware'` drops the front sprites' slivers on
 a time over, as the PPU does, instead of the back ones (`'rosie'`, the default).
+
+Offset-per-tile: in modes 2 and 4, BG3's tilemap is a table of scroll offsets for BG1 /
+BG2, one per 8-pixel column (column scrolling, waves, falling columns). `optEntry` makes
+an entry and `writeOffsetColumns(ppu, columns)` writes them where the PPU reads them.
 
 Direct color (`ppu.directColor`: 8bpp layers take BGR555 from the pixel and the map
 entry's palette bits) and EXTBG (`ppu.extBg`: Mode 7's BG2 with per-pixel priority) are

@@ -222,7 +222,7 @@ const rowsOf = (c, y0, y1) => Array.from(c.subarray(y0 * 256, y1 * 256));
   p.directColor = false;
   // The registers themselves are not changed by HDMA.
   eq([p.mode, p.bg[0].tilemap], [1, 0x6000], 'PPU registers untouched');
-  throws(() => p.setHdma([{ line: 0, target: 'mode', mode: 2 }]), /BG mode 2/);
+  throws(() => p.setHdma([{ line: 0, target: 'mode', mode: 8 }]), /BG mode 8/);
   throws(
     () => p.setHdma([{ line: 0, target: 'bgRegs', bg: 0, tilemap: 0x8000 }]),
     /tilemap address/,
