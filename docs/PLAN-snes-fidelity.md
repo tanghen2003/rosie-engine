@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/snes` 更接近 SNES
 
-狀態（2026-12-13）：只有計劃，還沒動程式碼。
+狀態（2026-12-13）：P0–P5、A1–A4 全部完成（分支 `snes/p0-split`、`snes/p1-direct-extbg-mode`、`snes/a1-dsp-voices`、`snes/a2-dsp-echo`、`snes/a3-dsp-sequencer`、`snes/a4-dsp-tools`、`snes/p2-sprite-limits`、`snes/p3-offset-per-tile`、`snes/p4-hires`、`snes/p5-interlace`）。P2 的硬體丟棄順序：清單從後往前分配片段、同一個 sprite 內由左到右；X = −256 的 sprite 算在 range 內（佔 32 個名額之一但不畫），強制空白以外的每一行都做 sprite 評估（OBJ 關掉或亮度 0 的行也做），和硬體一樣。P3 的 render2d 只做第一步（逐行平面）；原生 `columnScroll` 是 render2d 的新功能，沒做。P4：hi-res（以及一般寬度 PPU 上任何一行用到 mode 5、6，不論直接設或經 HDMA）的 render2d 走「整張畫面一張全彩圖」（比逐行平面更簡單，pixel 一定相同）；偶數（sub）半 pixel 照 bsnes 的 `Screen::below()` 做 color math（sub 色和 main 色或固定色混合，透明的 sub 用 CGRAM 0），已知差異：bsnes 在這裡用的是前一個 pixel 留下的部分設定，這裡用本 pixel 的；水平 scroll 以 256 單位計（hi-res 時乘二）。core 的 `PcmSource`、`RasterOutput.pixelAspect` 和 web 的 `PcmStreamSink` 在共用 PR #32；`STYLE_SNES_HIRES` 和 `SnesDspSource implements PcmSource` 在分支 `snes/hires-style-pcm`。P5：interlace 的 render2d 同樣走整張畫面；mode 5/6 的 BG 第 2y + 場 行，垂直 scroll 不加倍。A3 的瀏覽器播放端是 web 的 `PcmStreamSink`（PR #32）。
 
 相關計劃：
 

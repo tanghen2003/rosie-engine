@@ -2,7 +2,8 @@
 // for pixel, over random PPU states: modes 0, 1, 3 and 7, 16x16 tiles, every map size,
 // priorities and bg3Priority, sprites of every size and the line limits, main and sub
 // screens, colour math, the fixed colour, brightness and force blank, mosaic, windows and
-// the colour window, HDMA of every kind, a wide and tall picture; then options and errors.
+// the colour window, HDMA of every kind, a wide and tall picture, the sprite priority
+// rotation and drop order, offset-per-tile; then options and errors.
 import assert from 'node:assert/strict';
 import { fnv32 } from '@rosie-engine/core';
 import { SnesConsole } from '@rosie-engine/snes';
@@ -119,6 +120,32 @@ function randomize(snes, o = {}) {
       else if (kind === 7)
         writes.push({ line, target: 'window', window: rnd(2), left: rnd(256), right: rnd(256) });
     }
+  // Fidelity P1 (only with o.p1, so the cases above keep their random sequence): direct
+  // color, EXTBG and HDMA mode / layer-address switches.
+  if (o.p1) {
+    ppu.directColor = !!rnd(2);
+    ppu.extBg = !!rnd(2);
+    for (let line = rnd(60); line < H; line += 1 + rnd(70)) {
+      const at = writes.findIndex((w) => w.line > line);
+      const w = rnd(2)
+        ? {
+            line,
+            target: 'mode',
+            mode: pick(o.p4 ? [0, 1, 5, 6, 7] : o.p3 ? [0, 1, 2, 3, 4, 7] : [0, 1, 3, 7]),
+            bg3Priority: !!rnd(2),
+          }
+        : { line, target: 'bgRegs', bg: rnd(4), tilemap: rnd(32) * 0x400, chars: rnd(8) * 0x1000 };
+      // Mode switches inside a mosaic block can differ (see SnesStage.ts): keep mosaic off.
+      writes.splice(at < 0 ? writes.length : at, 0, w);
+    }
+    ppu.mosaicSize = 1;
+    // P4: at least one switch into mode 5 or 6.
+    if (o.p4 && !writes.some((w) => w.target === 'mode' && w.mode >= 5)) {
+      const line = 20 + rnd(180),
+        at = writes.findIndex((w) => w.line > line);
+      writes.splice(at < 0 ? writes.length : at, 0, { line, target: 'mode', mode: 5 + rnd(2) });
+    }
+  }
   ppu.setHdma(writes);
 }
 
@@ -157,12 +184,12 @@ const NEW_RULES = [
   'backgroundLayers',
   'effects',
 ];
-function strict(con, name) {
+function strict(con, name, skip = []) {
   const stage = new Stage(con.width, con.height, checkOnly(STYLE_SNES_STRICT));
   stage.begin();
   drawSnesTo(con, stage);
   eq(
-    stage.violations.filter((v) => NEW_RULES.includes(v.rule)),
+    stage.violations.filter((v) => NEW_RULES.includes(v.rule) && !skip.includes(v.rule)),
     [],
     `${name}: STYLE_SNES_STRICT`,
   );
@@ -187,6 +214,51 @@ for (const [w, h] of [
     snes.spriteLimit = 60;
     compare(snes, `${w}x${h} case ${k}`);
   }
+}
+
+for (let k = 0; k < 16; k++) {
+  const snes = k < 12 ? new SnesConsole() : new SnesConsole({ width: 398, height: 240 });
+  randomize(snes, { mode: [0, 1, 3, 7][k & 3], p1: true });
+  snes.spriteLimit = [true, false, 7][k % 3];
+  compare(snes, `P1 case ${k}`);
+  // Direct color parts and HDMA layer switches use more maps (see SnesStage.ts).
+  strict(snes, `P1 ${k}`, ['backgroundLayers']);
+}
+
+// Fidelity P3: offset-per-tile (modes 2 and 4) as per-line planes; with p1 also HDMA mode
+// switches into and out of them, and direct color on mode 4.
+for (let k = 0; k < 12; k++) {
+  const snes = k < 10 ? new SnesConsole() : new SnesConsole({ width: 398, height: 240 });
+  randomize(snes, { mode: [2, 4][k & 1], p1: k >= 4, p3: true });
+  snes.spriteLimit = [true, false, 7][k % 3];
+  compare(snes, `P3 case ${k}`);
+}
+
+// Fidelity P4: modes 5 and 6 on a normal-width PPU (not hires), set directly and switched
+// in and out by HDMA 'mode' writes: they compose in half-pixels, so the Stage takes the
+// renderer's frame.
+for (let k = 0; k < 12; k++) {
+  const snes = new SnesConsole();
+  randomize(snes, { mode: k < 4 ? 5 + (k & 1) : [5, 6, 1, 0][k & 3], p1: k >= 4, p4: true });
+  snes.spriteLimit = [true, false, 7][k % 3];
+  ok(
+    snes.ppu.mode >= 5 || snes.ppu.hdma.some((w) => w.target === 'mode' && w.mode >= 5),
+    `P4 case ${k} uses mode 5 or 6`,
+  );
+  compare(snes, `P4 case ${k}`);
+  eq(snesStageDraw(snes).spriteFlags, snes.renderer.spriteFlags, `P4 case ${k}: flags`);
+}
+
+// Fidelity P2: the priority rotation (obj.firstSprite) and the hardware drop order, with
+// the per-line flags equal in both.
+for (let k = 0; k < 8; k++) {
+  const snes = new SnesConsole();
+  randomize(snes, { mode: [0, 1, 3, 7][k & 3], noHdma: true });
+  snes.ppu.obj.firstSprite = rnd(128);
+  snes.spriteDropOrder = k & 1 ? 'hardware' : 'rosie';
+  snes.spriteLimit = [true, 9][k >> 2];
+  compare(snes, `P2 case ${k}`);
+  eq(snesStageDraw(snes).spriteFlags, snes.renderer.spriteFlags, `P2 case ${k}: flags`);
 }
 
 // ---- hidden layers, caching, options, errors ----
