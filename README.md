@@ -605,6 +605,13 @@ slowed six times in Chrome's tools, about 13 ms, so slow phones are the first li
 For 2D games, `TileLayer2d` draws tile backgrounds and `GridMap` answers tile collision and
 lines of sight; following the player with the camera is the game's.
 
+Color cycling (water, lava, lights) changes a color table, not the texels. Textures may
+share one `clut` array: writing into it changes all of them. Through `PolyConsole`,
+`VramLayout` gives textures that share a table one place in video memory, and `gpu.write`
+to that row changes them all from the next primitive on.
+[`examples/poly-color-cycle.mjs`](examples/poly-color-cycle.mjs) does both and checks that
+they draw the same pixels.
+
 ## Where the line is
 
 The engine provides mechanisms. Each game supplies its own content and rules:

@@ -326,6 +326,10 @@ interlace: true })` (both fields woven into a picture 2 * height tall; `pixelAsp
   remainder. Controllers 7, 10, 11, 120, 121 and 123; the sustain pedal is left out.
   `readSeq` reads SEQ files (loop marks from controller 99 values 20 and 30; SEP files are
   not read). `tonePitch` and `toneVolume` are the integer arithmetic it uses.
+- `examples/poly-color-cycle.mjs`: color cycling with a shared color table, on the direct
+  path (one `clut` array) and through `PolyConsole` (one table place in VRAM, rewritten
+  with `gpu.write`); it checks that both draw the same pixels, and a synthetic suite runs
+  it.
 - poly: `readVab` reads VAB instrument files (header and body together or apart) into a
   `SpuBank` and its samples, named by `name(n)`: tones keep their key range, center key,
   fine tune, upward bend range and reverb flag; volume and pan combine the tone's, the
