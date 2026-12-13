@@ -1,6 +1,6 @@
 # 計劃：讓 `packages/nes` 更接近 NES
 
-狀態（2026-12-13）：F1–F3 完成（分支 `nes-fidelity-f1` 到 `f3`）。F3 的待決定照建議：palette 的 line write 不畫黑線。
+狀態（2026-12-13）：F1–F3 完成（分支 `nes-fidelity-f1` 到 `f3`）；F5 的合成器（`@rosie-engine/nes/apu`）完成，web 的 `PcmAudioSink` 進行中。F3 的待決定照建議：palette 的 line write 不畫黑線。
 
 相關計劃：`PLAN-limits.md`（可選的硬體限制，預設等於硬體）、`PLAN-nes-limits-demo.md`（Firefly Night，讓人看到限制）、`PLAN-render2d.md`（render2d 的 NES 翻譯要和 `PpuRenderer` 像素相同）。SNES 和 poly 各有一份同類的計劃。
 
@@ -263,6 +263,13 @@ type NesApuBank = {
 - web：`PcmAudioSink` 用假的 AudioContext 測排程，和 `ChipAudioSink` 的測試一樣。
 
 **分三塊做：**
+
+實作時的調整：
+
+- DMC 的資料改成照硬體的 `dmcMemory`（最多 16 KiB 的 sample 記憶體），register 2、3 選起點和長度，不另外用名稱對照表。
+- 時間鎖在 video frame 上：每幀固定 `samplesPerFrame` 個 sample（預設 800，名義 60 fps 時是 48000 Hz），每個 sample 是那一段 CPU cycle 的平均輸出。這樣每個位置的 sample 數固定，seek 和逐幀播放一定對得上。
+- 高通、低通濾波不放在合成器裡：輸出是晶片的原始值（0..32767），由播放端去掉直流（Web Audio 的 BiquadFilter），合成器保持純函式。
+- 音樂和效果音各用一顆晶片，混音後相加；非線性混音只在各自的晶片內，是近似。
 
 - F5a（1.5 週）：五個 channel、frame counter、mixer、`NesApuSynth.frame()`、測試。
 - F5b（1 週）：`scoreFromNotes`、keyframe seek、web 的 `PcmAudioSink`。

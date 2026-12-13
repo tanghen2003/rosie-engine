@@ -29,6 +29,17 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
   `PpuLineCursor`, and `nesSpriteLine` takes the line's registers. Changes in the middle of
   a line stay out of scope.
+- nes: the sound chip's waveforms in a new entry point, `@rosie-engine/nes/apu`
+  (`docs/PLAN-nes-fidelity.md` F5). `NesApuSynth` plays scores (`NesApuScore`: register
+  writes per video frame, with a loop) for the console's sound commands as 16-bit PCM:
+  `renderMusic`, `renderSfx`, `sfxFrames`, and `frame(state)` for one frame of any
+  `AudioCommandState` (`VirtualApu`). `Apu2A03` is the chip: two pulses (duty, envelope,
+  sweep and its muting), triangle (linear counter), noise (15-bit shift register, both
+  modes), DMC (delta samples from up to 16 KiB of sample memory), the 4- and 5-step frame
+  counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
+  locked to video frames (800 per frame by default); seeking replays from keyframes, so a
+  position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
+  from notes. Games that do not import the entry are unchanged.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,
