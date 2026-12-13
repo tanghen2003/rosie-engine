@@ -89,6 +89,17 @@ breaking changes are listed under **Breaking**.
 - `scripts/demo-media.mjs`: per-game `every` and `delay` for animations, and
   `--only=<game>`.
 
+**Changed**
+
+- snes: `SnesRenderer`, `VirtualSnesPpu` and `SnesStage` are split by step so the SNES
+  fidelity work (`docs/PLAN-snes-fidelity.md`) fits the file-length limits. No behaviour
+  change. New experimental modules: `SnesRegisters` (register types), `SnesOam`
+  (`packSnesSprites`), `SnesSpriteLine`, `SnesBgLine` (`snesBgLine`, `snesTileLine`,
+  `snesMode7Line`), `SnesLineRegs` (`snesLineRegs`, `applySnesHdma`), `SnesColorMath`
+  (`snesWindowLine`), and in `@rosie-engine/snes/render2d` `SnesStageRows` and
+  `SnesStageTiles`. Existing names keep their declarations; the API report lists some
+  under their new module.
+
 ## 0.15.0
 
 render2d: a general-purpose 2D renderer next to the virtual consoles. A game draws images,

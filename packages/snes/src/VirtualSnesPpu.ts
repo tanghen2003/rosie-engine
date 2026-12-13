@@ -38,6 +38,24 @@
 //   tall one Y has nine (`oamYHigh`) and wraps at 512 instead of 256. At 256x224 X is nine
 //   bits (-256..255) and Y eight, as on hardware.
 
+import {
+  BgMode,
+  mapEntries,
+  BgLayer,
+  newLayer,
+  OBJ_SIZES,
+  ObjRegs,
+  LAYER,
+  ColorMath,
+  Mode7Regs,
+  SnesSprite,
+  HdmaWrite,
+  WindowRegs,
+  newWindowRegs,
+  DEFAULT_WINDOW,
+} from './SnesRegisters.js';
+import { hideAll, highBitsFromImage, packSprites } from './SnesOam.js';
+
 const SNES_WIDTH = 256;
 const SNES_HEIGHT = 224;
 const SNES_MIN_WIDTH = 256;
@@ -48,152 +66,6 @@ const VRAM_WORDS = 0x8000;
 // One NTSC frame (the SNES runs at about 60.0988 Hz, like the NES).
 const SNES_NTSC_FRAME_MS = 1000 / 60.0988;
 const SNES_PAL_FRAME_MS = 1000 / 50.007;
-
-type BgMode = 0 | 1 | 3 | 7;
-// Tilemap size in 32x32-entry screens: 0 = 32x32, 1 = 64x32, 2 = 32x64, 3 = 64x64, and
-// (ROSIE extension, for wide pictures) 4 = 128x64. Screens are stored row by row.
-type MapSize = 0 | 1 | 2 | 3 | 4;
-// Map size in entries (columns, rows).
-function mapEntries(size: MapSize): [number, number] {
-  if (size === 4) return [128, 64];
-  return [size & 1 ? 64 : 32, size & 2 ? 64 : 32];
-}
-
-type BgLayer = {
-  // Word address of the tilemap (a multiple of 0x400) and of the tile data (of 0x1000).
-  tilemap: number;
-  mapSize: MapSize;
-  chars: number;
-  // 16x16 tiles: entry n draws tiles n, n+1, n+16, n+17.
-  bigTiles: boolean;
-  scrollX: number;
-  scrollY: number;
-  mosaic: boolean;
-};
-
-// Sprite size pairs (small/large), as the hardware's OBJ size select 0..5.
-const OBJ_SIZES = [
-  [8, 16],
-  [8, 32],
-  [8, 64],
-  [16, 32],
-  [16, 64],
-  [32, 64],
-] as const;
-type ObjSizeSelect = 0 | 1 | 2 | 3 | 4 | 5;
-
-type ObjRegs = {
-  // Word address of sprite tiles 0-255 (a multiple of 0x2000); tiles 256-511 start
-  // (gap + 1) * 0x1000 words after it.
-  chars: number;
-  gap: number;
-  size: ObjSizeSelect;
-};
-
-// Screen-layer bits for mainScreen, subScreen and colorMath.layers.
-const LAYER = { BG1: 1, BG2: 2, BG3: 4, BG4: 8, OBJ: 16, BACKDROP: 32 } as const;
-
-type ColorMath = {
-  // Layers whose pixels get math (LAYER bits). Sprites take part only with palettes 4-7.
-  layers: number;
-  subtract: boolean;
-  half: boolean;
-  // true: the other operand is the sub screen (fixed color where it is transparent);
-  // false: always the fixed color.
-  subScreen: boolean;
-};
-
-type Mode7Wrap = 'repeat' | 'clear' | 'tile0';
-type Mode7Regs = {
-  // Matrix in signed 8.8 fixed point (256 = 1.0), -32768..32767.
-  a: number;
-  b: number;
-  c: number;
-  d: number;
-  // Center of rotation and scroll, in plane pixels (signed 13-bit, like the hardware).
-  centerX: number;
-  centerY: number;
-  scrollX: number;
-  scrollY: number;
-  wrap: Mode7Wrap;
-  flipX: boolean;
-  flipY: boolean;
-};
-
-// A sprite as games think of it. x is -256..255 (wraps; -1024..1023 on a wide picture),
-// y 0..255 (top line, wraps; 0..511 on a tall picture, so -8 is 504).
-type SnesSprite = {
-  x: number;
-  y: number;
-  tile: number; // 0..511
-  palette?: number; // 0..7 → CGRAM 128 + palette * 16
-  priority?: number; // 0..3
-  hflip?: boolean;
-  vflip?: boolean;
-  large?: boolean;
-};
-
-// One window: pixels left..right (inclusive) are inside; left > right is an empty window.
-type WindowSpan = { left: number; right: number };
-// How a layer uses the windows: which ones apply (each optionally inverted) and how two
-// combine. A layer with neither window enabled is never masked.
-type WindowLogic = 'or' | 'and' | 'xor' | 'xnor';
-type LayerWindow = {
-  w1: boolean;
-  w1Invert: boolean;
-  w2: boolean;
-  w2Invert: boolean;
-  logic: WindowLogic;
-};
-// Where the color window forces black before math (`clip`) or turns math off (`prevent`).
-type ColorWindowMode = 'never' | 'outside' | 'inside' | 'always';
-type WindowRegs = {
-  // Window 1 and window 2.
-  spans: [WindowSpan, WindowSpan];
-  // BG1..BG4, OBJ, and the color window (index 5), in LAYER bit order.
-  layers: [LayerWindow, LayerWindow, LayerWindow, LayerWindow, LayerWindow, LayerWindow];
-  // LAYER bits (BG1..OBJ) hidden inside their window on the main / sub screen.
-  main: number;
-  sub: number;
-  clip: ColorWindowMode;
-  prevent: ColorWindowMode;
-};
-const newLayerWindow = (): LayerWindow => ({
-  w1: false,
-  w1Invert: false,
-  w2: false,
-  w2Invert: false,
-  logic: 'or',
-});
-const newWindowRegs = (): WindowRegs => ({
-  spans: [
-    { left: 1, right: 0 },
-    { left: 1, right: 0 },
-  ],
-  layers: [
-    newLayerWindow(),
-    newLayerWindow(),
-    newLayerWindow(),
-    newLayerWindow(),
-    newLayerWindow(),
-    newLayerWindow(),
-  ],
-  main: 0,
-  sub: 0,
-  clip: 'never',
-  prevent: 'never',
-});
-const DEFAULT_WINDOW = JSON.stringify(newWindowRegs());
-
-type HdmaWrite =
-  | { line: number; target: 'window'; window: 0 | 1; left: number; right: number }
-  | { line: number; target: 'scroll'; bg: 0 | 1 | 2 | 3; x: number; y: number }
-  | { line: number; target: 'fixedColor'; color: number }
-  | { line: number; target: 'brightness'; value: number }
-  | { line: number; target: 'mode7'; a: number; b: number; c: number; d: number }
-  | { line: number; target: 'cgram'; index: number; color: number }
-  | { line: number; target: 'mainScreen'; mask: number }
-  | { line: number; target: 'subScreen'; mask: number };
 
 type SnesPpuSnapshot = {
   vram: number[];
@@ -221,35 +93,6 @@ type SnesPpuSnapshot = {
   oamYHigh?: number[];
 };
 type VirtualSnesPpuOptions = { width?: number; height?: number };
-
-function newLayer(): BgLayer {
-  return {
-    tilemap: 0,
-    mapSize: 0,
-    chars: 0,
-    bigTiles: false,
-    scrollX: 0,
-    scrollY: 0,
-    mosaic: false,
-  };
-}
-
-// Unused sprites sit at x = -256, y = 224: outside the picture for every size and wrap.
-// On a wide picture their extra X bits are set too, so they stay at -256 and not +1792; on
-// a tall one Y is read as 480 (-32), still hidden by X.
-function hideAll(
-  oam: Uint8Array,
-  xHigh: Uint8Array,
-  yHigh: Uint8Array,
-  wide: boolean,
-  tall: boolean,
-) {
-  oam.fill(0);
-  for (let i = 0; i < 128; i++) oam[i * 4 + 1] = 0xe0;
-  oam.fill(0x55, 512);
-  xHigh.fill(wide ? 3 : 0);
-  yHigh.fill(tall ? 1 : 0);
-}
 
 function checkInt(v: number, lo: number, hi: number, what: string) {
   if (!Number.isInteger(v) || v < lo || v > hi) throw new RangeError(`${what} ${v}`);
@@ -313,7 +156,7 @@ class VirtualSnesPpu {
       );
     this.width = width;
     this.height = height;
-    hideAll(this.oam, this.oamXHigh, this.oamYHigh, this.wide, this.tall);
+    hideAll(this.oam, this.oamXHigh, this.oamYHigh, this);
   }
 
   // Wider than 256 / taller than 224: sprite X / Y have extra bits.
@@ -377,45 +220,14 @@ class VirtualSnesPpu {
   setOamBytes(bytes: ArrayLike<number>): void {
     if (bytes.length !== 544) throw new RangeError('OAM image must be 544 bytes');
     for (let i = 0; i < 544; i++) this.oam[i] = bytes[i]! & 0xff;
-    // The image holds nine X bits and eight Y bits. On a bigger picture every sprite keeps
-    // the place it would have at 256x224: X is sign-extended, and Y 224..255 (above the
-    // top, wrapping in) becomes 480..511.
-    for (let i = 0; i < 128; i++) {
-      const bit8 = (this.oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 1;
-      this.oamXHigh[i] = this.wide && bit8 ? 3 : 0;
-      this.oamYHigh[i] = this.tall && this.oam[i * 4 + 1]! >= SNES_HEIGHT ? 1 : 0;
-    }
+    // The image holds nine X bits and eight Y bits: see highBitsFromImage.
+    highBitsFromImage(this.oam, this.oamXHigh, this.oamYHigh, this, SNES_HEIGHT);
     this.revisions.oam++;
   }
 
   // OAM from sprites (first 128 used); the rest are moved below the picture.
   setSprites(sprites: readonly SnesSprite[]): void {
-    const oam = this.oam,
-      wide = this.wide,
-      tall = this.tall;
-    hideAll(oam, this.oamXHigh, this.oamYHigh, wide, tall);
-    const n = Math.min(128, sprites.length);
-    for (let i = 0; i < n; i++) {
-      const s = sprites[i]!;
-      const tile = s.tile & 0x1ff,
-        x = s.x & (wide ? 0x7ff : 0x1ff);
-      const palette = (s.palette ?? 0) & 7,
-        priority = (s.priority ?? 2) & 3;
-      oam[i * 4] = x & 0xff;
-      oam[i * 4 + 1] = s.y & 0xff;
-      oam[i * 4 + 2] = tile & 0xff;
-      oam[i * 4 + 3] =
-        (tile >> 8) |
-        (palette << 1) |
-        (priority << 4) |
-        (s.hflip ? 0x40 : 0) |
-        (s.vflip ? 0x80 : 0);
-      this.oamXHigh[i] = wide ? x >> 9 : 0;
-      this.oamYHigh[i] = tall ? (s.y >> 8) & 1 : 0;
-      const hi = ((x >> 8) & 1) | (s.large ? 2 : 0),
-        shift = (i & 3) * 2;
-      oam[512 + (i >> 2)] = (oam[512 + (i >> 2)]! & ~(3 << shift)) | (hi << shift);
-    }
+    packSprites(this.oam, this.oamXHigh, this.oamYHigh, this, sprites);
     this.revisions.oam++;
   }
 
@@ -552,6 +364,11 @@ export {
   SNES_NTSC_FRAME_MS,
   SNES_PAL_FRAME_MS,
   VRAM_WORDS,
+  SnesPpuSnapshot,
+  VirtualSnesPpuOptions,
+  VirtualSnesPpu,
+};
+export {
   BgMode,
   MapSize,
   mapEntries,
@@ -570,7 +387,4 @@ export {
   LayerWindow,
   ColorWindowMode,
   WindowRegs,
-  SnesPpuSnapshot,
-  VirtualSnesPpuOptions,
-  VirtualSnesPpu,
-};
+} from './SnesRegisters.js';
