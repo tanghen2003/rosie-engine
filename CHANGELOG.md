@@ -68,6 +68,12 @@ breaking changes are listed under **Breaking**.
   dither, which change the picture but never the game) and a sound card that plays notes
   and a test tune through `@rosie-engine/poly/audio` with Web Audio. README: what poly
   models of the era and what it leaves out; `docs/media/harbor-night-vram.png`.
+- poly table divide (F8): `RendererOptions.divide: 'exact' | 'table'` (default
+  `'exact'`, every picture as before) and `divideTable` / `DIVIDE_MAX`: the perspective
+  divide by a reciprocal table refined twice, as the era's geometry coprocessor did it,
+  within two units of the exact 1.16 quotient and saturating just under 2.0 when a point
+  is nearer than half the focal length. Harbor Night's panel has the switch. Tests:
+  `tests/synthetic/poly-divide.test.mjs`.
 
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`
