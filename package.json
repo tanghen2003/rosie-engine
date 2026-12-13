@@ -8,6 +8,7 @@
     "clean": "tsc -b --clean",
     "test": "tsc -b && node tests/run.mjs --games && node scripts/api-report.mjs --check",
     "test:fast": "tsc -b && node tests/run.mjs --games --fast && node scripts/api-report.mjs --check",
+    "test:browsers": "tsc -b && node tests/browsers/run.mjs",
     "api": "tsc -b && node scripts/api-report.mjs",
     "lint": "tsc -b && eslint packages games/*/src demos/*/src",
     "bench": "tsc -b && node bench/run.mjs",
@@ -34,6 +35,7 @@
     "c8": "^10.1.3",
     "esbuild": "^0.25.12",
     "eslint": "^9.39.5",
+    "playwright": "^1.66.0",
     "prettier": "^3.10.2",
     "typescript": "5.8.3",
     "typescript-eslint": "^8.75.0"

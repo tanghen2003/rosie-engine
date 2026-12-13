@@ -1,4 +1,5 @@
 // Public API of @rosie-engine/nes. Import from the package name, not from internal files.
+export * from './ChrBanks.js';
 export * from './ChrTileAtlas.js';
 export * from './ChrTiles.js';
 export * from './GraphicsPrimitives.js';
@@ -6,16 +7,19 @@ export * from './NametableMemory.js';
 export * from './NesChrRam.js';
 export * from './NesConsole.js';
 export * from './NesController.js';
+export * from './NesEmphasis.js';
 export * from './NesFrameClock.js';
 export * from './NesNametableLayout.js';
 export * from './NesOamBuilder.js';
 export * from './NesObservation.js';
 export * from './NesPaletteRam.js';
+export * from './NesSpriteEval.js';
 export * from './NesSpriteRaster.js';
 export * from './NesVramQueue.js';
 export * from './OamMemory.js';
 export * from './PaletteSetup.js';
 export * from './PpuDebugViews.js';
+export * from './PpuLineWrites.js';
 export * from './PpuRenderer.js';
 export * from './SheetRenderer.js';
 export * from './SpriteAtlas.js';

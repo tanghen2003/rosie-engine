@@ -6,11 +6,15 @@
 //   node scripts/demo-media.mjs --survey   write a contact sheet per game to dist-media/,
 //                                          to choose the frames below
 //   --only=<game>                          one game only, e.g. --only=firefly-night
+//   node scripts/demo-media.mjs --wav      write dist-media/firefly-night-synth.wav: Firefly
+//                                          Night's golden tape heard through the sound chip
+//                                          synth (@rosie-engine/nes/apu), nothing else
 // Firefly Night also gets firefly-night-edge-*.png: the edge errors of a 30-row and a
 // 32-column plane beside the same frame with four-screen VRAM.
 import fs from 'node:fs';
 import { GameHarness, decodeTape } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
+import { NesApuPcm, NesApuSynth } from '@rosie-engine/nes/apu';
 import { SnesConsole } from '@rosie-engine/snes';
 import { Stage } from '@rosie-engine/render2d';
 import { STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
@@ -28,7 +32,7 @@ import { createBot as harborBot } from '../demos/harbor-night/test/bot.mjs';
 import { createBot as lanternBot } from '../demos/lantern-duel/test/bot.mjs';
 import { createBot as cinderBot } from '../demos/cinder-tide/test/bot.mjs';
 import { botInputs as moonlitInputs } from '../demos/moonlit-gallery/test/bot.mjs';
-import { encodeApng, encodePng } from './media/encode.mjs';
+import { encodeApng, encodePng, encodeWav } from './media/encode.mjs';
 
 const root = new URL('../', import.meta.url);
 const golden = (game) =>
@@ -233,6 +237,41 @@ function edgeComparison() {
     );
     console.log(`firefly-night-edge-${k.name}: frame ${b.frame}, ${b.apart} pixels differ`);
   });
+}
+
+// Firefly Night's golden tape through the sound chip synth, the page's way: each frame's
+// sound commands (the console's VirtualApu) go to NesApuPcm, which renders that frame's
+// samples with its DC blocker.
+function fireflyWav() {
+  const def = GAMES['firefly-night'],
+    out = def.output();
+  const h = new GameHarness(def.game, out, def.seed());
+  const input = def.input();
+  const synth = new NesApuSynth(firefly.synthBank());
+  const pcm = new NesApuPcm(synth),
+    n = synth.samplesPerFrame;
+  const samples = new Int16Array(def.frames * n),
+    right = new Int16Array(n);
+  let sfx = '';
+  for (let f = 0; f < def.frames; f++) {
+    h.advance(input(h.state, f));
+    const a = out.apu,
+      m = a.music;
+    pcm.setMutedChannels(a.mutedChannels);
+    pcm.seekMusic(m?.playing ? m.track : null, m?.playing ? m.position : 0);
+    const key = a.sfx ? `${a.sfx.id}@${a.sfx.end}` : '';
+    if (key !== sfx) pcm.startSfx(a.sfx?.id ?? null, a.sfx ? a.sfx.end - a.frame : 0);
+    sfx = key;
+    pcm.render(samples.subarray(f * n, (f + 1) * n), right, n);
+  }
+  const dir = new URL('dist-media/', root);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(new URL('firefly-night-synth.wav', dir), encodeWav(samples, synth.sampleRate));
+  console.log(`firefly-night-synth.wav: ${def.frames} frames, ${synth.sampleRate} Hz`);
+}
+if (process.argv.includes('--wav')) {
+  fireflyWav();
+  process.exit(0);
 }
 
 const survey = process.argv.includes('--survey');
