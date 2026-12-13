@@ -17,7 +17,9 @@
 // Writes in the middle of a line are not modelled: they need the PPU's dot timing.
 // The writes do not change the PPU's own mask, control and palette: those are the state at
 // the top of the frame.
-import type { PpuControl, PpuMask } from './VirtualPpu.js';
+// A PPU takes line writes only with the option `lineWrites: NES_LINE_WRITES`, so the check
+// and the cursor below are bundled only by games that use them.
+import { PpuControl, PpuMask, paletteCell } from './VirtualPpu.js';
 import type { ChrBanks } from './ChrBanks.js';
 
 type PpuLineWrite =
@@ -50,13 +52,6 @@ const FIELDS: Record<string, Record<string, number>> = {
   palette: { index: 31, value: 63 },
   chrBank: { slot: 7, bank: 0xffff },
 };
-
-// Palette RAM cell of a palette address or index: 32 cells repeating, and 0x10, 0x14, 0x18,
-// 0x1C are the same cells as 0x00, 0x04, 0x08, 0x0C.
-function paletteCell(index: number): number {
-  const i = index & 31;
-  return (i & 0x13) === 0x10 ? i & 0x0f : i;
-}
 
 // A checked copy of one write.
 function checkWrite(w: PpuLineWrite, at: string): PpuLineWrite {
@@ -170,4 +165,22 @@ class PpuLineCursor {
   }
 }
 
-export { PpuLineWrite, LineRegsSource, checkLineWrites, paletteCell, PpuLineCursor };
+// What the VirtualPpu option `lineWrites` takes: the check of a list and the cursor the
+// renderers walk the lines with.
+type LineWriteSupport = {
+  check(writes: readonly PpuLineWrite[], height: number, banks: ChrBanks | null): PpuLineWrite[];
+  cursor(): PpuLineCursor;
+};
+const NES_LINE_WRITES: LineWriteSupport = {
+  check: checkLineWrites,
+  cursor: () => new PpuLineCursor(),
+};
+
+export {
+  PpuLineWrite,
+  LineRegsSource,
+  LineWriteSupport,
+  NES_LINE_WRITES,
+  checkLineWrites,
+  PpuLineCursor,
+};

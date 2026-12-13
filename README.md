@@ -383,10 +383,10 @@ planned to drop them in 2.0.
 | Testing         | `observeNesConsole`: one golden observation per frame (pixel hash, events, music, effect)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Sprite-0 hit is reported after each render (`renderer.sprite0Hit`: where sprite 0 first met the
-background), for ports that place a split there. So is the sprite overflow flag
-(`spriteOverflow`: the first line where the hardware sets it, with its evaluation bug that
-reads tile, attribute or X bytes as Y; `nesSpriteOverflow(ppu, 'ideal')` gives the bug-free
-line).
+background), for ports that place a split there. The sprite overflow flag is computed when
+asked: `nesSpriteOverflow(ppu)` gives the first line where the hardware sets it, with its
+evaluation bug that reads tile, attribute or X bytes as Y (`'ideal'` gives the bug-free
+line), so games that never read it do not bundle it.
 
 The mask's greyscale and colour emphasis bits (`mask.greyscale`, `mask.emphasis`) change
 every colour, backdrop included. The system palette may hold 64 colours (the emphasis sets
@@ -394,10 +394,12 @@ are then derived, an approximation) or 512 (eight measured sets, used as they ar
 
 Mid-frame register changes are plain data from the start of a line, as games make them in
 the horizontal blank: scroll through `setScrollSplits`, and mask, pattern tables and palette
-through `setLineWrites` (the same shape as the SNES's `setHdma`, kept in snapshots). In
-render2d, colour line writes (palette, greyscale, emphasis) become `paletteLines`, which
-`STYLE_NES_STRICT` reports, so such a frame is outside STRICT; layer, clipping and pattern
-table writes stay inside it.
+through `setLineWrites` (the same shape as the SNES's `setHdma`, kept in snapshots). A PPU
+takes them with the option `lineWrites: NES_LINE_WRITES`
+(`new NesConsole(palette, 'vertical', { lineWrites: NES_LINE_WRITES })`), so games without
+them do not bundle their check and cursor. In render2d, colour line writes (palette,
+greyscale, emphasis) become `paletteLines`, which `STYLE_NES_STRICT` reports, so such a
+frame is outside STRICT; layer, clipping and pattern table writes stay inside it.
 
 A CHR ROM larger than the 8 KiB of pattern tables can be switched in banks of 1, 2, 4 or 8
 KiB (`new NesConsole(palette, 'vertical', { chr: new ChrBanks({ rom, bankSize }) })`, `setChrBank`, and

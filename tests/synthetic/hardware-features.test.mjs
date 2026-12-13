@@ -10,7 +10,6 @@ import {
   rgb15,
 } from '@rosie-engine/snes';
 import { VirtualPpu, PpuRenderer, NesConsole, nesSpriteOverflow } from '@rosie-engine/nes';
-import { useNesRender2d } from '@rosie-engine/nes/render2d';
 
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
@@ -240,27 +239,20 @@ function nesScene() {
   tall.setOamEntries(at(300, 9));
   eq(both(tall), [301, 301], 'tall: 9 on a line');
 
-  // The renderers report the same line, with any spriteLimit.
+  // Random OAM bytes: the bug sets the flag on some frames and not on others. The
+  // renderers do not compute it (games call nesSpriteOverflow when they want it).
   const system = Array.from({ length: 64 }, (_, i) => [i * 4, i * 2, 255 - i * 4]);
-  const own = new NesConsole(system),
-    staged = new NesConsole(system);
-  useNesRender2d(staged);
+  const own = new NesConsole(system);
   let seed = 7;
   const rnd = (n) => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) % n;
   let set = 0;
   for (let k = 0; k < 120; k++) {
     const bytes = Array.from({ length: 256 }, (_, i) => (i % 4 === 0 ? 40 + rnd(120) : rnd(256)));
-    for (const c of [own, staged]) {
-      c.ppu.setOamBytes(bytes);
-      c.spriteLimit = k % 2 === 0;
-      c.render();
-    }
-    eq(own.spriteOverflow, nesSpriteOverflow(own.ppu), 'console = nesSpriteOverflow');
-    // Both call nesSpriteOverflow: this checks that drawNesTo sets the console's field.
-    eq(staged.spriteOverflow, own.spriteOverflow, 'drawNesTo sets spriteOverflow');
-    eq(own.renderer.spriteOverflow, own.spriteOverflow, 'renderer = console');
-    if (own.spriteOverflow !== null) set++;
+    own.ppu.setOamBytes(bytes);
+    own.render();
+    if (nesSpriteOverflow(own.ppu) !== null) set++;
   }
+  eq('spriteOverflow' in own, false, 'not a console field');
   ok(set > 10 && set < 120, `some frames overflow, some do not (${set})`);
 }
 

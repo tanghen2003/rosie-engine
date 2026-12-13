@@ -16,7 +16,7 @@
 // sprites in front base + 1.
 import { Stage, IndexedImage, Palette, rgba, paletteLines } from '@rosie-engine/render2d';
 import { VirtualPpu } from './VirtualPpu.js';
-import { PpuLineCursor } from './PpuLineWrites.js';
+import type { PpuLineCursor } from './PpuLineWrites.js';
 import { maskedColor } from './NesEmphasis.js';
 import {
   PpuRenderOptions,
@@ -33,7 +33,7 @@ type ColorChange = { line: number; index: number; color: number };
 
 class NesLineDraw {
   private images: { bg: IndexedImage; front: IndexedImage; behind: IndexedImage } | null = null;
-  private readonly regs = new PpuLineCursor();
+  private cursor: PpuLineCursor | null = null;
   private readonly sprites = newSpriteLine();
   private readonly colors = new Uint32Array(32);
   droppedSprites = 0;
@@ -52,7 +52,7 @@ class NesLineDraw {
     const im = this.imagesFor(W, H);
     this.droppedSprites = 0;
     this.sprite0Hit = null;
-    const regs = this.regs.start(ppu);
+    const regs = (this.cursor ??= ppu.newLineCursor()!).start(ppu);
     const changes: ColorChange[] = [];
     this.colorsAt(0, regs, system, changes);
     const palette = new Palette(this.colors);

@@ -11,6 +11,7 @@ import {
   maskedColor,
   withEmphasis,
   EMPHASIS_ATTENUATION,
+  NES_LINE_WRITES,
 } from '@rosie-engine/nes';
 import { useNesRender2d } from '@rosie-engine/nes/render2d';
 import { nesSpriteOverflow } from '@rosie-engine/nes';
@@ -18,6 +19,8 @@ import { nesSpriteOverflow } from '@rosie-engine/nes';
 let checks = 0;
 const eq = (a, b, m) => (assert.deepEqual(a, b, m), checks++);
 const throws = (f, re, m) => (assert.throws(f, re, m), checks++);
+// The PPU option that turns line writes on.
+const LW = { lineWrites: NES_LINE_WRITES };
 const ok = (c, m) => (assert.ok(c, m), checks++);
 
 const system = Array.from({ length: 64 }, (_, i) => [i * 4, i * 2, 255 - i * 4]);
@@ -146,7 +149,7 @@ function lineScene(c) {
   ppu.setOamEntries([{ x: 100, y: 99, tile: 2, attr: 0, slot: 0 }]); // lines 100-107
 }
 {
-  const c = new NesConsole(system);
+  const c = new NesConsole(system, 'vertical', LW);
   lineScene(c);
   const indices = new Uint8Array(256 * 240);
   const at = (x, y) => indices[y * 256 + x];
@@ -202,7 +205,7 @@ function lineScene(c) {
   // Snapshots: only when there are writes; old snapshots have none.
   const s = JSON.parse(JSON.stringify(c.snapshot()));
   eq(s.ppu.lineWrites.length, 2);
-  const d = new NesConsole(system);
+  const d = new NesConsole(system, 'vertical', LW);
   d.restore(s);
   eq(fnv32(d.render()), fnv32(c.render()), 'restored picture');
   eq(d.ppu.lineWrites, c.ppu.lineWrites);
@@ -210,12 +213,24 @@ function lineScene(c) {
   eq(d.ppu.lineWrites, [], 'an old snapshot clears them');
   c.ppu.setLineWrites([]);
   eq('lineWrites' in c.snapshot().ppu, false, 'no writes, no field');
+
+  // Without the lineWrites option a PPU refuses them (so the code is not bundled).
+  const plain = new NesConsole(system);
+  plain.ppu.write(0x3f00, [0x21, 0x22]);
+  plain.ppu.setScroll(40, 8);
+  const before = JSON.stringify(plain.snapshot());
+  throws(() => plain.ppu.setLineWrites(s.ppu.lineWrites), /lineWrites: NES_LINE_WRITES/);
+  throws(() => plain.restore(s), /lineWrites: NES_LINE_WRITES/, 'nor a snapshot with some');
+  eq(JSON.stringify(plain.snapshot()), before, 'the refused restore changed nothing');
+  plain.ppu.setLineWrites([]);
+  eq(plain.ppu.lineWrites, [], 'clearing needs no option');
+  eq(plain.ppu.newLineCursor(), null);
 }
 
 // Line writes in render2d, and the overflow flag follows each line's mask.
 {
-  const a = new NesConsole(system),
-    b = new NesConsole(system);
+  const a = new NesConsole(system, 'vertical', LW),
+    b = new NesConsole(system, 'vertical', LW);
   useNesRender2d(b);
   for (const c of [a, b]) {
     lineScene(c);
@@ -229,7 +244,7 @@ function lineScene(c) {
   eq(fnv32(b.render()), fnv32(a.render()), 'render2d = PpuRenderer');
   eq(b.sprite0Hit, a.sprite0Hit);
   ok(a.sprite0Hit !== null, 'sprite 0 hits');
-  const ppu = new VirtualPpu();
+  const ppu = new VirtualPpu('vertical', LW);
   ppu.setOamEntries(
     Array.from({ length: 9 }, (_, i) => ({ x: i, y: 50, tile: 0, attr: 0, slot: i })),
   );
@@ -255,7 +270,10 @@ function lineScene(c) {
 // A 32 KiB ROM in 1 KiB banks: every tile row of bank b is the byte b (colour 1 pixels).
 const rom = Uint8Array.from({ length: 32768 }, (_, i) => ((i & 15) < 8 ? i >> 10 : 0));
 {
-  const c = new NesConsole(system, 'vertical', { chr: new ChrBanks({ rom, bankSize: 1024 }) });
+  const c = new NesConsole(system, 'vertical', {
+    chr: new ChrBanks({ rom, bankSize: 1024 }),
+    ...LW,
+  });
   const ppu = c.ppu;
   eq(Array.from(ppu.chrBanks.banks), [0, 1, 2, 3, 4, 5, 6, 7], 'banks 0..7 at first');
   eq([ppu.read(0x0000), ppu.read(0x0400), ppu.read(0x1c00)], [0, 1, 7]);
@@ -310,12 +328,18 @@ const rom = Uint8Array.from({ length: 32768 }, (_, i) => ((i & 15) < 8 ? i >> 10
   );
   throws(() => ppu.setLineWrites([{ line: 32, target: 'chrBank', slot: 0 }]), /both fields/);
   throws(
-    () => new VirtualPpu().setLineWrites([{ line: 32, target: 'chrBank', slot: 0, bank: 1 }]),
+    () =>
+      new VirtualPpu('vertical', LW).setLineWrites([
+        { line: 32, target: 'chrBank', slot: 0, bank: 1 },
+      ]),
     /chrBank needs a CHR ROM/,
   );
 
   // render2d draws the same.
-  const d = new NesConsole(system, 'vertical', { chr: new ChrBanks({ rom, bankSize: 1024 }) });
+  const d = new NesConsole(system, 'vertical', {
+    chr: new ChrBanks({ rom, bankSize: 1024 }),
+    ...LW,
+  });
   useNesRender2d(d);
   d.restore(c.snapshot());
   d.ppu.setOamEntries([{ x: 40, y: 20, tile: 1, attr: 0, slot: 0 }]);

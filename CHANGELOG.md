@@ -10,9 +10,10 @@ breaking changes are listed under **Breaking**.
 - nes: the sprite overflow flag (`docs/PLAN-nes-fidelity.md` F1). `nesSpriteOverflow(ppu,
 model?)` gives the first line on which the PPU's sprite evaluation sets it: `'hardware'`
   (the default) reproduces the evaluation bug that reads tile, attribute and X bytes as Y
-  after 8 sprites are found, `'ideal'` the first line with more than 8. `PpuRenderer`,
-  `NesConsole` and `drawNesTo` report it after each render as `spriteOverflow`, always
-  against the hardware's 8 per line whatever `spriteLimit` is. Not part of snapshots.
+  after 8 sprites are found, `'ideal'` the first line with more than 8. Always against the
+  hardware's 8 per line, whatever `spriteLimit` a renderer draws with. Computed when called
+  (call it after a render), not by the renderers, so games that never read it do not bundle
+  it. Not part of snapshots.
 - nes: greyscale and colour emphasis (`docs/PLAN-nes-fidelity.md` F2). `PpuMask` takes
   optional `greyscale` (colour index & 0x30) and `emphasis` (0..7: red, green, blue);
   `PpuRenderer` and `drawNesTo` draw them, backdrop included. The system palette may now
@@ -23,11 +24,14 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
 - nes: line writes (`docs/PLAN-nes-fidelity.md` F3). `VirtualPpu.setLineWrites` takes
   `PpuLineWrite`s, plain data like the SNES's HDMA: `mask` (any mask field), `control`
   (background or sprite pattern table) and `palette` (one palette RAM cell), each from the
-  start of its line to the end of the frame. `PpuRenderer` draws them; `drawNesTo` picks a
+  start of its line to the end of the frame. A PPU takes them only with the option
+  `lineWrites: NES_LINE_WRITES` (otherwise it refuses them, and snapshots holding some), so
+  games without them do not bundle the check and the cursor. `PpuRenderer` draws them; `drawNesTo` picks a
   frame with line writes line by line (colour changes as `paletteLines`, which
   `STYLE_NES_STRICT` reports). The overflow flag for a line follows the mask of the line before (when it is evaluated). Snapshots hold
   `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
-  `PpuLineCursor`, and `nesSpriteLine` takes the line's registers. Changes in the middle of
+  `PpuLineCursor` (`VirtualPpu.newLineCursor`), and `nesSpriteLine` takes the line's
+  registers. Changes in the middle of
   a line stay out of scope.
 - nes: the sound chip's waveforms in a new entry point, `@rosie-engine/nes/apu`
   (`docs/PLAN-nes-fidelity.md` F5). `NesApuSynth` plays scores (`NesApuScore`: register
