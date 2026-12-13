@@ -13,6 +13,13 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   after 8 sprites are found, `'ideal'` the first line with more than 8. `PpuRenderer`,
   `NesConsole` and `drawNesTo` report it after each render as `spriteOverflow`, always
   against the hardware's 8 per line whatever `spriteLimit` is. Not part of snapshots.
+- nes: greyscale and colour emphasis (`docs/PLAN-nes-fidelity.md` F2). `PpuMask` takes
+  optional `greyscale` (colour index & 0x30) and `emphasis` (0..7: red, green, blue);
+  `PpuRenderer` and `drawNesTo` draw them, backdrop included. The system palette may now
+  hold 512 colours (eight emphasis sets); with 64 the sets are derived
+  (`EMPHASIS_ATTENUATION`). New: `maskedIndex`, `maskedColor`, `withEmphasis`. Snapshots
+  hold the two fields only when on, so existing snapshots and their hashes do not change;
+  `tests/synthetic/nes-fidelity.test.mjs` pins them.
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
   (`Object3D`, `Group`, `Mesh` with a material), geometry builders (`boxGeometry`,

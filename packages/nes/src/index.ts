@@ -6,6 +6,7 @@ export * from './NametableMemory.js';
 export * from './NesChrRam.js';
 export * from './NesConsole.js';
 export * from './NesController.js';
+export * from './NesEmphasis.js';
 export * from './NesFrameClock.js';
 export * from './NesNametableLayout.js';
 export * from './NesOamBuilder.js';

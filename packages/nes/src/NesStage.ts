@@ -18,7 +18,8 @@
 //   a sprite in front that it overlaps. Otherwise: picked line by line as the PPU does
 //   (nesSpriteLine) into two IndexedImages the size of the picture, one in front of the
 //   background and one behind it.
-// - Colours: one Palette of the 32 palette RAM entries through the system palette.
+// - Colours: one Palette of the 32 palette RAM entries through the system palette, with the
+//   mask's greyscale and emphasis (maskedColor).
 // - Sprite-0 hit: found while picking sprites, against the background's own pixels (the
 //   same tiles and scroll the tilemap draws), with PpuRenderer's rules; in sprite0Hit.
 // - Sprite overflow flag: nesSpriteOverflow, as PpuRenderer; in spriteOverflow.
@@ -38,6 +39,7 @@ import {
 import { VirtualPpu } from './VirtualPpu.js';
 import { chrTileset, tileFrame } from './NesAssets.js';
 import { nesSpriteOverflow } from './NesSpriteEval.js';
+import { maskedColor } from './NesEmphasis.js';
 import {
   PpuRenderOptions,
   newSpriteLine,
@@ -95,7 +97,7 @@ class NesStageDraw {
     stage.view();
     stage.clip();
     for (let i = 0; i < 32; i++) {
-      const c = system[ppu.palette[i]! & 0x3f]!,
+      const c = maskedColor(system, ppu.palette[i]!, ppu.mask),
         v = rgba(c[0]!, c[1]!, c[2]!);
       if (this.palette.get(i) !== v) this.palette.set(i, v);
     }
