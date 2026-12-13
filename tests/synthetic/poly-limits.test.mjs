@@ -346,6 +346,21 @@ eq(POLY_LIMITS_HARDWARE.primitives.mode, 'check');
   const want = new Framebuffer15(64, 64);
   triangle(want, 'flat', { ...v(0, 0), r: 255 }, v(10, 0), v(0, 10));
   eq(hash(fb), hash(want));
+  // A turned sprite is two triangles: with budget for only one, neither is drawn (half a
+  // sprite would show a seam), and both count.
+  const half = new Framebuffer15(64, 64);
+  const one = frame({ primitives: { mode: 'enforce', limit: 1 } }, half, (f) =>
+    transformSprite(f, tex, 30, 30),
+  );
+  eq([one.meter.primitives, one.meter.dropped], [2, 1]);
+  eq(hash(half), hash(new Framebuffer15(64, 64)));
+  // A clear past the budget is not drawn either.
+  const late = new Framebuffer15(8, 8);
+  frame({ primitives: { mode: 'enforce', limit: 1 } }, late, (f) => {
+    triangle(f, 'flat', { ...v(0, 0), r: 255 }, v(8, 0), v(0, 8));
+    f.clear(0x7fff);
+  });
+  ok(late.pixels[0] !== 0x7fff && late.pixels[63] === 0);
 }
 
 // --- the hardware quad split ---

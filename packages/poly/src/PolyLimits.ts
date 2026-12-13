@@ -2,7 +2,9 @@
 // 'check' only reports. Three may also 'enforce', while the check is on: primitives (those
 // past the budget are not drawn, the last ones first, as if the frame ran out of time),
 // polygonSize (larger triangles are not drawn, as the hardware skipped them) and
-// screenRange (corners are clamped into the range, as the geometry unit saturated them).
+// screenRange (triangle corners are clamped into the range, as the geometry unit saturated
+// them; sprites, lines and rectangles out of range are only reported, since the hardware
+// took their positions as they were).
 // Every limit is optional. POLY_LIMITS_STRICT has all of them at the hardware's values, in
 // mode 'check'; POLY_LIMITS_HARDWARE is the same with polygonSize and screenRange enforced
 // (the hardware's own behaviour); POLY_LIMITS_LOOSE has only the budgets.
