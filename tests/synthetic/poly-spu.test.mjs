@@ -308,73 +308,117 @@ function run(frames, interpolation, from = null, reverb = true) {
 
 // --- SpuPcmSource: the mixer pulled as core's PcmSource ---
 {
-  // Two units with the same sounds: `live` is the game's, `twin` mixes directly.
-  const unit = () => {
+  // Units with the same sounds: `live` is the game's, `twin` is mixed directly.
+  const unit = (reverb = true) => {
     const spu = new VirtualSpu();
     spu.load('hum', flat(2, 4096, true));
     spu.load('blip', flat(30, 6000));
-    spu.setReverb({ bytes: 8192, feedback: 60, mix: 40 });
+    if (reverb) spu.setReverb({ bytes: 8192, feedback: 60, mix: 40 });
     return spu;
   };
-  const live = unit(),
-    twin = unit(),
-    mixer = new SpuMixer(twin),
-    src = new SpuPcmSource(live);
-  eq(src.sampleRate, 44100);
+  const pull = (src, frames) => {
+    const n = 735 * frames,
+      l = new Int16Array(n),
+      r = new Int16Array(n);
+    src.render(l, r, n);
+    return [l, r];
+  };
+  const left = (m) => Array.from({ length: m.length / 2 }, (_, i) => m[2 * i]);
+  const silent = (a) => a.every((v) => v === 0);
+
   // In step with the game, in chunks that do not line up with frames: the same samples.
-  const L = new Int16Array(500),
-    R = new Int16Array(500),
-    got = [],
-    want = [];
-  for (const spu of [live, twin]) spu.play('hum', { reverb: true, volume: [100, 60] });
-  src.seekMusic(null, 0);
-  let pulled = 0;
-  for (let f = 0; f < 12; f++) {
-    if (f === 4) for (const spu of [live, twin]) spu.play('blip', { pitch: 5000 });
-    const m = mixer.mix();
-    for (let i = 0; i < m.length; i += 2) want.push(m[i], m[i + 1]);
-    while (pulled < (f + 1) * 735) {
-      const n = Math.min(500, (f + 1) * 735 - pulled);
-      src.render(L, R, n);
-      for (let i = 0; i < n; i++) got.push(L[i], R[i]);
-      pulled += n;
+  {
+    const live = unit(),
+      twin = unit(),
+      mixer = new SpuMixer(twin),
+      src = new SpuPcmSource(live);
+    eq(src.sampleRate, 44100);
+    const L = new Int16Array(500),
+      R = new Int16Array(500),
+      got = [],
+      want = [];
+    for (const spu of [live, twin]) spu.play('hum', { reverb: true, volume: [100, 60] });
+    let pulled = 0;
+    for (let f = 0; f < 12; f++) {
+      if (f === 4) for (const spu of [live, twin]) spu.play('blip', { pitch: 5000 });
+      const m = mixer.mix();
+      for (let i = 0; i < m.length; i += 2) want.push(m[i], m[i + 1]);
+      while (pulled < (f + 1) * 735) {
+        const n = Math.min(500, (f + 1) * 735 - pulled);
+        src.render(L, R, n);
+        for (let i = 0; i < n; i++) got.push(L[i], R[i]);
+        pulled += n;
+      }
+      for (const spu of [live, twin]) spu.tick();
     }
-    for (const spu of [live, twin]) spu.tick();
+    ok(got.length === want.length && got.every((v, i) => v === want[i]), 'pulled = mixed');
+    ok(want.some((v) => v !== 0));
   }
-  ok(got.length === want.length && got.every((v, i) => v === want[i]), 'pulled = mixed');
-  ok(want.some((v) => v !== 0));
-  // Playback never changes the game's unit.
-  const at12 = JSON.stringify(live.snapshot());
-  // Ahead of the game: the looping voice carries on from the last state.
-  const ahead = new Int16Array(735 * 3);
-  src.render(ahead, new Int16Array(735 * 3), 735 * 3);
-  ok(
-    ahead.slice(735 * 2).some((v) => v !== 0),
-    'the hum goes on past the game',
-  );
-  eq(live.frame, 12, 'the game unit is not ticked');
-  // Muted voices are silent; a seek starts from the live state with the reverb empty.
-  const mute = new SpuPcmSource(live);
-  mute.setMutedChannels(1);
-  mute.startSfx('anything', 10); // nothing to do: sounds are voices
-  mute.seekMusic('x', 12);
-  const ml = new Int16Array(735);
-  mute.render(ml, new Int16Array(735), 735);
-  const fresh = new SpuMixer(live).mix();
-  ok(
-    Array.from(ml).some((v, i) => v !== fresh[2 * i]),
-    'voice 0 muted',
-  );
-  const dry = new SpuPcmSource(live);
-  dry.seekMusic(null, 12);
-  const dl = new Int16Array(735);
-  dry.render(dl, new Int16Array(735), 735);
-  eq(
-    Array.from(dl),
-    Array.from({ length: 735 }, (_, i) => fresh[2 * i]),
-    'after a seek: an empty reverb',
-  );
-  eq(JSON.stringify(live.snapshot()), at12, 'playback never changes the game unit');
+
+  // Ahead of the game (as a sink is): a note keyed on meanwhile is heard whole, from its
+  // start, at the next frame mixed; a release likewise; held voices carry on meanwhile.
+  {
+    const live = unit(false),
+      src = new SpuPcmSource(live),
+      at12 = () => JSON.stringify(live.snapshot());
+    live.play('hum', { volume: 100 });
+    pull(src, 6); // six frames ahead of the game
+    const ahead = pull(src, 30)[0];
+    ok(!silent(ahead.subarray(735 * 29)), 'the hum goes on past the game');
+    eq(live.frame, 0, 'the game unit is not ticked');
+    const before = at12();
+    live.tick();
+    const v = live.play('blip', { pitch: 4096 });
+    const got = left(Array.from(pull(src, 1)[0]).flatMap((x) => [x, 0]));
+    // The reference: the hum as old as on the copy, the blip new.
+    const ref = unit(false);
+    ref.play('hum', { volume: 100 });
+    for (let f = 0; f < 36; f++) ref.tick();
+    ref.play('blip', { pitch: 4096 });
+    eq(got, left(new SpuMixer(ref).mix()), 'the blip from its first sample');
+    // A release seen later starts from its first frame too.
+    pull(src, 3);
+    live.keyOff(v);
+    for (let f = 0; f < 3; f++) ref.tick();
+    ref.keyOff(ref.voices.findIndex((x) => x && x.sound === 'blip'));
+    const rel = Array.from(pull(src, 1)[0]);
+    eq(rel, left(new SpuMixer(ref).mix()), 'the release from its start');
+    ok(before !== at12(), 'the game changed its unit');
+    const mine = at12();
+    pull(src, 5);
+    eq(at12(), mine, 'playback never changes the game unit');
+  }
+
+  // Mute and unmute: a held voice comes back at the next frame, with no game change.
+  {
+    const live = unit(false),
+      src = new SpuPcmSource(live);
+    live.play('hum', { volume: 100 });
+    src.startSfx('anything', 10); // nothing to do: sounds are voices
+    ok(!silent(pull(src, 1)[0]));
+    src.setMutedChannels(1);
+    ok(silent(pull(src, 2)[0]), 'voice 0 muted');
+    src.setMutedChannels(0);
+    ok(!silent(pull(src, 1)[0]), 'and back at once');
+  }
+
+  // A seek places the voices again and keeps the reverb's tail.
+  {
+    const live = unit(),
+      src = new SpuPcmSource(live);
+    const v = live.play('hum', { volume: 120, reverb: true });
+    pull(src, 20);
+    live.stop(v);
+    src.seekMusic('x', 0);
+    const after = pull(src, 2)[0];
+    ok(!silent(after), 'the echo goes on after the seek');
+    ok(silent(pull(src, 120)[0].subarray(735 * 119)), 'and dies away');
+    // After a seek, a voice that was ahead is placed again from the live state.
+    live.tick();
+    live.play('blip');
+    src.seekMusic(null, live.frame);
+    ok(!silent(pull(src, 1)[0]));
+  }
 }
 
 console.log(`PASS poly-spu (${checks} checks)`);

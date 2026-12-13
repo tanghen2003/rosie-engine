@@ -85,10 +85,12 @@ breaking changes are listed under **Breaking**.
   `tests/synthetic/poly-divide.test.mjs`.
 - poly `SpuPcmSource` (F6's host path): a `VirtualSpu` as core's `PcmSource`, so web's
   `PcmStreamSink` plays it. It mixes a playback copy of the game's unit a frame at a time
-  (never the unit itself, and nothing of it goes in snapshots), carries on ahead of the
-  game from the last state, silences muted voices, and starts from the live state with an
-  empty reverb after a seek (so a reverb tail of about a second is lost there). Harbor
-  Night's sound card now plays through `PcmStreamSink` and `AudioSync`.
+  (never the unit itself, and nothing of it goes in snapshots), counting its own frames:
+  whenever the game's unit changes, the copy takes it again with each voice moved to the
+  frame being mixed, so notes keyed on while the sink renders ahead play whole, held
+  voices carry on, and the reverb never breaks (a seek places the voices again and keeps
+  the tail). Muted voices come back as soon as they are unmuted. Harbor Night's sound card
+  now plays through `PcmStreamSink` and `AudioSync`.
 
 - `@rosie-engine/poly` (experimental, new package; depends on core only): 3D in the style
   of the 32-bit consoles with a three.js-like API, in integer maths. A scene graph
