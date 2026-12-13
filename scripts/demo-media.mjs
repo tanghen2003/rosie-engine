@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import { GameHarness, decodeTape } from '@rosie-engine/core';
 import { NesConsole } from '@rosie-engine/nes';
-import { NesApuSynth } from '@rosie-engine/nes/apu';
+import { NesApuPcm, NesApuSynth } from '@rosie-engine/nes/apu';
 import { SnesConsole } from '@rosie-engine/snes';
 import { Stage } from '@rosie-engine/render2d';
 import { STYLE_NES_LOOSE } from '@rosie-engine/nes/render2d';
@@ -239,27 +239,30 @@ function edgeComparison() {
   });
 }
 
-// Firefly Night's golden tape through the sound chip synth: each frame's sound commands
-// (the console's VirtualApu) become that frame's samples, as in the page's synth switch.
-// The chip's output is never negative; the same one-pole high-pass as NesApuPcm removes
-// that offset.
+// Firefly Night's golden tape through the sound chip synth, the page's way: each frame's
+// sound commands (the console's VirtualApu) go to NesApuPcm, which renders that frame's
+// samples with its DC blocker.
 function fireflyWav() {
   const def = GAMES['firefly-night'],
     out = def.output();
   const h = new GameHarness(def.game, out, def.seed());
   const input = def.input();
   const synth = new NesApuSynth(firefly.synthBank());
-  const samples = new Int16Array(def.frames * synth.samplesPerFrame);
-  let lastIn = 0,
-    lastOut = 0,
-    o = 0;
+  const pcm = new NesApuPcm(synth),
+    n = synth.samplesPerFrame;
+  const samples = new Int16Array(def.frames * n),
+    right = new Int16Array(n);
+  let sfx = '';
   for (let f = 0; f < def.frames; f++) {
     h.advance(input(h.state, f));
-    for (const v of synth.frame(out.apu)) {
-      lastOut = v - lastIn + ((lastOut * 32604) >> 15);
-      lastIn = v;
-      samples[o++] = Math.max(-32768, Math.min(32767, lastOut));
-    }
+    const a = out.apu,
+      m = a.music;
+    pcm.setMutedChannels(a.mutedChannels);
+    pcm.seekMusic(m?.playing ? m.track : null, m?.playing ? m.position : 0);
+    const key = a.sfx ? `${a.sfx.id}@${a.sfx.end}` : '';
+    if (key !== sfx) pcm.startSfx(a.sfx?.id ?? null, a.sfx ? a.sfx.end - a.frame : 0);
+    sfx = key;
+    pcm.render(samples.subarray(f * n, (f + 1) * n), right, n);
   }
   const dir = new URL('dist-media/', root);
   fs.mkdirSync(dir, { recursive: true });
