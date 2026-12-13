@@ -393,7 +393,10 @@ are then derived, an approximation) or 512 (eight measured sets, used as they ar
 
 Mid-frame register changes are plain data from the start of a line, as games make them in
 the horizontal blank: scroll through `setScrollSplits`, and mask, pattern tables and palette
-through `setLineWrites` (the same shape as the SNES's `setHdma`, kept in snapshots).
+through `setLineWrites` (the same shape as the SNES's `setHdma`, kept in snapshots). In
+render2d, colour line writes (palette, greyscale, emphasis) become `paletteLines`, which
+`STYLE_NES_STRICT` reports, so such a frame is outside STRICT; layer, clipping and pattern
+table writes stay inside it.
 
 A CHR ROM larger than the 8 KiB of pattern tables can be switched in banks of 1, 2, 4 or 8
 KiB (`new NesConsole(palette, 'vertical', { chr: new ChrBanks({ rom, bankSize }) })`, `setChrBank`, and

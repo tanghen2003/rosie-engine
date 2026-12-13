@@ -7,10 +7,10 @@
 // writes the same mono samples to left and right.
 // - startSfx(id, framesLeft) starts the effect at its length minus framesLeft, the frames a
 //   host's AudioSync still has for it; an effect that has played all its frames stops.
-// - A change of muted channels applies from the next frame (re-rendering the current one
-//   would mean replaying the score from a keyframe).
-// - The chip's output is never negative; a one-pole high-pass (about 37 Hz, in integers)
-//   removes that DC offset, as a TV's input does, unless `dcBlock` is false.
+// - A change of muted channels applies from the next frame, or the next seekMusic
+//   (re-rendering the current frame would mean replaying the score from a keyframe).
+// - A triangle stopped mid-wave holds its level (a DC offset); a one-pole high-pass (about
+//   37 Hz, in integers) removes it, as a TV's input does, unless `dcBlock` is false.
 // This is the host side: its state is not game state and is not snapshotted.
 import type { PcmSource } from '@rosie-engine/core';
 import { NesApuSynth } from './NesApuSynth.js';
@@ -53,6 +53,8 @@ class NesApuPcm implements PcmSource {
       throw new RangeError('music frame');
     this.track = track;
     this.musicAt = track === null ? 0 : frame * this.perFrame;
+    // Render again after a seek, even to the same frame, with the channels muted now.
+    this.musicKey = '';
   }
 
   // Plays effect `id` with `framesLeft` frames to go (null: no effect).

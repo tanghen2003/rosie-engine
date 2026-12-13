@@ -25,7 +25,7 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   (background or sprite pattern table) and `palette` (one palette RAM cell), each from the
   start of its line to the end of the frame. `PpuRenderer` draws them; `drawNesTo` picks a
   frame with line writes line by line (colour changes as `paletteLines`, which
-  `STYLE_NES_STRICT` reports). The overflow flag follows each line's mask. Snapshots hold
+  `STYLE_NES_STRICT` reports). The overflow flag for a line follows the mask of the line before (when it is evaluated). Snapshots hold
   `lineWrites` only when there are some. Shared line helpers: `nesBackgroundLine`,
   `PpuLineCursor`, and `nesSpriteLine` takes the line's registers. Changes in the middle of
   a line stay out of scope.
@@ -37,7 +37,8 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   sweep and its muting), triangle (linear counter), noise (15-bit shift register, both
   modes), DMC (delta samples from up to 16 KiB of sample memory), the 4- and 5-step frame
   counter and the non-linear mixer, NTSC and PAL, in integer timer events. Samples are
-  locked to video frames (800 per frame by default); seeking replays from keyframes, so a
+  locked to video frames (48 kHz by default: 800 per frame at 60 fps, PAL 960 at 50); each
+  chip counts from its power-on level, so silence is 0; seeking replays from keyframes, so a
   position always gives the same samples. `scoreFromNotes` and `notePeriod` write scores
   from notes. `NesApuPcm` is core's `PcmSource` over the synth (`seekMusic`, `startSfx`,
   `setMutedChannels`, `render` into left and right, with an integer DC blocker), so web's
@@ -53,7 +54,8 @@ model?)` gives the first line on which the PPU's sprite evaluation sets it: `'ha
   (`VirtualPpu.setChrBank`, `chrBanks`; games without it do not bundle it), and the
   `chrBank` line write switches a slot from a line on. `VirtualPpu.chr` stays the mapped
   window, so the renderers read it as before; with a ROM, writes to the pattern space throw.
-  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM.
+  Snapshots hold `chrBanks` (bank numbers and the ROM's FNV-32) only with a ROM; `restore`
+  checks the whole snapshot (`ChrBanks.checkSnapshot` included) before it changes anything.
 - core: `PcmSource` (experimental), the contract for a console's sample-accurate sound as
   16-bit stereo PCM (seek by music frame, sound effects, muted channels, render), and
   `RasterOutput.pixelAspect?` (width / height of one pixel; absent = square).
