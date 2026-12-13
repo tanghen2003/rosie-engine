@@ -2,7 +2,8 @@
 // of one named object (rotation.x, position.y, scale.z, ...) through integer keyframes.
 // Values between keys are interpolated in integers, so a pose depends only on the clip and
 // the frame number. Keep the frame in the game state and apply the clip in the presenter:
-// replays then pose every figure the same way.
+// replays then pose every figure the same way. apply remembers which object each track
+// moves under a root, and looks again only when it is missing, renamed or moved away.
 import { Object3D } from './Object3D.js';
 
 type TrackPath = `${'position' | 'rotation' | 'scale'}.${'x' | 'y' | 'z'}`;
@@ -16,6 +17,8 @@ class AnimationClip {
   // The frame of the last key: a looping clip starts again after it.
   readonly length: number;
   readonly loop: boolean;
+  // Per root: the object each track moves (null until one has its name).
+  private readonly found = new WeakMap<Object3D, (Object3D | null)[]>();
 
   constructor(
     readonly name: string,
@@ -52,8 +55,12 @@ class AnimationClip {
 
   // Poses the objects under root for a frame. Tracks whose object is missing are skipped.
   apply(root: Object3D, frame: number): void {
-    for (const t of this.tracks) {
-      const o = root.getObjectByName(t.target);
+    let found = this.found.get(root);
+    if (!found) this.found.set(root, (found = []));
+    for (const [i, t] of this.tracks.entries()) {
+      let o = found[i];
+      if (!o || o.name !== t.target || !under(o, root))
+        o = found[i] = root.getObjectByName(t.target);
       if (!o) continue;
       const [prop, axis] = t.path.split('.') as [
         'position' | 'rotation' | 'scale',
@@ -62,6 +69,12 @@ class AnimationClip {
       o[prop][axis] = this.valueAt(t, frame);
     }
   }
+}
+
+// Whether o is root or below it.
+function under(o: Object3D, root: Object3D): boolean {
+  for (let n: Object3D | null = o; n; n = n.parent) if (n === root) return true;
+  return false;
 }
 
 export { AnimationClip, Track, TrackPath, ClipOptions };

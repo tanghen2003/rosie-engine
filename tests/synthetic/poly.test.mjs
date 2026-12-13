@@ -453,7 +453,7 @@ page.clear(BLACK);
 font.draw(page, 'I', 1, 1, { scale: 1, color: W, shadow: null });
 eq([page.pixels[1 * 16 + 1], page.pixels[1 * 16 + 4], count(page, W)], [W, BLACK, 9]);
 page.clear(BLACK);
-font.draw(page, '?', 0, 0, { scale: 1, color: W }); // not in the font: a space
+font.draw(page, '~', 0, 0, { scale: 1, color: W }); // not in the font: a space
 eq(count(page, BLACK), 16 * 8);
 page.clear(BLACK);
 font.draw(page, 'I', 'center', 0, { scale: 1, color: W, shadow: 5 }); // 3 wide, centered at 6

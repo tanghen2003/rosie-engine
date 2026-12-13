@@ -10,6 +10,8 @@
 // - ground meshes are drawn first in scene order; every other face goes into an ordering
 //   table by its average depth and is drawn far to near. There is no depth buffer.
 // A viewport limits the picture to a rectangle of the framebuffer (split screens, insets).
+// The options (nearMode, subdivideSize, subdivideLevels) can change between renders, and
+// each render counts the faces it looked at, drew and left out, and why.
 import { fixedAtan2, isqrt } from '@rosie-engine/core';
 import { Mat3, mul, rotation } from './PolyMath.js';
 import { Framebuffer15 } from './Framebuffer15.js';
@@ -26,7 +28,7 @@ import {
   turn,
 } from './PolyLighting.js';
 import { ViewCorner, clipNear, split } from './PolyClip.js';
-import { Camera, Scene } from './Scene.js';
+import { Camera, Scene, checkCamera } from './Scene.js';
 
 type Prim = [
   mode: PolyMode,
@@ -55,13 +57,17 @@ const NEAR_MODES: readonly NearMode[] = ['drop', 'clip', 'subdivide'];
 
 class PolyRenderer {
   readonly ot: OrderingTable<Prim>;
-  readonly nearMode: NearMode;
-  private readonly subSize: number;
-  private readonly subLevels: number;
+  nearMode: NearMode;
+  subdivideSize: number;
+  subdivideLevels: number;
   private readonly ground: Prim[] = [];
-  // Faces looked at and faces (or billboards) drawn in the last render.
+  // Counts for the last render, billboards included: faces looked at and drawn, and those
+  // left out for facing away, reaching nearer than `near`, or lying off the picture.
   faces = 0;
   drawn = 0;
+  backFaces = 0;
+  nearFaces = 0;
+  offPicture = 0;
   private view: Mat3 = rotation(0, 0, 0);
   private readonly eye = [0, 0, 0];
   private vp: Viewport = { x: 0, y: 0, w: 320, h: 240 };
@@ -71,9 +77,17 @@ class PolyRenderer {
   constructor(o: RendererOptions = {}) {
     this.ot = new OrderingTable(o.buckets ?? 1024, o.zShift ?? 2);
     this.nearMode = o.near ?? 'drop';
-    if (!NEAR_MODES.includes(this.nearMode)) throw new RangeError(`near mode ${String(o.near)}`);
-    this.subSize = o.subdivideSize ?? 64;
-    this.subLevels = o.subdivideLevels ?? 2;
+    this.subdivideSize = o.subdivideSize ?? 64;
+    this.subdivideLevels = o.subdivideLevels ?? 2;
+    this.checkOptions();
+  }
+
+  private checkOptions(): void {
+    if (!NEAR_MODES.includes(this.nearMode))
+      throw new RangeError(`near mode ${String(this.nearMode)}`);
+    const { subdivideSize: size, subdivideLevels: levels } = this;
+    if (!Number.isInteger(size) || size < 1) throw new RangeError(`subdivide size ${size}`);
+    if (!Number.isInteger(levels) || levels < 0) throw new RangeError(`subdivide levels ${levels}`);
   }
 
   // Aims at the camera for a picture of width x height, or for a viewport (render does
@@ -89,6 +103,7 @@ class PolyRenderer {
     this.view = mul(rotation(pitch, 0, 0), rotation(0, -yaw, 0));
     [this.eye[0], this.eye[1], this.eye[2]] = [p.x, p.y, p.z];
     this.vp = viewport ?? { x: 0, y: 0, w: width, h: height };
+    checkCamera(camera);
     [this.focal, this.near] = [camera.focal, camera.near];
   }
 
@@ -124,6 +139,7 @@ class PolyRenderer {
 
   render(scene: Scene, camera: Camera, fb: Framebuffer15, o: RenderOptions = {}): void {
     const vp = o.viewport;
+    this.checkOptions();
     this.setCamera(camera, fb.width, fb.height, vp);
     if (vp) fb.setClip(vp.x, vp.y, vp.w, vp.h);
     if (scene.background !== null) {
@@ -133,7 +149,7 @@ class PolyRenderer {
     scene.updateWorld();
     this.ot.clear();
     this.ground.length = 0;
-    this.faces = this.drawn = 0;
+    this.faces = this.drawn = this.backFaces = this.nearFaces = this.offPicture = 0;
     const L = sceneLights(scene);
     const walk = (n: Object3D): void => {
       if (!n.visible) return;
@@ -163,11 +179,20 @@ class PolyRenderer {
     for (const f of geo.faces) {
       this.faces++;
       const wn = turn(m, f.normal);
-      if (!mat.doubleSided && !mat.blending && !this.facesEye(wn, world[f.idx[0]!]!)) continue;
+      if (!mat.doubleSided && !mat.blending && !this.facesEye(wn, world[f.idx[0]!]!)) {
+        this.backFaces++;
+        continue;
+      }
       const vs = f.idx.map((i) => view[i]!);
       const near = vs.some((v) => v[2]! < this.near);
-      if (near && this.nearMode === 'drop') continue;
-      if (!near && !this.onPicture(vs.map((v) => this.toScreen(v[0]!, v[1]!, v[2]!)))) continue;
+      if (near && this.nearMode === 'drop') {
+        this.nearFaces++;
+        continue;
+      }
+      if (!near && !this.onPicture(vs.map((v) => this.toScreen(v[0]!, v[1]!, v[2]!)))) {
+        this.offPicture++;
+        continue;
+      }
       const colors = faceColors(
         mat,
         geo,
@@ -180,13 +205,15 @@ class PolyRenderer {
       );
       const corners = vs.map((v, k) => corner(v, colors[k]!, f.uv, k));
       if (this.emit(corners, faceDraw(mesh, colors), 0)) this.drawn++;
+      else if (near) this.nearFaces++;
+      else this.offPicture++;
     }
   }
 
   // Projects a face's corners, cutting or splitting it first as the near mode says, and
   // files its triangles. Whether anything was filed.
   private emit(f: ViewCorner[], d: FaceDraw, level: number): boolean {
-    const deeper = this.nearMode === 'subdivide' && level < this.subLevels;
+    const deeper = this.nearMode === 'subdivide' && level < this.subdivideLevels;
     if (f.some((c) => c.z < this.near)) {
       if (deeper) return this.emitAll(split(f), d, level + 1);
       if (this.nearMode !== 'clip') return false;
@@ -198,7 +225,7 @@ class PolyRenderer {
       const xs = pts.map((p) => p.x),
         ys = pts.map((p) => p.y);
       const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-      if (size > this.subSize) return this.emitAll(split(f), d, level + 1);
+      if (size > this.subdivideSize) return this.emitAll(split(f), d, level + 1);
     }
     if (!this.onPicture(pts)) return false;
     this.file(f, pts, d);
@@ -242,7 +269,10 @@ class PolyRenderer {
     this.faces++;
     const t = bb.positionWorld;
     const [vx = 0, vy = 0, vz = 0] = this.toView(t[0]!, t[1]!, t[2]!);
-    if (vz < this.near) return;
+    if (vz < this.near) {
+      this.nearFaces++;
+      return;
+    }
     const p = this.toScreen(vx, vy, vz),
       hw = Math.trunc((bb.width * this.focal) / (2 * vz)),
       h = Math.trunc((bb.height * this.focal) / vz);
@@ -256,7 +286,10 @@ class PolyRenderer {
       [p.x - hw, top + h, u, v + rh],
     ];
     const pts = box.map(([x = 0, y = 0]) => ({ x, y, z: vz }));
-    if (hw <= 0 || h <= 0 || !this.onPicture(pts)) return;
+    if (hw <= 0 || h <= 0 || !this.onPicture(pts)) {
+      this.offPicture++;
+      return;
+    }
     const f = box.map(([x = 0, y = 0, uu = 0, vv = 0]) => corner([x, y, vz], col, [uu, vv], 0));
     const plain = !col.fog && col.c.every((c) => c === 128);
     const mode: PolyMode = col.fog ? 'texture-fog' : plain ? 'texture' : 'texture-shaded';

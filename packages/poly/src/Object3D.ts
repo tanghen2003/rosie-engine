@@ -1,7 +1,8 @@
 // The scene graph, shaped like three.js: objects with a position, a rotation and a scale,
 // children that move with their parent, and meshes (a geometry drawn with a material).
 // Everything is integers: positions in world units, angles in ANGLE_UNITS (4096 a turn),
-// scale in 4.12 (ONE = 4096 is 1.0). World axes: x east, y down (the ground is y = 0,
+// scale in 4.12 (ONE = 4096 is 1.0; a negative scale mirrors, so scale.x = -ONE turns a
+// right-facing figure into a left-facing one, culling and lighting included). World axes: x east, y down (the ground is y = 0,
 // things above it are negative), z north.
 //
 // A scene graph lives in the presenter, never in the game state: the presenter sets
@@ -32,10 +33,12 @@ class Vector3 {
 // - color: [r, g, b], 128 per channel being a texture's own color (and full light);
 // - map: a texture, mapped by each face's uv;
 // - lit: shaded by the scene's lights and fog (default true); unlit meshes keep their color;
+// - fog: false keeps a lit mesh or a billboard out of the scene's fog (a moon, a beacon);
 // - vertexColors: use the geometry's per-corner colors instead of `color`;
 // - blending: 'blend' (B/2 + F/2), 'add' (B + F), 'subtract' (B - F) or 'quarter'
 //   (B + F/4). Semi-transparent meshes draw both sides. Without a map or vertexColors the
-//   mesh is one unlit color; with a map only the texels marked semi-transparent mix;
+//   mesh is one unlit color; with a map only the texels marked semi-transparent mix (mark
+//   them all with semiTexture for a glow);
 // - ground: drawn before everything else, in scene order, instead of sorted by depth: floors
 //   and the decals laid on them;
 // - doubleSided: draw faces that point away too.
@@ -43,6 +46,7 @@ type Material = {
   color?: Color;
   map?: PolyTexture;
   lit?: boolean;
+  fog?: boolean;
   vertexColors?: boolean;
   blending?: SemiMode;
   ground?: boolean;
@@ -133,7 +137,7 @@ class Group extends Object3D {}
 // A textured rectangle that always faces the camera and shrinks with distance (trees,
 // sparks, 2.5D characters). Its position is its foot (anchor 'bottom') or its center;
 // width and height are in world units. The material's color, blending, ground and fog
-// apply (it is never lit); `region` picks part of the texture: u, v, w, h in texels.
+// (unless fog: false) apply (it is never lit); `region` picks part of the texture: u, v, w, h in texels.
 class Billboard extends Object3D {
   constructor(
     public texture: PolyTexture,

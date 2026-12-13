@@ -1,7 +1,8 @@
 // Text in small pixel fonts, drawn straight into a Framebuffer15 at whole-pixel scales,
-// with an optional drop shadow. FONT_3X5 is a built-in 3x5 font: upper case, digits and a
-// little punctuation. A font is glyphs of rows of '#' (lit) and '.', rows separated by
-// spaces, every glyph the same size; characters it lacks draw as spaces.
+// with an optional drop shadow. FONT_3X5 is a built-in 3x5 font: upper case, digits and the
+// common punctuation (. , : ! ? ' " - + = / ( ) < > % _ * #). A font is glyphs of rows of
+// '#' (lit) and '.', rows separated by spaces, every glyph the same size; characters it
+// lacks draw as spaces.
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 
 const FONT_3X5: Readonly<Record<string, string>> = {
@@ -45,6 +46,21 @@ const FONT_3X5: Readonly<Record<string, string>> = {
   '.': '... ... ... ... .#.',
   '-': '... ... ### ... ...',
   '!': '.#. .#. .#. ... .#.',
+  '?': '##. ..# .#. ... .#.',
+  ',': '... ... ... .#. #..',
+  "'": '.#. .#. ... ... ...',
+  '"': '#.# #.# ... ... ...',
+  '/': '..# ..# .#. #.. #..',
+  '+': '... .#. ### .#. ...',
+  '=': '... ### ... ### ...',
+  '(': '..# .#. .#. .#. ..#',
+  ')': '#.. .#. .#. .#. #..',
+  '<': '..# .#. #.. .#. ..#',
+  '>': '#.. .#. ..# .#. #..',
+  '%': '#.# ..# .#. #.. #.#',
+  _: '... ... ... ... ###',
+  '*': '... #.# .#. #.# ...',
+  '#': '#.# ### #.# ### #.#',
   ' ': '... ... ... ... ...',
 };
 

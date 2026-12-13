@@ -156,3 +156,11 @@ P1–P5 合計約 2.5 週，做完 3D 和 2D 的常見效果大致齊全。加�
      建議 (a)。
 3. **`fog.mode: 'mix'` 要不要做。** 它不是硬體做得到的效果。建議做，但文件寫明，預設維持 `'darken'`。
 4. **`scene.light` 改成 `scene.lights` 時要不要保留舊名稱。** 建議不保留：API 是 experimental，目前只有 Harbor Night 在用。
+
+## 之後：demo 回報的缺口（2026-12-13）
+
+三個 demo（Lantern Duel、Cinder Tide、Moonlit Gallery）寫的時候自己繞過了一些缺口，之後補進引擎：
+
+- 已補：`transformSprite`（旋轉縮放 sprite）、`sprite` 的 `fill`（單色剪影，做影子和受擊閃白）、`semiTexture`（整張貼圖都混色）、`Material.fog: false`（網格和 billboard 不受霧影響）、renderer 的 `backFaces` / `nearFaces` / `offPicture` 計數、renderer 選項和 `Camera.focal` / `near` 可在兩次 render 之間更改、`Framebuffer15.dim` 可指定矩形、`resetCounts()`（viewport 渲染不清畫面，計數會累加，每幀自己歸零）、`FONT_3X5` 補標點、`AnimationClip.apply` 記住物件、說明負的 scale 可以鏡像。
+- core 新增 `seedRandom` / `nextRandom` / `randomBelow`（xorshift32），Lantern Duel 和 Cinder Tide 改用它，數字完全相同，tape 不變。
+- 未做：sub-pixel 頂點選項、斜裁切平面、`subdivide` 的 T 形接縫裂縫。這三項會改變光柵器或裁切的核心行為，留待之後另外規劃。

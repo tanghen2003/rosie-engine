@@ -1,7 +1,11 @@
-// 2D drawing straight into a Framebuffer15, for things over or between the 3D: sprites
-// (textured rectangles at whole pixels, unscaled, as the 32-bit consoles drew them) and
-// lines (one color or blended between two, dithered). Both stop at the framebuffer's clip
-// rectangle and can be semi-transparent.
+// 2D drawing straight into a Framebuffer15, for things over or between the 3D:
+// - sprite: a textured rectangle at whole pixels, unscaled, as the 32-bit consoles drew
+//   them (flips, a tint, or one flat color for shadows and hit flashes);
+// - transformSprite: the same turned and scaled about a pivot, sampled nearest-texel (the
+//   consoles drew these as two textured triangles);
+// - line: one color or blended between two, dithered.
+// All stop at the framebuffer's clip rectangle and can be semi-transparent.
+import { fixedCos, fixedSin } from '@rosie-engine/core';
 import { Framebuffer15, rgb15 } from './Framebuffer15.js';
 import { PolyTexture, SemiMode } from './PolyTypes.js';
 import { DITHER, NO_DITHER, blend15 } from './PolySpans.js';
@@ -18,8 +22,32 @@ type SpriteOptions = {
   flipX?: boolean;
   flipY?: boolean;
   color?: Color; // texel times color / 128 (default: as they are)
-  semi?: SemiMode; // mixes the texels with bit 15 into the picture
+  fill?: number; // draws every texel as this BGR555 color instead (a silhouette)
+  semi?: SemiMode; // mixes the texels with bit 15 into the picture (with fill: every texel)
 };
+
+// The color a texel is drawn in: filled, tinted or as it is; bit 15 marks it to be mixed.
+function ink(c: number, m: Color | undefined, fill: number | undefined): number {
+  if (fill !== undefined) return (fill & 0x7fff) | 0x8000;
+  if (!m) return c;
+  return (
+    (c & 0x8000) |
+    clamp5(((c & 31) * m[0]!) >> 7) |
+    (clamp5((((c >> 5) & 31) * m[1]!) >> 7) << 5) |
+    (clamp5((((c >> 10) & 31) * m[2]!) >> 7) << 10)
+  );
+}
+
+// Writes color c at pixel i, mixed with mode k when it is marked semi-transparent.
+function put(fb: Framebuffer15, i: number, c: number, k: number): void {
+  fb.pixels[i] = k && c & 0x8000 ? blend15(fb.pixels[i]!, c, k) : c & 0x7fff;
+}
+
+function semiMode(semi: SemiMode | undefined): number {
+  const k = semi ? SEMI[semi] : 0;
+  if (k === undefined) throw new RangeError(`semi mode ${String(semi)}`);
+  return k;
+}
 
 // Draws a texture's texels with the top-left corner at (x, y).
 function sprite(
@@ -33,28 +61,110 @@ function sprite(
     h = o.h ?? tex.h,
     u0 = o.u ?? 0,
     v0 = o.v ?? 0,
-    k = o.semi ? SEMI[o.semi] : 0;
-  if (k === undefined) throw new RangeError(`semi mode ${String(o.semi)}`);
+    k = semiMode(o.semi);
   const { texels, clut, shift, ox = 0, oy = 0 } = tex,
     tw = tex.w - 1,
     th = tex.h - 1,
-    m = o.color;
+    m = o.color,
+    fill = o.fill;
   for (let yy = Math.max(fb.cy0, y); yy < Math.min(fb.cy1, y + h); yy++) {
     const tv = v0 + (o.flipY ? h - 1 - (yy - y) : yy - y),
       row = ((oy + (tv & th)) << shift) | ox,
       line = yy * fb.width;
     for (let xx = Math.max(fb.cx0, x); xx < Math.min(fb.cx1, x + w); xx++) {
       const tu = u0 + (o.flipX ? w - 1 - (xx - x) : xx - x);
-      let c = clut[texels[row + (tu & tw)]!]!;
-      if (!c) continue;
-      if (m)
-        c =
-          (c & 0x8000) |
-          clamp5(((c & 31) * m[0]!) >> 7) |
-          (clamp5((((c >> 5) & 31) * m[1]!) >> 7) << 5) |
-          (clamp5((((c >> 10) & 31) * m[2]!) >> 7) << 10);
-      fb.pixels[line + xx] = k && c & 0x8000 ? blend15(fb.pixels[line + xx]!, c, k) : c & 0x7fff;
+      const c = clut[texels[row + (tu & tw)]!]!;
+      if (c) put(fb, line + xx, ink(c, m, fill), k);
     }
+  }
+}
+
+type TransformOptions = Omit<SpriteOptions, 'flipX' | 'flipY'> & {
+  angle?: number; // clockwise on the picture, in ANGLE_UNITS (4096 a turn)
+  scaleX?: number; // 4.12 (4096 is 1.0); negative flips
+  scaleY?: number;
+  pivotX?: number; // the texel (within the part drawn) placed at (x, y); default its center
+  pivotY?: number;
+};
+
+// Draws part of a texture turned and scaled, with its pivot at (x, y).
+function transformSprite(
+  fb: Framebuffer15,
+  tex: PolyTexture,
+  x: number,
+  y: number,
+  o: TransformOptions = {},
+): void {
+  const w = o.w ?? tex.w,
+    h = o.h ?? tex.h,
+    sx = o.scaleX ?? 4096,
+    sy = o.scaleY ?? 4096,
+    px = o.pivotX ?? w / 2,
+    py = o.pivotY ?? h / 2;
+  if (!sx || !sy) return;
+  const c = fixedCos(o.angle ?? 0),
+    s = fixedSin(o.angle ?? 0);
+  // Texel steps (16.16) per pixel right and per pixel down.
+  const ux = Math.trunc((c * 4096) / sx),
+    vx = Math.trunc((-s * 4096) / sy),
+    uy = Math.trunc((s * 4096) / sx),
+    vy = Math.trunc((c * 4096) / sy);
+  // The picture-space box around the turned corners.
+  const xs: number[] = [],
+    ys: number[] = [];
+  for (const [tu, tv] of [
+    [-px, -py],
+    [w - px, -py],
+    [-px, h - py],
+    [w - px, h - py],
+  ]) {
+    const ex = (tu! * sx) / 4096,
+      ey = (tv! * sy) / 4096;
+    xs.push(x + (ex * c - ey * s) / 65536);
+    ys.push(y + (ex * s + ey * c) / 65536);
+  }
+  const x0 = Math.max(fb.cx0, Math.floor(Math.min(...xs))),
+    x1 = Math.min(fb.cx1, Math.ceil(Math.max(...xs))),
+    y1 = Math.min(fb.cy1, Math.ceil(Math.max(...ys)));
+  const steps = [ux, vx, uy, vy] as const,
+    k = semiMode(o.semi);
+  for (let yy = Math.max(fb.cy0, Math.floor(Math.min(...ys))); yy < y1; yy++) {
+    // The texel under the center of pixel (x0, yy), in 16.16 from the part's corner.
+    const dx = x0 - x,
+      dy = yy - y;
+    const u = Math.trunc(px * 65536) + dx * ux + dy * uy + ((ux + uy) >> 1),
+      v = Math.trunc(py * 65536) + dx * vx + dy * vy + ((vx + vy) >> 1);
+    transformRow(fb, tex, o, w, h, yy, x0, x1, u, v, steps, k);
+  }
+}
+
+// One row of a transformed sprite: pixels x0 .. x1 - 1, starting at texel (u, v) in 16.16.
+function transformRow(
+  fb: Framebuffer15,
+  tex: PolyTexture,
+  o: TransformOptions,
+  w: number,
+  h: number,
+  yy: number,
+  x0: number,
+  x1: number,
+  u: number,
+  v: number,
+  [ux, vx]: readonly [number, number, number, number],
+  k: number,
+): void {
+  const { texels, clut, shift, ox = 0, oy = 0 } = tex,
+    tw = tex.w - 1,
+    th = tex.h - 1,
+    u0 = o.u ?? 0,
+    v0 = o.v ?? 0,
+    line = yy * fb.width;
+  for (let xx = x0; xx < x1; xx++, u += ux, v += vx) {
+    const iu = u >> 16,
+      iv = v >> 16;
+    if (iu < 0 || iv < 0 || iu >= w || iv >= h) continue;
+    const c = clut[texels[((oy + ((v0 + iv) & th)) << shift) + ox + ((u0 + iu) & tw)]!]!;
+    if (c) put(fb, line + xx, ink(c, o.color, o.fill), k);
   }
 }
 
@@ -70,8 +180,7 @@ function line(
   b: Color = a,
   semi?: SemiMode,
 ): void {
-  const k = semi ? SEMI[semi] : 0;
-  if (k === undefined) throw new RangeError(`semi mode ${String(semi)}`);
+  const k = semiMode(semi);
   const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
   const plain = a === b || (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
   const flat = rgb15(a[0]!, a[1]!, a[2]!),
@@ -91,4 +200,4 @@ function line(
   }
 }
 
-export { sprite, line, SpriteOptions };
+export { sprite, transformSprite, line, SpriteOptions, TransformOptions };

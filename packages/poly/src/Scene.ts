@@ -6,6 +6,7 @@
 // - Camera: a position and a target; lookAt and orbit set them. `focal` is the projection
 //   distance in pixels (the picture is width / focal of the depth across), `near` the
 //   closest depth drawn (what happens to nearer faces is the renderer's `near` option).
+//   Both may change between renders (a zoom, a scope); the renderer checks them.
 import { fixedSin, fixedCos } from '@rosie-engine/core';
 import { Color, Object3D, Vector3 } from './Object3D.js';
 
@@ -34,15 +35,13 @@ type CameraOptions = { focal?: number; near?: number };
 class Camera {
   readonly position = new Vector3(0, -400, -400);
   readonly target = new Vector3();
-  readonly focal: number;
-  readonly near: number;
+  focal: number;
+  near: number;
 
   constructor(o: CameraOptions = {}) {
     this.focal = o.focal ?? 256;
     this.near = o.near ?? 32;
-    if (!Number.isInteger(this.focal) || this.focal < 1)
-      throw new RangeError(`focal ${this.focal}`);
-    if (!Number.isInteger(this.near) || this.near < 1) throw new RangeError(`near ${this.near}`);
+    checkCamera(this);
   }
 
   lookAt(x: number, y: number, z: number): this {
@@ -67,4 +66,10 @@ class Camera {
   }
 }
 
-export { MAX_LIGHTS, Scene, Camera, CameraOptions, DirectionalLight, Fog };
+// Throws unless focal and near are whole numbers of at least 1.
+function checkCamera(c: Camera): void {
+  if (!Number.isInteger(c.focal) || c.focal < 1) throw new RangeError(`focal ${c.focal}`);
+  if (!Number.isInteger(c.near) || c.near < 1) throw new RangeError(`near ${c.near}`);
+}
+
+export { MAX_LIGHTS, Scene, Camera, checkCamera, CameraOptions, DirectionalLight, Fog };

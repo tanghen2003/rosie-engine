@@ -23,6 +23,7 @@ export * from './Output.js';
 export * from './ReplaySession.js';
 export * from './RollbackSession.js';
 export * from './ScrollCamera.js';
+export * from './SeededRandom.js';
 export * from './SlotPool.js';
 export * from './SnapshotVersion.js';
 export * from './SoundArbiter.js';

@@ -39,6 +39,7 @@ const EXPERIMENTAL = new Set([
   'SoundArbiter',
   'MaskedTileLookup',
   'RollbackSession', // 0.14.0
+  'SeededRandom',
   // nes
   'PpuDebugViews',
   'NesObservation',

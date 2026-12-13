@@ -134,4 +134,17 @@ function subTexture(tex: PolyTexture, x: number, y: number, w: number, h: number
   return { ...tex, w, h, ox: ax, oy: ay };
 }
 
-export { triangle, polyTexture, directTexture, subTexture, TextureOptions };
+// The direct-color table with every color marked semi-transparent, made on first use.
+let semiIdentity: Uint16Array | null = null;
+
+// The same texture with every color marked semi-transparent (sharing its texels): a
+// textured 'add' or 'blend' material then mixes all of it, not only the marked texels.
+function semiTexture(tex: PolyTexture): PolyTexture {
+  if (tex.clut === IDENTITY) {
+    semiIdentity ??= IDENTITY.map((c) => (c ? c | 0x8000 : 0));
+    return { ...tex, clut: semiIdentity };
+  }
+  return { ...tex, clut: tex.clut.map((c) => (c ? c | 0x8000 : 0)) };
+}
+
+export { triangle, polyTexture, directTexture, subTexture, semiTexture, TextureOptions };

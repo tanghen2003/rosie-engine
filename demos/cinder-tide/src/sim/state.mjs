@@ -1,6 +1,7 @@
 // @ts-check
 // The whole game state: plain integers, booleans, strings and arrays of small objects, so
 // a snapshot is a copy and the state hash covers everything. Positions are in SUB units.
+import { nextRandom } from '@rosie-engine/core';
 import { PLAYER, SUB } from '../content/tuning.mjs';
 
 /** @typedef {'title' | 'play' | 'continue' | 'over' | 'clear'} Phase */
@@ -75,14 +76,10 @@ function initState(seed = 1) {
   return s;
 }
 
-// xorshift32 in the state: the same numbers on every replay.
+// Core's seeded generator in the state: the same numbers on every replay.
 /** @param {State} s */
 function random(s) {
-  let x = s.seed;
-  x ^= x << 13;
-  x ^= x >>> 17;
-  x ^= x << 5;
-  s.seed = x >>> 0 || 1;
+  s.seed = nextRandom(s.seed);
   return s.seed;
 }
 

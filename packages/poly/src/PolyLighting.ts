@@ -72,7 +72,7 @@ function faceColors(
     return z.map(() => ({ c: [...(mat.color ?? FULL)], fog: null }));
   const lit = mat.lit !== false;
   const faceShade = lit ? shade(L, wn) : FULL;
-  const fog = lit ? scene.fog : null;
+  const fog = lit && mat.fog !== false ? scene.fog : null;
   return f.idx.map((vi, k) => {
     const base = (mat.vertexColors && f.colors?.[k]) || mat.color || FULL;
     const sh = lit && geo.normals ? shade(L, turn(m, geo.normals[vi]!)) : faceShade;
@@ -88,10 +88,11 @@ function faceColors(
   });
 }
 
-// A billboard's color at depth z: its material color, darkened by fog (or mixed with it).
+// A billboard's color at depth z: its material color, darkened by fog (or mixed with it)
+// unless the material has fog: false.
 function billboardColor(mat: Material, z: number, scene: Scene): CornerColor {
   const c = [...(mat.color ?? FULL)],
-    fog = scene.fog;
+    fog = mat.fog === false ? null : scene.fog;
   if (!fog) return { c, fog: null };
   const s = Math.min(
     256,

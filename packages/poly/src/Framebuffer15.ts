@@ -8,7 +8,8 @@ const rgb15 = (r: number, g: number, b: number): number =>
 
 class Framebuffer15 {
   readonly pixels: Uint16Array;
-  // Triangles drawn and pixels filled since the last clear.
+  // Triangles drawn and pixels filled since the last clear (or resetCounts). A render into
+  // a viewport does not clear, so the views of a split screen add up to the frame's counts.
   triangles = 0;
   filled = 0;
   // Gouraud and shaded colors are dithered down to 5 bits unless this is off.
@@ -49,6 +50,13 @@ class Framebuffer15 {
     this.filled = 0;
   }
 
+  // Zeroes the counts without touching the picture: once a frame when only viewports are
+  // drawn.
+  resetCounts(): void {
+    this.triangles = 0;
+    this.filled = 0;
+  }
+
   // RGBA bytes, row by row; each 5-bit channel spreads over 8 bits (31 becomes 255).
   toRgba(out = new Uint8ClampedArray(this.width * this.height * 4)): Uint8ClampedArray {
     const p = this.pixels;
@@ -75,10 +83,15 @@ class Framebuffer15 {
       this.pixels.fill(color, yy * this.width + x0, yy * this.width + x1);
   }
 
-  // Halves every pixel's brightness: behind text on a paused picture.
-  dim(): void {
-    const p = this.pixels;
-    for (let i = 0; i < p.length; i++) p[i] = (p[i]! >> 1) & 0x3def;
+  // Halves the brightness of a w x h rectangle (default the whole picture), clipped: behind
+  // text on a paused picture, or under a dialog box.
+  dim(x = 0, y = 0, w = this.width, h = this.height): void {
+    const p = this.pixels,
+      x0 = Math.max(this.cx0, x),
+      x1 = Math.min(this.cx1, x + w);
+    for (let yy = Math.max(this.cy0, y); yy < Math.min(this.cy1, y + h); yy++)
+      for (let i = yy * this.width + x0; i < yy * this.width + x1; i++)
+        p[i] = (p[i]! >> 1) & 0x3def;
   }
 }
 
