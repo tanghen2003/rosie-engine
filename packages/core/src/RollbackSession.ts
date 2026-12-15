@@ -16,6 +16,9 @@
 // known input (returns false: the game waits). Every `checkEvery` frames the peers compare
 // state hashes of frames whose inputs are all known; a difference calls `onDesync`.
 //
+// A wrong prediction can make `step` throw where the real input would not, so after a
+// failed step the next tick tries that frame again from the last whole one.
+//
 // Rolling back re-presents the re-simulated frames to `output`, and snapshots are taken
 // every frame with the output's own snapshot, so keep `present` and the output cheap.
 import { GameHarness, GameModule, HarnessSnapshot, prepareGame } from './GameHarness.js';
@@ -176,8 +179,10 @@ class RollbackSession<State, Event, Output, Input, Start = number> {
   }
 
   private step(): void {
-    this.h.advance(this.inputsFor(this.h.frame + 1));
-    this.snaps.set(this.h.frame, this.h.snapshot({ tape: false }));
+    if (this.h.failure) this.h.rewindTo(this.snaps.get(this.h.frame)!);
+    this.h.advance(this.inputsFor(this.h.frame + 1), () => {
+      this.snaps.set(this.h.frame, this.h.snapshot({ tape: false }));
+    });
   }
 
   // Runs one logic frame with this peer's input (used `inputDelay` frames later). Returns
