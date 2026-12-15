@@ -125,6 +125,7 @@ const EXPERIMENTAL = new Set([
   'Object3D',
   'Geometry',
   'Scene',
+  'PolyProjector',
   'PolyRenderer',
   'GridMesh',
   'PixelFont',

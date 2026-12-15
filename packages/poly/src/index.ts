@@ -14,6 +14,7 @@ export * from './Geometry.js';
 export * from './Scene.js';
 export * from './PolyLighting.js';
 export * from './PolyClip.js';
+export * from './PolyProjector.js';
 export * from './PolyRenderer.js';
 export * from './PolyDivide.js';
 export * from './GridMesh.js';

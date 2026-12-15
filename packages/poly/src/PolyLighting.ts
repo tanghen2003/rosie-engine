@@ -57,7 +57,8 @@ function shade(L: Lights, n: readonly number[]): number[] {
 // A corner's color and the fog color to add after texturing ('mix' fog on a textured face).
 type CornerColor = { c: number[]; fog: number[] | null };
 
-// The corner colors of face f (corner depths z), given its turned face normal wn.
+// The corner colors of face f (corner depths z), given its turned face normal wn. A textured
+// face's color scales its texture.
 function faceColors(
   mat: Material,
   geo: Geometry,
@@ -67,8 +68,9 @@ function faceColors(
   z: readonly number[],
   scene: Scene,
   L: Lights,
+  textured = !!mat.map,
 ): CornerColor[] {
-  if (mat.blending && !mat.map && !mat.vertexColors)
+  if (mat.blending && !textured && !mat.vertexColors)
     return z.map(() => ({ c: [...(mat.color ?? FULL)], fog: null }));
   const lit = mat.lit !== false;
   const faceShade = lit ? shade(L, wn) : FULL;
@@ -82,7 +84,7 @@ function faceColors(
       256,
       Math.max(0, Math.trunc(((z[k]! - fog.near) * 256) / Math.max(1, fog.far - fog.near))),
     );
-    if (!mat.map) return { c: c.map((v, i) => v + (((fog.color[i]! - v) * s) >> 8)), fog: null };
+    if (!textured) return { c: c.map((v, i) => v + (((fog.color[i]! - v) * s) >> 8)), fog: null };
     c = c.map((v) => (v * (256 - s)) >> 8);
     return { c, fog: fog.mode === 'mix' ? fog.color.map((v) => (v * s) >> 8) : null };
   });
