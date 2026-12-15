@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Era Rift</title>
+<style>
+/* One screen, three eras: the page stays dark and plain so the picture carries the color. */
+:root{color-scheme:dark;--bg:#0b0a14;--ink:#ece8f4;--dim:#a49cb8;--edge:#8ce0f0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{width:min(100% - 24px,calc((100vh - 230px)*8/7),1024px);min-width:min(100% - 24px,320px);margin:0 auto;padding:16px 0}
+h1{font:700 26px/1.2 ui-monospace,monospace;margin:0}
+header p{margin:2px 0 12px;color:var(--dim)}
+canvas{display:block;width:100%;aspect-ratio:8/7;image-rendering:pixelated;background:#000}
+.row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:12px 0 0;color:var(--dim);font-size:14px}
+kbd{font:12px ui-monospace,monospace;color:var(--ink);padding:2px 6px;border-radius:4px;background:#262238}
+button{min-height:44px;padding:0 16px;border:0;border-radius:6px;font:600 14px system-ui;color:var(--ink);background:#262238;cursor:pointer;touch-action:none;user-select:none}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible{outline:2px solid var(--edge);outline-offset:2px}
+.touch{display:none}
+@media (pointer:coarse){.touch{display:flex;justify-content:space-between}.keys{display:none}}
+#status{font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Era Rift</h1>
+    <p>One game, drawn by a virtual NES, a virtual SNES and a 32-bit 3D renderer at once.</p>
+  </header>
+  <canvas id="screen" width="256" height="224" aria-label="Era Rift screen"></canvas>
+  <div class="row touch">
+    <span><button data-touch="touch-left" aria-label="Walk left">◀</button> <button data-touch="touch-right" aria-label="Walk right">▶</button></span>
+    <span><button data-touch="touch-rift-left">Rift ◀</button> <button data-touch="touch-rift-right">Rift ▶</button></span>
+    <button data-touch="touch-mix">Mix</button>
+    <button data-touch="touch-jump">Jump</button>
+  </div>
+  <div class="row keys">
+    <span><kbd>←</kbd> <kbd>→</kbd> walk</span>
+    <span><kbd>Space</kbd> jump</span>
+    <span><kbd>Q</kbd> <kbd>E</kbd> move the rift</span>
+    <span><kbd>M</kbd> rift or mixed eras</span>
+  </div>
+  <div class="row">
+    <button id="verify" disabled>Verify replay</button>
+    <span id="status" aria-live="polite"></span>
+  </div>
+</main>
+<script>/*BUNDLE*/</script>
+</body>
+</html>
