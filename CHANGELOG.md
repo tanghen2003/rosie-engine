@@ -5,6 +5,25 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+**Fixed**
+
+- core: an exception in `step` no longer breaks a session's record. Its input used to stay
+  on the tape without a frame, so Verify failed and the save could not be loaded. Now the
+  input is dropped and the run stops: `GameHarness.failure` (a `StepFailure`: frame, input,
+  error) is set, `advance` and `snapshot` throw, and `RealtimeDriver` and `ReplaySession`
+  run no more frames until `rewindTo`, `rewind` or `loadState`. Before, play went on from
+  the half-changed state. `RollbackSession` tries the frame again on the next tick, as a
+  wrong prediction may have caused it. An exception during a replay ends the replay.
+- core: an exception in `present` no longer loses the frame's hash or its run start / end.
+  `GameHarness.advance` takes an optional `onStepped` callback, called for every frame it
+  records.
+- core: `encodeTape` keeps a game's own fields in `FrameInput` inputs and their edges, by
+  writing format version 3. It used to drop them, so the tape replayed differently. Plain
+  `FrameInput` tapes are written as before.
+- core: `GameHarness.snapshot` copies the game's snapshot, so one that shares objects with
+  the live state (`{ ...state }` with nested objects) no longer changes as play goes on.
+  Rewind, rollback and watching the last run went back to a wrong state with such games.
+
 **Added**
 
 - core: `@rosie-engine/core/world2d` (experimental), collision and camera helpers for any

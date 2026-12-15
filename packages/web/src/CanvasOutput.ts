@@ -109,7 +109,8 @@ class NesCanvas extends ConsoleCanvas {}
 
 type FrameLoop = { stop(): void };
 // Calls `tick(now)` on every animation frame until stopped. An exception in `tick` is
-// reported and the loop keeps running, so one bad frame cannot freeze the game.
+// reported and the loop keeps running, so one bad frame cannot freeze the page. (A game
+// session whose `step` threw stays stopped until it is rewound: GameHarness.failure.)
 function runFrameLoop(
   tick: (now: number) => void,
   raf: (cb: (now: number) => void) => unknown = (cb) => globalThis.requestAnimationFrame(cb),

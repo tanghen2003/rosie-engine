@@ -10,6 +10,10 @@
 // - rewind(frames) goes back in the live run (option `rewind`), and saveState() /
 //   loadState() keep a run to continue later.
 //
+// An exception in the game's `step` stops the live run (`harness.failure`) with its record
+// intact: pump() passes the exception on once, then runs nothing until rewind() or
+// loadState(). An exception during a replay ends the replay.
+//
 // The output shown to the player is `session.output`: the live one, or the replay's.
 import {
   GameHarness,
@@ -184,9 +188,14 @@ class ReplaySession<State, Event, Output, Input, Start = number> {
     this.hashes.truncate(point.frame);
     this.points.length = i + 1;
     this.dropRunsAfter(point.frame);
-    for (const input of inputs) this.record(this.live.advance(input), this.live);
-    this.cuts.push(target); // frames up to the target are re-recorded unchanged
-    this.driver.attach(this.live); // timing restarts: no burst of catch-up frames
+    try {
+      for (const input of inputs)
+        this.live.advance(input, (events) => this.record(events, this.live));
+    } finally {
+      // Frames up to here are re-recorded unchanged: the target, unless the game threw.
+      this.cuts.push(this.live.frame);
+      this.driver.attach(this.live); // timing restarts: no burst of catch-up frames
+    }
     return now - target;
   }
 
@@ -277,9 +286,14 @@ class ReplaySession<State, Event, Output, Input, Start = number> {
   pump(now: number): number {
     const a = this.active;
     if (!a) return this.driver.pump(now);
-    const n = a.driver.pump(now);
-    if (a.done) this.stopReplay();
-    return n;
+    try {
+      return a.driver.pump(now);
+    } catch (error) {
+      a.done = true;
+      throw error;
+    } finally {
+      if (a.done) this.stopReplay();
+    }
   }
 
   verify(): VerifyResult<Start> {
