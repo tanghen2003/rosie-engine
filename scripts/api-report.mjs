@@ -19,6 +19,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const ENTRIES = [
   ['core', 'core', 'index', '@rosie-engine/core'],
   ['core-retro', 'core', 'retro', '@rosie-engine/core/retro'],
+  ['core-world2d', 'core', 'world2d', '@rosie-engine/core/world2d'],
   ['core-lint', 'core', 'lint', '@rosie-engine/core/lint'],
   ['nes', 'nes', 'index', '@rosie-engine/nes'],
   ['nes-render2d', 'nes', 'render2d', '@rosie-engine/nes/render2d'],
@@ -41,6 +42,11 @@ const EXPERIMENTAL = new Set([
   'SoundArbiter',
   'MaskedTileLookup',
   'RollbackSession', // 0.14.0
+  'Box2d', // core/world2d
+  'TileMove',
+  'GridMap',
+  'Camera2d',
+  'CameraShake',
   // nes
   'PpuDebugViews',
   'NesObservation',
@@ -103,7 +109,6 @@ const EXPERIMENTAL = new Set([
   'Png',
   'AssetPack',
   'AssetBuild',
-  'Camera2d',
   'Style',
   'StageGl',
   'GlPlan',
@@ -121,7 +126,6 @@ const EXPERIMENTAL = new Set([
   'Scene',
   'PolyRenderer',
   'GridMesh',
-  'GridMap',
   'PixelFont',
   'PolyScreen',
   'PolyTypes',

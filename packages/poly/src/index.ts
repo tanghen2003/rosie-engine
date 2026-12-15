@@ -17,7 +17,8 @@ export * from './PolyClip.js';
 export * from './PolyRenderer.js';
 export * from './PolyDivide.js';
 export * from './GridMesh.js';
-export * from './GridMap.js';
+// GridMap lives in core/world2d; it stays here for existing games.
+export { GridMap, CellTest } from '@rosie-engine/core/world2d';
 export * from './PixelFont.js';
 export * from './VectorGlyphs.js';
 export * from './VectorFont.js';

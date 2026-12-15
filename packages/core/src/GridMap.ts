@@ -2,10 +2,11 @@
 // integers in any fine unit; a cell is 1 << cellShift of them. The game says what a cell
 // is (any value) and, per question, which cells count: solid for movement, blocking for
 // sight. Outside the map the callbacks get null.
-// - slide: moves a square footprint, per axis, stopping flush against solid cells;
+// - slide: moves a square footprint, per axis, stopping flush against solid cells (for
+//   other shapes and long moves, see moveBox in TileMove);
 // - lineClear: whether a straight line passes no blocking cell (sampled along the line);
 // - rayLength: how far a ray goes before a blocking cell.
-import { fixedVector } from '@rosie-engine/core';
+import { fixedVector } from './DeterministicMath.js';
 
 type CellTest<T> = (cell: T | null) => boolean;
 type Body = { x: number; y: number };

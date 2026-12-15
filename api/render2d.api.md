@@ -204,6 +204,19 @@ type BitmapFontOptions = {
 };
 ```
 
+## Box2d
+
+### Rect2d (experimental)
+
+```ts
+type Rect2d = {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+};
+```
+
 ## Camera2d
 
 ### camera2d (experimental)
@@ -249,17 +262,6 @@ declare function followCamera(cam: Camera2d, tx: number, ty: number, o?: CameraF
 
 ```ts
 declare function parallax(value: number, factor: number): number;
-```
-
-### Rect2d (experimental)
-
-```ts
-type Rect2d = {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-};
 ```
 
 ## GlPlan

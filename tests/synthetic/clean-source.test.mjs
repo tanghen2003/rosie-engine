@@ -20,12 +20,12 @@ const allowed = {
   nes: ['@rosie-engine/core', '@rosie-engine/core/retro', '@rosie-engine/render2d'],
   snes: ['@rosie-engine/core', '@rosie-engine/core/retro', '@rosie-engine/render2d'],
   web: ['@rosie-engine/core'],
-  render2d: ['@rosie-engine/core'],
-  poly: ['@rosie-engine/core'],
+  render2d: ['@rosie-engine/core', '@rosie-engine/core/world2d'],
+  poly: ['@rosie-engine/core', '@rosie-engine/core/world2d'],
 };
 // Entry files (package.json "exports"); every other module is exported from index.ts.
 const entries = {
-  core: ['index.ts', 'retro.ts', 'lint.ts'],
+  core: ['index.ts', 'retro.ts', 'world2d.ts', 'lint.ts'],
   nes: ['index.ts', 'render2d.ts', 'apu.ts'],
   snes: ['index.ts', 'render2d.ts', 'dsp.ts'],
   web: ['index.ts'],
