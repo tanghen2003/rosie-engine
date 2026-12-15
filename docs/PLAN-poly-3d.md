@@ -2,7 +2,7 @@
 
 狀態（2026-12-10 更新）：
 
-- Phase 0 spike 已完成，結果在 `spikes/poly-phase0/RESULTS.md`：效能及格（約 2,100 個貼圖三角形，Node 4.1 ms、Chromium 4.4 ms），Node 和 Chromium 的畫面 hash 一致。Firefox 和 Safari 還沒驗。
+- Phase 0 spike 已完成，結果在 `spikes/poly-phase0/RESULTS.md`（已移除，見 commit `e532eda`）：效能及格（約 2,100 個貼圖三角形，Node 4.1 ms、Chromium 4.4 ms），Node 和 Chromium 的畫面 hash 一致。Firefox 和 Safari 還沒驗。
 - Phase 4（類比輸入）已經在 0.14.0 做完（`a8235da`）：`FrameInput.axes`、tape version 4、web 的 `STANDARD_AXES`。
 - 2026-12-12：`poly-engine` 分支開了實驗版 `packages/poly`（全部 API 標成 experimental），內容抽自 Harbor Night（`docs/PLAN-harbor-demo.md`）。它是**渲染器加工具**，不是 virtual console：沒有 VRAM、GPU 指令或 snapshot。API 仿 three.js：`Scene`、`Mesh`、`Camera`、`PolyRenderer.render`，scene graph 只放在 presenter，不進 game state。涵蓋 Phase 2 的一部分（4.12 矩陣、ordering table、任意方向的鏡頭、背面剔除、平行光與環境光、depth cue 霧）和 Phase 1 的繪圖部分（六種三角形模式、CLUT 貼圖、dithering、兩種半透明），另有格子地圖碰撞與 `gridMesh`、點陣字。Phase 1 的 VRAM 模型、texture page 和 mask bit，以及 Phase 2 的頂點光照（目前是每面一個光照）和 3D 碰撞都還沒做。
 - 2026-12-13：補齊效果的計劃在 `docs/PLAN-poly-effects.md`（半透明、2D、光照、貼圖色深、近平面、動畫、render to texture）。

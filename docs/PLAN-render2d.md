@@ -1,6 +1,6 @@
 # 計劃：一般用途的 2D renderer，可選用 NES / SNES 風格規則
 
-狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
+狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`（已移除，見 commit `e532eda`）：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
 
 Phase 1–5 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。Phase 3：`stage.view` 世界座標、`Camera2d`、tilemap 視差和單軸重複。Phase 4：風格規則（`new Stage(256, 240, STYLE_NES)`）和 `stage.violations` 報告。Phase 5：範例遊戲 `games/glowmoth-hollow`。
 
