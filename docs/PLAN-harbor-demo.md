@@ -94,7 +94,7 @@ demos/harbor-night/
 - 不開 package、不改 core 和 console package 的 API。
 - 不做第二個區域、躲藏點、道具、戰鬥或擊倒守衛。
 - 不做 near-plane subdivision、Z-buffer 或透視校正。
-- 部署（GitHub Pages 或 itch.io）屬於對外發布，到 M4 再由你決定。
+- 部署（GitHub Pages 或 itch.io）屬於對外發布，到 M4 再決定。
 
 ## 風險
 

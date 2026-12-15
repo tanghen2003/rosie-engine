@@ -228,8 +228,9 @@ four-screen VRAM, which has room for every row and column on screen (right).
 | Horizontal mirroring, scrolling: 33 columns on screen, 32 in VRAM (left 8 px masked) | <img src="docs/media/firefly-night-edge-horizontal.png" alt="Scrolling with horizontal mirroring: the tree at the right edge turns into sky" width="256"> | <img src="docs/media/firefly-night-edge-horizontal-four.png" alt="The same frame with four-screen VRAM: the tree is whole" width="256"> |
 
 Not modelled: the CPU itself (costs are estimates, not counted cycles), changes in the
-middle of a scanline, OAM decay, and the APU's
-real waveforms and timing (the browser plays a light chip-sound approximation).
+middle of a scanline, OAM decay, and the APU's timing (its interrupts and the CPU cycles the
+DMC takes). By default the browser plays a light approximation of the chip's sound; the
+synthesized waveforms are a switch on the panel.
 
 ## Commands
 
@@ -460,9 +461,9 @@ off by default. HDMA can switch the BG mode (`target: 'mode'`) and a layer's til
 tile address (`target: 'bgRegs'`) from a line on, e.g. a Mode 7 floor above a mode 1
 status bar. Plan: `docs/PLAN-snes-fidelity.md`.
 
-Not modelled: hi-res modes 5 and 6, offset-per-tile modes 2/4/6, interlace. HDMA writes
-are plain data that apply from their line onward. Like the NES APU, the sound unit holds
-commands, not waveforms.
+Not modelled: the CPU and the sound CPU, DMA and HDMA timing, changes in the middle of a
+line, and the cartridges' enhancement chips. HDMA writes are plain data that apply from
+their line onward. Like the NES APU, the sound unit holds commands, not waveforms.
 
 `@rosie-engine/snes/dsp` (a separate entry point) models the sound DSP for a
 sample-accurate path: `SnesDsp` plays BRR samples from 64 KiB of audio RAM on eight
@@ -717,8 +718,6 @@ tapes to make an update pass. `decodeTape` reads older tape formats.
 
 ## Next steps
 
-- Move the packages to their own repository and publish versioned releases. The example game
-  is the second consumer, so the API has been used by two games.
-- Browser measurements (frame time, memory) in CI.
-- On evidence from a game: sprite-0 hit and overflow, mid-scanline effects, APU waveform
-  synthesis, mapper IRQ, and running `step` in a Worker.
+- Frame time and memory measurements in CI. The browser run checks the pictures only.
+- On evidence from a game: changes in the middle of a scanline, a mapper's IRQ counter, and
+  running `step` in a Worker.
