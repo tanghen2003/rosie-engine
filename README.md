@@ -16,10 +16,11 @@
 </p>
 
 A game on ROSIE is a pure `step` function plus a `present` function that draws the state on
-an output: a virtual **NES**, a virtual **SNES**, a free 2D **Stage** (`render2d`), or 3D in
-the 32-bit console style (`poly`). The engine runs it in real time, records every frame's input, and can prove that a session
-replays to the same state hash on every frame. That one guarantee gives you replays, rewind,
-save states, golden-tape regression tests and rollback netplay.
+an output: a virtual **NES**, a virtual **SNES**, a free 2D **Stage** (`render2d`), or one of
+two 32-bit console styles: 3D in triangles (`poly`), or quads over background planes
+(`quad`). The engine runs it in real time, records every frame's input, and can prove that a
+session replays to the same state hash on every frame. That one guarantee gives you replays,
+rewind, save states, golden-tape regression tests and rollback netplay.
 
 > **Status: 0.x, experimental.** The packages are not on npm; use them from this repository
 > ([how](#using-it-in-another-repository)). Minor versions may change the API;
@@ -42,10 +43,11 @@ with the repository as working examples.
 - **Replay as a feature, not a bolt-on.** `ReplaySession` records a compact tape (about 13
   bytes a frame with hashes), verifies it in the background, rewinds, saves and loads states.
   `RollbackSession` runs 2-8 player rollback netplay on the same rules.
-- **Four outputs, one game model.** Virtual NES and SNES consoles model the hardware's
+- **Five outputs, one game model.** Virtual NES and SNES consoles model the hardware's
   limits (tiles, palettes, sprites per line, scroll splits, Mode 7, colour math, HDMA);
   `render2d` draws any picture up to 1280x720, with optional console style rules; `poly` draws
-  3D with integer maths and an ordering table.
+  3D with integer maths and an ordering table; `quad` stretches whole textures over four
+  corners, among scrolling and rotating planes.
 - **Pixel-exact translations.** The render2d translations of the console pictures match the
   console renderers pixel for pixel, checked over random video states and golden tapes (one
   SNES exception: [mosaic with mid-block HDMA](#rosie-enginerender2d-general-2d-renderer-experimental)).
@@ -53,8 +55,8 @@ with the repository as working examples.
   models are not checked against a real console or an emulator.
 - **Tested like a library.** Plain Node test suites, about 99% line coverage, generated API
   reports checked on every run, and golden tapes of thousands of frames per example game.
-- **Small.** No runtime dependencies. Packed sizes: core 47 kB, nes 68 kB, snes 69 kB, web
-  14 kB, render2d 58 kB, poly 78 kB. Lumen Spire, a complete NES-style game, is one 96 kB
+- **Small.** No runtime dependencies. Packed sizes: core 49 kB, nes 68 kB, snes 69 kB, web
+  14 kB, render2d 60 kB, poly 81 kB, quad 33 kB. Lumen Spire, a complete NES-style game, is one 96 kB
   HTML page.
 
 ## Quick start
@@ -157,7 +159,7 @@ flowchart LR
     STATE[("State<br/>plain data")]
     PRESENT["present(state, events, output)"]
   end
-  OUTPUT["Output<br/>NesConsole · SnesConsole · Stage"]
+  OUTPUT["Output<br/>NesConsole · SnesConsole · Stage<br/>PolyConsole · QuadConsole"]
 
   IN -->|FrameInput| TAPE --> STEP --> STATE --> PRESENT --> OUTPUT -->|RGBA, sound| OUT
   STATE --> HASH
@@ -178,11 +180,14 @@ flowchart BT
   nes["@rosie-engine/nes<br/>virtual NES"]
   snes["@rosie-engine/snes<br/>virtual SNES"]
   poly["@rosie-engine/poly<br/>32-bit style 3D"]
+  quad["@rosie-engine/quad<br/>32-bit style quads and planes"]
   web["@rosie-engine/web<br/>browser host pieces"]
   render2d --> core
   nes --> core
   snes --> core
   poly --> core
+  quad --> core
+  quad --> poly
   web --> core
   nes -.->|nes/render2d entry only| render2d
   snes -.->|snes/render2d entry only| render2d
@@ -249,7 +254,7 @@ synthesized waveforms are a switch on the panel.
 npm test           # tsc -b, every engine and game suite in parallel, API check
 npm run check      # lint + test + format check
 npm run check:fast # the same without the golden tapes, for quick checks while working
-npm run test:browsers # the golden tapes and StageGl in Chromium, Firefox and WebKit (Playwright)
+npm run test:browsers # the golden tapes, Saffron Run and StageGl in Chromium, Firefox and WebKit (Playwright)
 npm run coverage   # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench      # synthetic benchmark (Node)
 npm run media      # re-render the README's screenshots and animations into docs/media
@@ -735,31 +740,32 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 
 ## Tests
 
-| Suite                                                                                                                                                                                      | Covers                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `extracted-modules`, `nes-video`, `oam-audio`                                                                                                                                              | core and nes modules with synthetic data                                                                                 |
-| `virtual-hardware`                                                                                                                                                                         | end-to-end: a made-up game runs 600 frames; replay, snapshot/restore and a `Math.random` catch                           |
-| `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                                                        |
-| `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                                                      |
-| `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                                          |
-| `snes-video`, `snes-wide`, `snes-debug`, `snes-modes`, `snes-dsp`, `hardware-features`                                                                                                     | SNES video, wide pictures, debug views, direct color / EXTBG / HDMA mode switches, the DSP, windows; NES sprite-0 hit    |
-| `replay-safety`                                                                                                                                                                            | exceptions in `step` and `present`, a game's own input fields in tape files, snapshots that share objects with the state |
-| `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                                               |
-| `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                                                       |
-| `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load                             |
-| `render2d-camera`                                                                                                                                                                          | World coordinates, visibility, parallax and wrap, big maps, tile queries, camera follow, replay                          |
-| `render2d-style`                                                                                                                                                                           | Each style rule checked and enforced, presets, flicker, a replayed NES-style run with no violations                      |
-| `render2d-gl`                                                                                                                                                                              | `stage.frame()`, batching, dropped sprite rows, line pixels, `StageGl` against a recording WebGL2 stand-in               |
-| `render2d-palette`                                                                                                                                                                         | Palettes, indexed images and tilemaps, cell attributes, `colorsPerTile` and `subPalettes`, packs, the WebGL plan         |
-| `render2d-nes`, `render2d-snes`                                                                                                                                                            | `drawNesTo` / `drawSnesTo` against the console renderers over random PPU states, pixel for pixel                         |
-| `render2d-sound`                                                                                                                                                                           | `StageOutput` with NES and SNES sound units: AudioSync, snapshots                                                        |
-| `render2d-windows`                                                                                                                                                                         | Every window combination against a reference; per-row spans; the colour window                                           |
-| `render2d-composite`                                                                                                                                                                       | Colour math, brightness, 5-bit precision and mosaic against a reference; errors; the GPU fallback                        |
-| `render2d-affine`                                                                                                                                                                          | Affine tilemaps against plain tilemaps and the SNES renderer's Mode 7; style rules; WebGL                                |
-| `render2d-lines`                                                                                                                                                                           | Per-line scroll, palette lines and backgrounds against row-by-row drawing; style rules; WebGL and its software fallback  |
-| `render2d-output`                                                                                                                                                                          | NES and SNES pictures copied exactly, options, a Stage in a Stage, style rules, presenting again, GPU uploads            |
-| `render2d-assets`                                                                                                                                                                          | PNG decoding (every colour type, depth, filter, compression level), asset packs, style checks, `rosie-pack`              |
-| `clean-source`                                                                                                                                                                             | the layout rules above                                                                                                   |
+| Suite                                                                                                                                                                                      | Covers                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extracted-modules`, `nes-video`, `oam-audio`                                                                                                                                              | core and nes modules with synthetic data                                                                                                                         |
+| `virtual-hardware`                                                                                                                                                                         | end-to-end: a made-up game runs 600 frames; replay, snapshot/restore and a `Math.random` catch                                                                   |
+| `engine-requests`, `realtime-driver`, `replay-tools`, `ppu-debug`, `tile-layer`, `existing-games`, `graphics-helpers`, `buttons`, `snapshot-version`, `entry-points`, `deterministic-math` | 0.2.0–0.13.0 APIs                                                                                                                                                |
+| `web`                                                                                                                                                                                      | the web package in Node, with fake Web Audio, DOM events and canvas                                                                                              |
+| `optimization`, `golden-output`                                                                                                                                                            | optimized paths against 240 hashes recorded before optimization                                                                                                  |
+| `snes-video`, `snes-wide`, `snes-debug`, `snes-modes`, `snes-dsp`, `hardware-features`                                                                                                     | SNES video, wide pictures, debug views, direct color / EXTBG / HDMA mode switches, the DSP, windows; NES sprite-0 hit                                            |
+| `replay-safety`                                                                                                                                                                            | exceptions in `step` and `present`, a game's own input fields in tape files, snapshots that share objects with the state                                         |
+| `rewind`, `rollback`, `analog-input`                                                                                                                                                       | rewind and saved states; netplay peers on a simulated network; analog axes                                                                                       |
+| `web-host`                                                                                                                                                                                 | save slots, debug overlay, sampled audio and echo, `broadcastLink`                                                                                               |
+| `render2d`                                                                                                                                                                                 | Stage commands, exact transforms, clipping, tilemaps, text, golden pictures, rewind and load                                                                     |
+| `render2d-camera`                                                                                                                                                                          | World coordinates, visibility, parallax and wrap, big maps, tile queries, camera follow, replay                                                                  |
+| `render2d-style`                                                                                                                                                                           | Each style rule checked and enforced, presets, flicker, a replayed NES-style run with no violations                                                              |
+| `render2d-gl`                                                                                                                                                                              | `stage.frame()`, batching, dropped sprite rows, line pixels, `StageGl` against a recording WebGL2 stand-in                                                       |
+| `render2d-palette`                                                                                                                                                                         | Palettes, indexed images and tilemaps, cell attributes, `colorsPerTile` and `subPalettes`, packs, the WebGL plan                                                 |
+| `render2d-nes`, `render2d-snes`                                                                                                                                                            | `drawNesTo` / `drawSnesTo` against the console renderers over random PPU states, pixel for pixel                                                                 |
+| `render2d-sound`                                                                                                                                                                           | `StageOutput` with NES and SNES sound units: AudioSync, snapshots                                                                                                |
+| `render2d-windows`                                                                                                                                                                         | Every window combination against a reference; per-row spans; the colour window                                                                                   |
+| `render2d-composite`                                                                                                                                                                       | Colour math, brightness, 5-bit precision and mosaic against a reference; errors; the GPU fallback                                                                |
+| `render2d-affine`                                                                                                                                                                          | Affine tilemaps against plain tilemaps and the SNES renderer's Mode 7; style rules; WebGL                                                                        |
+| `render2d-lines`                                                                                                                                                                           | Per-line scroll, palette lines and backgrounds against row-by-row drawing; style rules; WebGL and its software fallback                                          |
+| `render2d-output`                                                                                                                                                                          | NES and SNES pictures copied exactly, options, a Stage in a Stage, style rules, presenting again, GPU uploads                                                    |
+| `render2d-assets`                                                                                                                                                                          | PNG decoding (every colour type, depth, filter, compression level), asset packs, style checks, `rosie-pack`                                                      |
+| `quad-raster`, `quad-planes`, `quad-processor`, `quad-renderer`, `quad-console`                                                                                                            | Quads over four corners; planes against a pixel-by-pixel reference; commands and texture memory; poly scenes in quads; snapshots, rewind and each hardware limit |
+| `clean-source`                                                                                                                                                                             | the layout rules above                                                                                                                                           |
 
 The NES example game adds sim, present, layer, golden-behaviour (16,000 frames) and
 snapshot-compatibility (a saved 0.9.1 snapshot) suites. The SNES example adds a bot that
@@ -819,7 +825,7 @@ The packages are not on npm, so a game takes a copy of the ones it uses.
 1. Copy `tsconfig.base.json` to the repository's root (every package extends it), and into
    its `packages/`: `packages/core`, the output's package, and `packages/web` for a browser
    host. `nes` and `snes` also need `packages/render2d` to build, though a game that does not
-   import their `/render2d` entry does not bundle it.
+   import their `/render2d` entry does not bundle it. `quad` also needs `packages/poly`.
    Add the copies to the root `workspaces`, and to the game's dependencies at the same version.
 2. Let the game's tsconfig extend `tsconfig.base.json` too, with the packages as project
    references so `tsc -b` builds them first. TypeScript 5.8 is the version used here.
