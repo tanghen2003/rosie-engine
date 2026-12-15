@@ -2,7 +2,7 @@
 //
 // Sprite attributes are one byte on the NES: palette (bits 0-1), behind the background
 // (0x20), horizontal flip (0x40), vertical flip (0x80). Everywhere here a sprite's look is
-// either that byte, as original data stores it, or named options:
+// either that byte, as the hardware stores it, or named options:
 //   { palette: 2, flipX: true }
 //
 // Screen coordinates: `y` is the first scanline the sprite covers. The OAM stores one less

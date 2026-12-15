@@ -113,6 +113,7 @@ const EXPERIMENTAL = new Set([
   'Style',
   'StageGl',
   'GlPlan',
+  'GlPrograms',
   'StageFrame',
   'StageOptions',
   'StyleChecker',

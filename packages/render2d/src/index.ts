@@ -54,3 +54,4 @@ export {
 } from './Style.js';
 export { StageGl } from './StageGl.js';
 export { GlOp, planFrame } from './GlPlan.js';
+export { GlContext } from './GlPrograms.js';

@@ -1,7 +1,3 @@
-Scope: this licence covers the ROSIE engine: packages/, examples/, scripts/, tests/ and
-bench/. The games in games/ and the demos in demos/ are not covered by it. Each engine
-package also carries its own copy of this licence.
-
 MIT License
 
 Copyright (c) 2026 ROSIE contributors

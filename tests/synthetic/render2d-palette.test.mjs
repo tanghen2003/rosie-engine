@@ -532,6 +532,8 @@ function fakeGl() {
       createVertexArray: () => ({}),
       createTexture: () => ({}),
       createFramebuffer: () => ({}),
+      canvas: new EventTarget(),
+      isContextLost: () => false,
       getShaderParameter: () => true,
       getProgramParameter: () => true,
       getUniformLocation: (_, name) => ({ name }),

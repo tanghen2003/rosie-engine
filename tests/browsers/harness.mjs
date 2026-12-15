@@ -2,8 +2,10 @@
 // loads it into each browser. It replays every game's golden tapes through the same
 // observe() the Node golden suites use (rendered pixels, events, music, sound) and compares
 // each frame with the recording made under Node. It needs no canvas: the pixels come from
-// the engine's software renderers, so this checks the browser's JavaScript engine.
+// the engine's software renderers, so this checks the browser's JavaScript engine. One more
+// check draws with WebGL (webgl.mjs).
 import { decodeTape, firstBehaviorDifference } from '@rosie-engine/core';
+import { checkStageGl } from './webgl.mjs';
 import * as lumen from '../../games/lumen-spire/test/golden/capture.mjs';
 import * as saltwind from '../../games/saltwind-saga/test/golden/capture.mjs';
 import * as glowmoth from '../../games/glowmoth-hollow/test/golden/capture.mjs';
@@ -43,4 +45,13 @@ function runCheck(name) {
   return { name, frames, ms: performance.now() - start, diff: null };
 }
 
-globalThis.rosieGolden = { names: CHECKS.map((c) => c.name), runCheck };
+// The WebGL check, with a result like runCheck's (`skipped` without WebGL2).
+async function runWebgl(name) {
+  const start = performance.now();
+  return { name, ...(await checkStageGl()), ms: performance.now() - start };
+}
+
+globalThis.rosieGolden = {
+  names: [...CHECKS.map((c) => c.name), 'StageGl'],
+  runCheck: (name) => (name === 'StageGl' ? runWebgl(name) : runCheck(name)),
+};

@@ -2,6 +2,7 @@
   "name": "firefly-night",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "An original NES-style catching game that runs under the real NES sprite and CPU limits, built on @rosie-engine/core and @rosie-engine/nes.",
   "dependencies": {
