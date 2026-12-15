@@ -18,7 +18,7 @@
 - `PLAN-poly-3d.md`：原本的 3D 計劃。Phase 1（VirtualGpu）和 Phase 5（VirtualSpu）一直沒做，這份計劃重新規劃這兩項。
 - `PLAN-poly-effects.md`：P1–P7 已完成，當時的結論是「VirtualGpu 不做」。這份計劃重新檢討這個決定（見〈VirtualGpu 要不要做〉）。
 - `PLAN-limits.md`：NES / SNES 的可選硬體限制和「硬體檢查」。這份計劃的限制名稱、模式和報告格式跟它一致。
-- `spikes/poly-phase0/RESULTS.md`：效能與決定性的基準。
+- `spikes/poly-phase0/RESULTS.md`（已移除，見 commit `e532eda`）：效能與決定性的基準。
 
 ## 背景：現在做到哪裡
 

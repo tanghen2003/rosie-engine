@@ -282,12 +282,10 @@ demos/cinder-tide/      a 32-bit style 2D shoot-'em-up on poly's sprites (docs/P
 demos/moonlit-gallery/  the 32-bit 3D limits, one exhibit each, switchable (docs/PLAN-moonlit-gallery.md)
 demos/era-rift/         one game drawn as NES, SNES and 32-bit 3D at once, split by a moving rift or mixed (prototype)
 examples/               the smallest game, run headless (hello-stage.mjs)
-spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
-spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)
 tests/                  engine suites; import only by package name
 bench/                  benchmark; imports only by package name
 scripts/                API reports, release tags, README media (demo-media.mjs)
-docs/                   design plans, upgrade guides, the logo and README media
+docs/                   design plans, the logo and README media
 ```
 
 Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
@@ -714,12 +712,6 @@ ones are refused with a clear error.
 Updating: replace the `packages/*` folders with the newer copy, follow the CHANGELOG's
 migration notes, and run the game's regression and replay suites. Do not re-record replay
 tapes to make an update pass. `decodeTape` reads older tape formats.
-
-Instructions to hand to a game's developer (game-agnostic, with `<...>` placeholders):
-`docs/UPGRADE-0.1-to-0.6.md` and `docs/UPGRADE-0.6-to-0.13.md` (step-by-step upgrades),
-`docs/PILOT-core-api.md` (a test-only pilot of the core replay API for a game that drives
-its own loop and replay) and `docs/PILOT-round-2.md` (rerunning that pilot on a newer
-engine, against the first round's findings).
 
 ## Next steps
 

@@ -12,7 +12,7 @@
 
 - 一個**可以在瀏覽器直接玩的原創 demo**：夜間港口倉庫，俯視斜角的 3D 潛入，約 3 分鐘可以玩完。
 - 借用的是**類型**（俯視鏡頭的 3D 潛入、32-bit 時代的低多邊形畫面），不是任何一款既有遊戲。
-- 在 Phase 0 spike（`spikes/poly-phase0`）上延伸，用純 JS 寫成**獨立 demo**，放在 `demos/harbor-night/`。
+- 在 Phase 0 spike（`spikes/poly-phase0`，已移除，見 commit `e532eda`）上延伸，用純 JS 寫成**獨立 demo**，放在 `demos/harbor-night/`。
   - M1、M2 時不開 package。M2 之後，demo 裡通用的部分抽成實驗版 `packages/poly`（TypeScript），demo 改用它；遊戲規則和內容仍留在 demo。
 - 照樣守住 ROSIE 的承諾：pure `step`、fixed-point 狀態、tape replay、state hash，Node 和瀏覽器跑出相同的畫面 hash。
 
