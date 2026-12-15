@@ -58,8 +58,17 @@ function sweep(
 
 // Moves the box by (dx, dy), x first and then y, stopping each axis flush against a solid
 // tile. A move of any length stops at the first one, so fast boxes do not pass through
-// walls. Tiles the box is already in do not hold it. Changes `box`; returns what it hit.
-function moveBox(box: Rect2d, dx: number, dy: number, size: number, solid: TileTest): BoxHit {
+// walls. Tiles the box is already in do not hold it. `ledge` tiles stop only a box that
+// comes down onto them: it passes through from below and from the sides. Changes `box`;
+// returns what it hit.
+function moveBox(
+  box: Rect2d,
+  dx: number,
+  dy: number,
+  size: number,
+  solid: TileTest,
+  ledge?: TileTest,
+): BoxHit {
   check(box, size);
   checkInt(dx, 'dx', -LIMIT, LIMIT);
   checkInt(dy, 'dy', -LIMIT, LIMIT);
@@ -72,7 +81,9 @@ function moveBox(box: Rect2d, dx: number, dy: number, size: number, solid: TileT
   }
   if (dy) {
     const lead = dy > 0 ? box.y + box.h - 1 : box.y;
-    const got = sweep(lead, dy, box.x, box.x + box.w - 1, size, (ty, tx) => solid(tx, ty));
+    const stops = (ty: number, tx: number) =>
+      solid(tx, ty) || (dy > 0 && ledge !== undefined && ledge(tx, ty));
+    const got = sweep(lead, dy, box.x, box.x + box.w - 1, size, stops);
     box.y += got;
     if (got !== dy) hit.y = dy > 0 ? 1 : -1;
   }
