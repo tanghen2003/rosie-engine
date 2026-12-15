@@ -100,43 +100,96 @@ function drawTileLine(
   // Mode 0 gives each BG its own 32 colors; other 2bpp/4bpp layers share 0-127.
   const palBase = mode === 0 ? l * 32 : 0;
   const palStride = bpp === 2 ? 4 : bpp === 4 ? 16 : 0;
-  let x = x0;
-  while (x < width) {
-    const wx = (((sx + x) % mapW) + mapW) % mapW;
-    const col = Math.floor(wx / tileW);
-    const entry = vram[layerMapAddress(layer, col, row)]!;
-    let tile = entry & 0x3ff;
+  if (width - x0 > SNES_MAX_WIDTH * 2) throw new RangeError(`tile line of ${width - x0} pixels`);
+  const cells = tileW >> 3;
+  const { index, prio } = cellLine;
+  // Whole 8-pixel cells into cellLine, from the one x0 is in; then the pixels shown.
+  const start = (((sx + x0) % mapW) + mapW) % mapW,
+    fine = start & 7,
+    end = fine + width - x0;
+  for (let at = 0, wx = start - fine; at < end; at += 8, wx = wx + 8 < mapW ? wx + 8 : 0) {
+    const entry = vram[layerMapAddress(layer, Math.floor(wx / tileW), row)]!;
     const hflip = entry & 0x4000,
-      vflip = entry & 0x8000;
-    const prio = entry & 0x2000 ? 1 : 0;
-    const palBits = (entry >> 10) & 7;
-    const base0 = palBase + palBits * palStride;
-    let ty = vflip ? tileSize - 1 - fineY : fineY;
-    const fx0 = wx % tileW;
-    if (tileSize === 16) {
-      if (ty >= 8) tile += 16;
-      ty &= 7;
+      cell = (wx % tileW) >> 3;
+    let ty = entry & 0x8000 ? tileSize - 1 - fineY : fineY,
+      t = (entry & 0x3ff) + (hflip ? cells - 1 - cell : cell);
+    if (ty >= 8) {
+      t += 16;
+      ty -= 8;
     }
-    for (let fx = fx0; fx < tileW && x < width; fx++, x++) {
-      let px = hflip ? tileW - 1 - fx : fx;
-      let t = tile;
-      if (px >= 8) {
-        t += 1;
-        px -= 8;
-      }
-      const base = (layer.chars + (t & 0x3ff) * words) & 0x7fff;
-      const bit = 7 - px;
-      let c = 0;
-      for (let pair = 0; pair < bpp >> 1; pair++) {
-        const w = vram[(base + pair * 8 + ty) & 0x7fff]!;
-        c |= ((w >> bit) & 1) << (pair * 2);
-        c |= ((w >> (bit + 8)) & 1) << (pair * 2 + 1);
-      }
-      ix[x] = c ? base0 + c : 0;
-      pr[x] = prio;
-      if (pal) pal[x] = palBits;
+    const palBits = (entry >> 10) & 7;
+    const address = layer.chars + (t & 0x3ff) * words + ty;
+    drawCell(vram, address, bpp, hflip !== 0, palBase + palBits * palStride, index, at >> 2);
+    prio[at >> 2] = prio[(at >> 2) + 1] = entry & 0x2000 ? 0x01010101 : 0;
+    if (pal) {
+      const to = Math.min(width, x0 + at + 8 - fine);
+      for (let x = Math.max(x0, x0 + at - fine); x < to; x++) pal[x] = palBits;
     }
   }
+  const { indexBytes, prioBytes } = cellLine;
+  for (let x = x0, i = fine; x < width; x++, i++) {
+    ix[x] = indexBytes[i]!;
+    pr[x] = prioBytes[i]!;
+  }
+}
+
+// A line of whole cells, one byte per pixel, written four pixels at a time: up to 7 pixels
+// more than a line before and after the part shown.
+const CELL_LINE = SNES_MAX_WIDTH * 2 + 16;
+const cellLine = (() => {
+  const index = new Int32Array(CELL_LINE >> 2),
+    prio = new Int32Array(CELL_LINE >> 2);
+  return {
+    index,
+    prio,
+    indexBytes: new Uint8Array(index.buffer),
+    prioBytes: new Uint8Array(prio.buffer),
+  };
+})();
+
+// A bitplane byte spread over the bytes of a word, one byte per pixel (in memory order)
+// with the plane's bit lowest: pixels 0..3 (bits 7..4) and 4..7, and the same mirrored.
+const planeWords = (bitOf: (px: number) => number): Int32Array => {
+  const words = new Int32Array(256),
+    bytes = new Uint8Array(words.buffer);
+  for (let b = 0; b < 256; b++)
+    for (let px = 0; px < 4; px++) bytes[b * 4 + px] = (b >> bitOf(px)) & 1;
+  return words;
+};
+const PLANE_LEFT = planeWords((px) => 7 - px),
+  PLANE_RIGHT = planeWords((px) => 3 - px),
+  FLIP_LEFT = planeWords((px) => px),
+  FLIP_RIGHT = planeWords((px) => 4 + px);
+
+// One row of an 8x8 tile into words i and i + 1 of `out`. The row's first two bitplanes are
+// VRAM word `at`, the next two 8 words on. `base` is added to every color but 0.
+function drawCell(
+  vram: Uint16Array,
+  at: number,
+  bpp: number,
+  flip: boolean,
+  base: number,
+  out: Int32Array,
+  i: number,
+): void {
+  const L = flip ? FLIP_LEFT : PLANE_LEFT,
+    R = flip ? FLIP_RIGHT : PLANE_RIGHT;
+  let left = 0,
+    right = 0;
+  for (let plane = 0; plane < bpp; plane += 2, at += 8) {
+    const w = vram[at & 0x7fff]!,
+      lo = w & 255,
+      hi = w >> 8;
+    left |= (L[lo]! | (L[hi]! << 1)) << plane;
+    right |= (R[lo]! | (R[hi]! << 1)) << plane;
+  }
+  // Only 2 and 4 bit tiles have a base: 1 in every byte whose color is not 0, times it.
+  if (base) {
+    left |= Math.imul((left | (left >> 1) | (left >> 2) | (left >> 3)) & 0x01010101, base);
+    right |= Math.imul((right | (right >> 1) | (right >> 2) | (right >> 3)) & 0x01010101, base);
+  }
+  out[i] = left;
+  out[i + 1] = right;
 }
 
 // The BG3 map entry at pixel (x, y) of BG3's plane: how modes 2 and 4 read their

@@ -192,7 +192,32 @@ function putPixel(out: Uint8ClampedArray, words: Uint32Array | undefined, i: num
   }
 }
 
-// Color math and output for one line starting at pixel `row`.
+// What a 5-bit channel adds to an RGBA word at one master brightness (red's entries carry
+// the alpha), so a pixel's word is red[r] | green[g] | blue[b].
+type ChannelWords = { red: Int32Array; green: Int32Array; blue: Int32Array };
+const channelCache = new Map<number, ChannelWords>();
+function channelWords(bright: number): ChannelWords {
+  let t = channelCache.get(bright);
+  if (t) return t;
+  t = { red: new Int32Array(32), green: new Int32Array(32), blue: new Int32Array(32) };
+  const word = new Uint32Array(1),
+    bytes = new Uint8ClampedArray(word.buffer);
+  for (let v = 0; v < 32; v++)
+    for (const [table, shift, alpha] of [
+      [t.red, 0, 255],
+      [t.green, 5, 0],
+      [t.blue, 10, 0],
+    ] as const) {
+      putPixel(bytes, undefined, 0, dim(v << shift, bright));
+      bytes[3] = alpha;
+      table[v] = word[0]!;
+    }
+  channelCache.set(bright, t);
+  return t;
+}
+
+// Color math and output for one line starting at pixel `row`. Lines without direct color
+// take one of two fast loops, which give mathPixel's colors.
 function emitMathLine(
   out: Uint8ClampedArray,
   words: Uint32Array | undefined,
@@ -202,10 +227,75 @@ function emitMathLine(
   m: MathLine,
   colors: Uint16Array | undefined,
 ): void {
+  if (words && !colors && !m.direct) {
+    if (m.math.layers || m.clip !== 'never') emitBlendedLine(words, row, width, line, m);
+    else emitPlainLine(words, row, width, line, m);
+    return;
+  }
   for (let x = 0; x < width; x++) {
     const c = mathPixel(line, m, x);
     if (colors) colors[row + x] = c;
     putPixel(out, words, row + x, c);
+  }
+}
+
+// emitMathLine without color math or clipping: CGRAM colors at the line's brightness.
+function emitPlainLine(
+  words: Uint32Array,
+  row: number,
+  width: number,
+  line: ComposedLine,
+  m: MathLine,
+): void {
+  const { red, green, blue } = channelWords(m.bright),
+    { mainColor } = line,
+    { cgram } = m;
+  for (let x = 0; x < width; x++) {
+    const c = cgram[mainColor[x]!]!;
+    words[row + x] = red[c & 31]! | green[(c >> 5) & 31]! | blue[(c >> 10) & 31]!;
+  }
+}
+
+// emitMathLine with color math or clipping: mathPixel with the line's settings read once.
+function emitBlendedLine(
+  words: Uint32Array,
+  row: number,
+  width: number,
+  line: ComposedLine,
+  m: MathLine,
+): void {
+  const { red, green, blue } = channelWords(m.bright),
+    { mainColor, mainSource, subColor, win } = line,
+    { cgram, fixed, useSub } = m,
+    { subtract, half } = m.math;
+  // The enable mask's bit n is source n (OBJ 4, BACK 5); OBJ + 2 has none.
+  const layers = m.math.layers & 63;
+  const clipIn = inColorMode(m.clip, true),
+    clipOut = inColorMode(m.clip, false),
+    preventIn = inColorMode(m.prevent, true),
+    preventOut = inColorMode(m.prevent, false);
+  for (let x = 0; x < width; x++) {
+    const inside = win[x]! & 32;
+    const c = (inside ? clipIn : clipOut) ? 0 : cgram[mainColor[x]!]!;
+    let r = c & 31,
+      g = (c >> 5) & 31,
+      b = (c >> 10) & 31;
+    if ((layers >> mainSource[x]!) & 1 && !(inside ? preventIn : preventOut)) {
+      const i = useSub ? subColor[x]! : 0,
+        o = i ? cgram[i]! : fixed,
+        // No halving where the sub screen shows its backdrop.
+        h = half && (i || !useSub) ? 1 : 0;
+      if (subtract) {
+        r = Math.max(0, r - (o & 31)) >> h;
+        g = Math.max(0, g - ((o >> 5) & 31)) >> h;
+        b = Math.max(0, b - ((o >> 10) & 31)) >> h;
+      } else {
+        r = Math.min(31, (r + (o & 31)) >> h);
+        g = Math.min(31, (g + ((o >> 5) & 31)) >> h);
+        b = Math.min(31, (b + ((o >> 10) & 31)) >> h);
+      }
+    }
+    words[row + x] = red[r]! | green[g]! | blue[b]!;
   }
 }
 

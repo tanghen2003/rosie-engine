@@ -82,15 +82,19 @@ function evaluateLine(
   field: number,
 ): number {
   const first = (ppu.obj.firstSprite ?? 0) & 127;
+  const small = ppu.spriteSize(false),
+    large = ppu.spriteSize(true),
+    oam = ppu.oam;
   let count = 0;
   for (let k = 0; k < 128; k++) {
     const i = (first + k) & 127;
-    const size = spriteSizeOf(ppu, i);
+    const size = (oam[512 + (i >> 2)]! >> ((i & 3) * 2)) & 2 ? large : small;
+    // The row first: it rules out most sprites.
+    if (spriteRow(ppu, i, y, field) >= size) continue;
     const left = ppu.spriteX(i);
     // Off the line, except at X = -256, which the hardware counts as in range (it takes a
     // place among the 32 but draws nothing).
     if ((left <= -size || left >= width) && left !== -256) continue;
-    if (spriteRow(ppu, i, y, field) >= size) continue;
     list[count++] = i;
   }
   return count;

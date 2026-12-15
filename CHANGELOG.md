@@ -3,6 +3,16 @@
 All packages share a version number. 0.x releases may break the API in minor versions;
 breaking changes are listed under **Breaking**.
 
+## Unreleased
+
+**Changed**
+
+- snes: `SnesRenderer` draws the same pixels in about 55-60% of the time (saltwind-saga's
+  median frame 2.1 → 1.2 ms in Node; a simple room 10 → 5 ms in Chrome with the CPU slowed
+  six times). Tiles are decoded four pixels at a time, and color math reads a line's
+  settings once. `snesTileLine` now throws a RangeError for a line of more than 1280 pixels
+  (twice the widest picture).
+
 ## 0.16.0
 
 poly: a third output, the 32-bit consoles, as a new experimental package. 3D written like
