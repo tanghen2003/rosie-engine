@@ -277,10 +277,11 @@ class SnesRenderer {
     windowed: number,
     s = 0,
   ) {
-    const win = this.line.win;
-    color.fill(0);
-    dep.fill(0);
-    if (source) source.fill(BACK);
+    const win = this.line.win,
+      w = this.w;
+    color.fill(0, 0, w);
+    dep.fill(0, 0, w);
+    if (source) source.fill(BACK, 0, w);
     for (let l = 0; l < 4; l++) {
       if (!bpp[l] || !(mask & (1 << l))) continue;
       const ix = this.bg.index[l]!,
@@ -288,9 +289,9 @@ class SnesRenderer {
       const d0 = depth[l * 2]!,
         d1 = depth[l * 2 + 1]!;
       const cut = windowed & (1 << l);
-      for (let x = 0; x < this.w; x++) {
+      for (let x = 0; x < w; x++) {
         const c = ix[x]!;
-        if (!c || win[x >> s]! & cut) continue;
+        if (!c || (cut && win[x >> s]! & cut)) continue;
         const d = pr[x] ? d1 : d0;
         if (d > dep[x]!) {
           dep[x] = d;
@@ -304,9 +305,9 @@ class SnesRenderer {
         pr = this.obj.prio;
       const cut = windowed & 16;
       // Sprites are in pixels: on a line composed in half-pixels each covers two.
-      for (let x = 0; x < this.w; x++) {
+      for (let x = 0; x < w; x++) {
         const c = ix[x >> s]!;
-        if (!c || win[x >> s]! & cut) continue;
+        if (!c || (cut && win[x >> s]! & cut)) continue;
         const d = depth[8 + pr[x >> s]!]!;
         if (d > dep[x]!) {
           dep[x] = d;

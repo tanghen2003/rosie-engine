@@ -247,6 +247,7 @@ npm run build:glowmoth # render2d example → games/glowmoth-hollow/dist-web/ind
 npm run build:firefly  # NES limits demo → games/firefly-night/dist-web/index.html
 npm run build:wide-demo # wide picture demo → demos/wide-picture/dist-web/index.html
 npm run build:rift     # three eras in one picture → demos/era-rift/dist-web/index.html
+npm run build:gpu-present # showing pictures with the GPU → demos/gpu-present/dist-web/index.html
 npm run golden:game    # re-record Lumen Spire's golden behaviour (after a deliberate change)
 npm run golden:saltwind # the same for Saltwind Saga
 npm run golden:glowmoth # the same for Glowmoth Hollow
@@ -281,6 +282,7 @@ demos/lantern-duel/     a 32-bit style 3D fighting game on poly (docs/PLAN-lante
 demos/cinder-tide/      a 32-bit style 2D shoot-'em-up on poly's sprites (docs/PLAN-cinder-tide.md)
 demos/moonlit-gallery/  the 32-bit 3D limits, one exhibit each, switchable (docs/PLAN-moonlit-gallery.md)
 demos/era-rift/         one game drawn as NES, SNES and 32-bit 3D at once, split by a moving rift or mixed (prototype)
+demos/gpu-present/      experiment: console pictures shown by WebGL2, checked and timed (RESULTS.md)
 examples/               the smallest game, run headless (hello-stage.mjs)
 spikes/poly-phase0/     3D plan Phase 0 spike (not a package; see its RESULTS.md)
 spikes/render2d-phase0/ render2d plan Phase 0 spike (not a package; see its RESULTS.md)

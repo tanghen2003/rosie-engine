@@ -170,6 +170,16 @@ function compare(snes, name) {
     );
   }
   checks++;
+  // Asking for `colors` takes the renderer's pixel-by-pixel output, not its fast loops.
+  const slow = new Uint8ClampedArray(want.length),
+    colors = new Uint16Array(want.length / 4);
+  snes.renderer.render(snes.ppu, slow, {
+    ...snes.renderOptions,
+    spriteLimit: snes.spriteLimit,
+    spriteDropOrder: snes.spriteDropOrder,
+    colors,
+  });
+  eq(fnv32(slow), fnv32(want), `${name}: fast and pixel-by-pixel output`);
   eq(snesStageDraw(snes).droppedSprites, snes.renderer.droppedSprites, `${name}: dropped sprites`);
   return stage;
 }
