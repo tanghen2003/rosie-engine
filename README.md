@@ -12,14 +12,18 @@
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
   <img alt="no runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-8a8a99">
   <img alt="coverage about 99% of lines" src="https://img.shields.io/badge/coverage-~99%25%20lines-2e7d3a">
-  <img alt="MIT licence for the engine packages" src="https://img.shields.io/badge/licence-MIT-8a8a99">
+  <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-8a8a99">
 </p>
 
 A game on ROSIE is a pure `step` function plus a `present` function that draws the state on
-an output: a virtual **NES**, a virtual **SNES**, or a free 2D **Stage** (`render2d`). The
-engine runs it in real time, records every frame's input, and can prove that a session
+an output: a virtual **NES**, a virtual **SNES**, a free 2D **Stage** (`render2d`), or 3D in
+the 32-bit console style (`poly`). The engine runs it in real time, records every frame's input, and can prove that a session
 replays to the same state hash on every frame. That one guarantee gives you replays, rewind,
 save states, golden-tape regression tests and rollback netplay.
+
+> **Status: 0.x, experimental.** The packages are not on npm; use them from this repository
+> ([how](#using-it-in-another-repository)). Minor versions may change the API;
+> [Stability](#stability) says which parts are settled.
 
 |                            [Lumen Spire](games/lumen-spire)                            |                            [Saltwind Saga](games/saltwind-saga)                            |                            [Glowmoth Hollow](games/glowmoth-hollow)                            |                                               [Firefly Night](games/firefly-night)                                               |
 | :------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------------------------: |
@@ -38,15 +42,20 @@ with the repository as working examples.
 - **Replay as a feature, not a bolt-on.** `ReplaySession` records a compact tape (about 13
   bytes a frame with hashes), verifies it in the background, rewinds, saves and loads states.
   `RollbackSession` runs 2-8 player rollback netplay on the same rules.
-- **Three outputs, one game model.** Virtual NES and SNES consoles model the hardware's
+- **Four outputs, one game model.** Virtual NES and SNES consoles model the hardware's
   limits (tiles, palettes, sprites per line, scroll splits, Mode 7, colour math, HDMA);
-  `render2d` draws any picture up to 1280x720, with optional console style rules.
+  `render2d` draws any picture up to 1280x720, with optional console style rules; `poly` draws
+  3D with integer maths and an ordering table.
 - **Pixel-exact translations.** The render2d translations of the console pictures match the
-  console renderers pixel for pixel, checked over random hardware states and golden tapes.
+  console renderers pixel for pixel, checked over random video states and golden tapes (one
+  SNES exception: [mosaic with mid-block HDMA](#rosie-enginerender2d-general-2d-renderer-experimental)).
+  This compares ROSIE's own renderers with each other. The console
+  models are not checked against a real console or an emulator.
 - **Tested like a library.** Plain Node test suites, about 99% line coverage, generated API
   reports checked on every run, and golden tapes of thousands of frames per example game.
-- **Small.** No runtime dependencies. Packed sizes: core 39 kB, nes 48 kB, snes 30 kB, web
-  12 kB, render2d 59 kB. A complete NES-style game bundles to about 93 KB.
+- **Small.** No runtime dependencies. Packed sizes: core 47 kB, nes 68 kB, snes 69 kB, web
+  14 kB, render2d 58 kB, poly 78 kB. Lumen Spire, a complete NES-style game, is one 96 kB
+  HTML page.
 
 ## Quick start
 
@@ -168,10 +177,12 @@ flowchart BT
   render2d["@rosie-engine/render2d<br/>2D Stage, style rules, WebGL"]
   nes["@rosie-engine/nes<br/>virtual NES"]
   snes["@rosie-engine/snes<br/>virtual SNES"]
+  poly["@rosie-engine/poly<br/>32-bit style 3D"]
   web["@rosie-engine/web<br/>browser host pieces"]
   render2d --> core
   nes --> core
   snes --> core
+  poly --> core
   web --> core
   nes -.->|nes/render2d entry only| render2d
   snes -.->|snes/render2d entry only| render2d
@@ -194,8 +205,8 @@ flowchart BT
 | [Glowmoth Hollow](games/glowmoth-hollow) | render2d, `STYLE_NES_LOOSE` | A camera, parallax, tile collisions, style reports, an optional WebGL backend (`?gl`)  | `npm run build:glowmoth` |
 | [Firefly Night](games/firefly-night)     | Virtual NES                 | The NES limits at work, with a panel that shows and switches them (below)              | `npm run build:firefly`  |
 
-Each game's README lists its controls and layout. The games are not covered by the engine's
-MIT licence.
+Each game's README lists its controls and layout. The games are MIT like the engine, so you
+can start your own from a copy of one.
 
 ### NES limits you can see
 
@@ -246,6 +257,10 @@ npm run build:game # example game → games/lumen-spire/dist-web/index.html
 npm run build:saltwind # SNES example → games/saltwind-saga/dist-web/index.html
 npm run build:glowmoth # render2d example → games/glowmoth-hollow/dist-web/index.html
 npm run build:firefly  # NES limits demo → games/firefly-night/dist-web/index.html
+npm run build:harbor   # 32-bit style 3D stealth demo → demos/harbor-night/dist-web/index.html
+npm run build:lantern  # 32-bit style fighting game → demos/lantern-duel/dist-web/index.html
+npm run build:cinder   # 32-bit style shoot-'em-up → demos/cinder-tide/dist-web/index.html
+npm run build:moonlit  # the 32-bit 3D limits → demos/moonlit-gallery/dist-web/index.html
 npm run build:wide-demo # wide picture demo → demos/wide-picture/dist-web/index.html
 npm run build:rift     # three eras in one picture → demos/era-rift/dist-web/index.html
 npm run build:gpu-present # showing pictures with the GPU → demos/gpu-present/dist-web/index.html
@@ -256,9 +271,8 @@ npm run golden:firefly  # the same for Firefly Night
 ```
 
 Packages: `@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`,
-`@rosie-engine/web`, `@rosie-engine/render2d` (called `@retro-engine/*` before 0.13.0).
-Licence: the engine is MIT (see `LICENSE`, and the copy in each package); the games and
-demos are not covered. `CHANGELOG.md` lists every change and migration note.
+`@rosie-engine/web`, `@rosie-engine/render2d`, `@rosie-engine/poly` (called
+`@retro-engine/*` before 0.13.0). `CHANGELOG.md` lists every change and migration note.
 
 ## Repository layout
 
@@ -268,8 +282,8 @@ tsconfig.base.json      shared strict compiler options
 tsconfig.json           solution file: project references (tsc -b)
 packages/
   core/                 @rosie-engine/core — no dependencies
-  nes/                  @rosie-engine/nes  — depends on core
-  snes/                 @rosie-engine/snes — depends on core (experimental)
+  nes/                  @rosie-engine/nes  — depends on core; its /render2d entry on render2d
+  snes/                 @rosie-engine/snes — depends on core; its /render2d entry on render2d (experimental)
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
   render2d/             @rosie-engine/render2d — general 2D software renderer; depends on core (experimental)
   poly/                 @rosie-engine/poly — 3D in the 32-bit console style; depends on core (experimental)
@@ -291,19 +305,21 @@ scripts/                API reports, release tags, README media (demo-media.mjs)
 docs/                   design plans, the logo and README media
 ```
 
-Each package has `src/index.ts` as its only public entry. It builds to `dist/` as plain
+Each package's main entry is `src/index.ts`. Some have more, listed in the `exports` of their
+`package.json`: `core/retro`, `core/world2d` and `core/lint`, `nes/render2d` and `nes/apu`,
+`snes/render2d` and `snes/dsp`, `poly/audio` and `poly/console`. A package builds to `dist/` as plain
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
-line like the source. Published sizes (packed, 0.16.0): core 40 kB, nes 68 kB, snes 68 kB, web 14 kB, render2d 59 kB, poly 84 kB.
+line like the source.
 
 Rules, each enforced by a check:
 
-| Rule                                                                                    | Enforced by                                                              |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `core` imports no package; `nes`, `snes`, `web`, `render2d` and `poly` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
-| Relative imports stay inside their package                                              | `clean-source.test.mjs`, ESLint                                          |
-| Every source file is exported from its `index.ts`                                       | `clean-source.test.mjs`                                                  |
-| No ROM address annotations (`$XXXX`)                                                    | `clean-source.test.mjs`                                                  |
-| Tests and benchmark use the public API only                                             | all imports are by package name                                          |
+| Rule                                                                                                                            | Enforced by                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; the others import only core, except that the `/render2d` entries of `nes` and `snes` import render2d | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                                                                                      | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is reachable from an entry point                                                                              | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                                                                            | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                                                                                     | all imports are by package name                                          |
 
 ## The game interface
 
@@ -334,7 +350,7 @@ replayed. The session's tape and hashes stay valid up to the last whole frame,
 ## Determinism rules
 
 A run must replay identically on any machine and in any browser (replays, Verify, golden
-tapes, and later networking all depend on it). `npm run test:browsers` replays every
+tapes and netplay all depend on it). `npm run test:browsers` replays every
 game's golden tapes in Chromium, Firefox and WebKit and checks each frame against the
 recording made under Node. In `init`, `step`, `snapshot`, `restore` and
 everything they call:
@@ -516,27 +532,27 @@ audio RAM uses, for a build log.
 A software renderer for games that do not want a virtual console's limits: any picture up to
 1280x720, drawn the same on every engine (see `docs/PLAN-render2d.md`).
 
-| Module                                                             | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Stage`                                                            | A `RasterOutput` drawn from scratch each frame: `begin(background)`, then `image` (flips, alpha, tint, rotation in `ANGLE_UNITS` and 8.8 scale about the centre), `tilemap` (scroll, `parallax`, `wrap` on both axes, one or none; only the visible part is drawn), `rect`, `line`, `text`, `clip`, by layer                                                                                                                                                                                 |
-| `Image2d`                                                          | Packed RGBA pixels (`rgba`), `frame`/`frames` for sprite sheets, `fromRgba` for decoded images; `tileset` and `tileMap` for tilemaps                                                                                                                                                                                                                                                                                                                                                         |
-| `BitmapFont`                                                       | Fixed-width glyphs from a grid of cells; `measure`, newlines                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `Camera2d`, `camera2d`, `followCamera`                             | A camera as integer data in the game's state: follows a target with a dead zone, lerp and world bounds; `stage.view(camera.x, camera.y)` then draws in world coordinates, and `visible` skips what is off screen                                                                                                                                                                                                                                                                             |
-| `tileAt`, `setTile`                                                | Read and change a tile map in `step` (collisions, doors, breakable blocks)                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `Style`, `STYLE_NES`, `STYLE_SNES`, `STYLE_NES_LOOSE`              | Optional retro rules for a Stage (`new Stage(256, 240, STYLE_NES)`; the NES presets and `NES_COLORS` come from `@rosie-engine/nes/render2d`, the SNES ones from `@rosie-engine/snes/render2d`): resolution, palette, rotation, scale, alpha levels, sprites per line (with flicker), tile size; each `'check'` (report) or `'enforce'` (apply). `stage.violations` lists what broke a rule this frame; `checkOnly` turns a preset into reports; `styleReport` gives lines for `DebugOverlay` |
-| `nesTileset`, `chrTileset`, `tileFrame`, `nesPalette`              | NES art as render2d assets (`@rosie-engine/nes/render2d`): a PPU game's tile rows, CHR bytes and `PaletteSet` become a tileset and a 32-colour `Palette`, drawn on a Stage with PpuRenderer's pixels; no art is redrawn                                                                                                                                                                                                                                                                      |
-| `AssetPack`                                                        | A game's images, frames, groups, fonts and tilesets in one `.r2d` file, read in `prepare` with `AssetPack.decode`; no PNG decoding at run time                                                                                                                                                                                                                                                                                                                                               |
-| `buildAssetPack`, `rosie-pack`                                     | Build a pack from PNG files and a JSON spec, with style checks per frame, tile or glyph (`colorsPerSprite`, `tileSize`, `alpha: "binary"`, `palette`) that name the image and place; the command fails the build on a problem unless `--warn`                                                                                                                                                                                                                                                |
-| `Palette`, `IndexedImage`, `tileAttr`                              | Indexed art drawn through a palette chosen at draw time: palette cycling, recolouring, sub-palettes (`paletteOffset`); tile maps with per-cell palette numbers, flips and a front bit (`frontLayer`), as on a console                                                                                                                                                                                                                                                                        |
-| `drawNesTo` / `drawSnesTo`, `useNesRender2d` (`/render2d` entries) | The console picture as Stage commands, pixel for pixel the same as the console renderer; `useNesRender2d` / `useSnesRender2d` render through it. A separate entry, so games that skip it do not bundle render2d                                                                                                                                                                                                                                                                              |
-| `StageOutput`                                                      | A Stage plus a sound unit (`VirtualApu` / `VirtualSnesAudio`) for render2d games: sound in snapshots, played with `AudioSync`                                                                                                                                                                                                                                                                                                                                                                |
-| `windowSpans`, `window`, `colorWindow`                             | Two column spans per row that hide commands (or/and/xor/xnor) and clip or stop colour math                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `composite`, `screen`, `math`, `mosaic`                            | Colour math against a sub screen or fixed colour, master brightness (per row too), mosaic; SNES precision with `bits: 5`                                                                                                                                                                                                                                                                                                                                                                     |
-| `affine`, `affineLines` (tilemaps)                                 | Turned, scaled and perspective tile maps with the SNES's Mode 7 integer steps                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `lineScrollX`, `paletteLines`, `lineBackground`                    | Per-line effects as data: scroll per picture row (status bars, wavy water, parallax bands), palette changes from a row down, a background colour per row (gradients)                                                                                                                                                                                                                                                                                                                         |
-| `stage.output`                                                     | Draws another `RasterOutput` (a `NesConsole`, a `SnesConsole`, another Stage) as an image with the usual options: a console picture as one layer of a bigger scene, scaled, faded or under a HUD. Not a sprite unless `sprite: true`                                                                                                                                                                                                                                                         |
-| `StageGl`                                                          | Optional WebGL2 backend for big pictures and many images: `StageGl.create(canvas)?.draw(stage)` instead of drawing `stage` on a 2D canvas. Same game, state and replays; pixels can differ slightly from the software renderer (blends by one level, rotated edges), so golden tests use software. `refresh(image or map)` after changing one; `demos/render2d-webgl` compares the two                                                                                                       |
-| `decodePng`                                                        | A PNG decoder in plain TypeScript (every colour type and bit depth, tRNS; not interlaced): no colour management, so the same pixels everywhere                                                                                                                                                                                                                                                                                                                                               |
+| Module                                                             | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Stage`                                                            | A `RasterOutput` drawn from scratch each frame: `begin(background)`, then `image` (flips, alpha, tint, rotation in `ANGLE_UNITS` and 8.8 scale about the centre), `tilemap` (scroll, `parallax`, `wrap` on both axes, one or none; only the visible part is drawn), `rect`, `line`, `text`, `clip`, by layer                                                                                                                                                                                                  |
+| `Image2d`                                                          | Packed RGBA pixels (`rgba`), `frame`/`frames` for sprite sheets, `fromRgba` for decoded images; `tileset` and `tileMap` for tilemaps                                                                                                                                                                                                                                                                                                                                                                          |
+| `BitmapFont`                                                       | Fixed-width glyphs from a grid of cells; `measure`, newlines                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Camera2d`, `camera2d`, `followCamera`                             | A camera as integer data in the game's state: follows a target with a dead zone, lerp and world bounds; `stage.view(camera.x, camera.y)` then draws in world coordinates, and `visible` skips what is off screen                                                                                                                                                                                                                                                                                              |
+| `tileAt`, `setTile`                                                | Read and change a tile map in `step` (collisions, doors, breakable blocks)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `Style`, `STYLE_NES`, `STYLE_SNES`, `STYLE_NES_LOOSE`              | Optional retro rules for a Stage (`new Stage(256, 240, STYLE_NES)`; the NES presets and `NES_COLORS` come from `@rosie-engine/nes/render2d`, the SNES ones from `@rosie-engine/snes/render2d`): resolution, palette, rotation, scale, alpha levels, sprites per line (with flicker), tile size; each `'check'` (report) or `'enforce'` (apply). `stage.violations` lists what broke a rule this frame; `checkOnly` turns a preset into reports; `styleReport` gives lines for `DebugOverlay`                  |
+| `nesTileset`, `chrTileset`, `tileFrame`, `nesPalette`              | NES art as render2d assets (`@rosie-engine/nes/render2d`): a PPU game's tile rows, CHR bytes and `PaletteSet` become a tileset and a 32-colour `Palette`, drawn on a Stage with PpuRenderer's pixels; no art is redrawn                                                                                                                                                                                                                                                                                       |
+| `AssetPack`                                                        | A game's images, frames, groups, fonts and tilesets in one `.r2d` file, read in `prepare` with `AssetPack.decode`; no PNG decoding at run time                                                                                                                                                                                                                                                                                                                                                                |
+| `buildAssetPack`, `rosie-pack`                                     | Build a pack from PNG files and a JSON spec, with style checks per frame, tile or glyph (`colorsPerSprite`, `tileSize`, `alpha: "binary"`, `palette`) that name the image and place; the command fails the build on a problem unless `--warn`                                                                                                                                                                                                                                                                 |
+| `Palette`, `IndexedImage`, `tileAttr`                              | Indexed art drawn through a palette chosen at draw time: palette cycling, recolouring, sub-palettes (`paletteOffset`); tile maps with per-cell palette numbers, flips and a front bit (`frontLayer`), as on a console                                                                                                                                                                                                                                                                                         |
+| `drawNesTo` / `drawSnesTo`, `useNesRender2d` (`/render2d` entries) | The console picture as Stage commands, pixel for pixel the same as the console renderer (known difference: on the SNES with mosaic, HDMA that changes a layer's scroll, Mode 7 matrix or screen inside a mosaic block); `useNesRender2d` / `useSnesRender2d` render through it. A separate entry, so games that skip it do not bundle render2d                                                                                                                                                                |
+| `StageOutput`                                                      | A Stage plus a sound unit (`VirtualApu` / `VirtualSnesAudio`) for render2d games: sound in snapshots, played with `AudioSync`                                                                                                                                                                                                                                                                                                                                                                                 |
+| `windowSpans`, `window`, `colorWindow`                             | Two column spans per row that hide commands (or/and/xor/xnor) and clip or stop colour math                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `composite`, `screen`, `math`, `mosaic`                            | Colour math against a sub screen or fixed colour, master brightness (per row too), mosaic; SNES precision with `bits: 5`                                                                                                                                                                                                                                                                                                                                                                                      |
+| `affine`, `affineLines` (tilemaps)                                 | Turned, scaled and perspective tile maps with the SNES's Mode 7 integer steps                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `lineScrollX`, `paletteLines`, `lineBackground`                    | Per-line effects as data: scroll per picture row (status bars, wavy water, parallax bands), palette changes from a row down, a background colour per row (gradients)                                                                                                                                                                                                                                                                                                                                          |
+| `stage.output`                                                     | Draws another `RasterOutput` (a `NesConsole`, a `SnesConsole`, another Stage) as an image with the usual options: a console picture as one layer of a bigger scene, scaled, faded or under a HUD. Not a sprite unless `sprite: true`                                                                                                                                                                                                                                                                          |
+| `StageGl`                                                          | Optional WebGL2 backend for big pictures and many images: `StageGl.create(canvas)?.draw(stage)` instead of drawing `stage` on a 2D canvas. Same game, state and replays; pixels can differ slightly from the software renderer (blends by one level, rotated edges), so golden tests use software. Known limit: it does not recover when the browser loses the WebGL context (a GPU reset, for example); reload the page. `refresh(image or map)` after changing one; `demos/render2d-webgl` compares the two |
+| `decodePng`                                                        | A PNG decoder in plain TypeScript (every colour type and bit depth, tRNS; not interlaced): no colour management, so the same pixels everywhere                                                                                                                                                                                                                                                                                                                                                                |
 
 Every input is an integer and all maths is integer, so golden picture tests can compare
 hashes across engines. A Stage keeps nothing between frames and needs no snapshot:
@@ -726,13 +742,18 @@ ones are refused with a clear error.
 
 ## Using it in another repository
 
-1. Copy `packages/core`, `packages/nes` and (for a browser host) `packages/web` into the
-   repository's `packages/`. Add them to the root `workspaces`, and add them as dependencies at
-   the same version.
-2. Add the packages as project references in the game's tsconfig so `tsc -b` builds them
-   first.
+The packages are not on npm, so a game takes a copy of the ones it uses.
+
+1. Copy `tsconfig.base.json` to the repository's root (every package extends it), and into
+   its `packages/`: `packages/core`, the output's package, and `packages/web` for a browser
+   host. `nes` and `snes` also need `packages/render2d` to build, though a game that does not
+   import their `/render2d` entry does not bundle it.
+   Add the copies to the root `workspaces`, and to the game's dependencies at the same version.
+2. Let the game's tsconfig extend `tsconfig.base.json` too, with the packages as project
+   references so `tsc -b` builds them first. TypeScript 5.8 is the version used here.
 3. Import by package name only. Bundlers resolve the workspace symlinks without alias config.
-4. Copy `tests/` too, so the engine suites and golden hashes keep running in CI.
+4. Test the game with its own golden tapes (`games/lumen-spire/test` shows how). The engine's
+   suites in `tests/` need this whole repository, so run them here.
 
 Updating: replace the `packages/*` folders with the newer copy, follow the CHANGELOG's
 migration notes, and run the game's regression and replay suites. Do not re-record replay
@@ -743,3 +764,13 @@ tapes to make an update pass. `decodeTape` reads older tape formats.
 - Frame time and memory measurements in CI. The browser run checks the pictures only.
 - On evidence from a game: changes in the middle of a scanline, a mapper's IRQ counter, and
   running `step` in a Worker.
+
+## Licence
+
+Everything in this repository, the engine, the example games and the demos with their art
+and music, is under the [MIT licence](LICENSE).
+
+ROSIE is an independent project, not affiliated with, endorsed by or sponsored by Nintendo,
+Sony or any other console maker. NES, SNES and other product names are trademarks of their
+owners and are used here only to describe the hardware the engine models. The repository
+contains no console firmware, commercial game code or game data.

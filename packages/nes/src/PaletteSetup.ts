@@ -5,7 +5,7 @@
 // transparent); the screen shows the backdrop, entry 0, there. Sprite entry 0 shares its
 // cell with background entry 0, as on hardware. Values are NES colour numbers (0x00-0x3F).
 //
-// Original data often addresses entries by their 0-31 index; `writePaletteEntries` takes
+// Compact data often addresses entries by their 0-31 index; `writePaletteEntries` takes
 // that form.
 import { VirtualPpu } from './VirtualPpu.js';
 

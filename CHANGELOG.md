@@ -5,6 +5,11 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+**Licence**
+
+- The example games and the demos are now MIT too, like the engine. `LICENSE` is the plain
+  MIT text and covers the whole repository.
+
 **Fixed**
 
 - core: an exception in `step` no longer breaks a session's record. Its input used to stay
@@ -866,8 +871,8 @@ Input by button name instead of by bit. The tape format does not change.
 ## 0.9.0
 
 Graphics, palettes and sound channels by name instead of by byte. Every helper also takes
-the byte form original data uses, so a game built from extracted tables can adopt it
-without converting that data.
+the hardware's byte form, so a game that keeps its tables as bytes can adopt it without
+converting them.
 
 **Added**
 
@@ -1175,5 +1180,5 @@ Requested by the game workspace integration (`docs/workspace/ENGINE_REQUIREMENTS
 
 ## 0.1.0
 
-First packaged release: modules extracted from the game project, optimization pass and
+First packaged release: the engine as separate packages, an optimization pass and
 stage A (virtual hardware, harness).
