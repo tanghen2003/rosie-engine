@@ -24,6 +24,8 @@ replays identically. It is a portfolio project: keep it readable and well tested
   (`drawNesTo`, `useNesRender2d`, `stageToNes`, the `STYLE_NES*` / `STYLE_SNES*` presets,
   `NES_COLORS`) lives only in the `./render2d` entry point, so games on the console
   renderers do not bundle render2d.
+- `packages/quad`: the start of a 32-bit console that draws with quads (`quad`,
+  `SpriteBuffer`); depends on core only so far. Plan: `docs/PLAN-quad.md`.
 - `packages/web`: browser host helpers; depends on core only.
 - `games/`: lumen-spire (NES), saltwind-saga (SNES), glowmoth-hollow (render2d with
   `STYLE_NES_LOOSE`), firefly-night (NES with its limits on: the NES limits demo). Each

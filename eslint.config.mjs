@@ -46,6 +46,7 @@ export default tseslint.config(
             { name: '@rosie-engine/nes', message: 'core must not depend on nes.' },
             { name: '@rosie-engine/snes', message: 'core must not depend on snes.' },
             { name: '@rosie-engine/poly', message: 'core must not depend on poly.' },
+            { name: '@rosie-engine/quad', message: 'core must not depend on quad.' },
           ],
           patterns: [
             gameCode,
@@ -250,6 +251,7 @@ export default tseslint.config(
       'packages/snes/src/**/*.ts',
       'packages/render2d/src/**/*.ts',
       'packages/poly/src/**/*.ts',
+      'packages/quad/src/**/*.ts',
       'games/lumen-spire/src/sim/**/*.ts',
       'games/lumen-spire/src/game.ts',
       'games/saltwind-saga/src/sim/**/*.ts',

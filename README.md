@@ -263,7 +263,7 @@ demos are not covered. `CHANGELOG.md` lists every change and migration note.
 ## Repository layout
 
 ```
-package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, packages/poly, games/*
+package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, packages/poly, packages/quad, games/*
 tsconfig.base.json      shared strict compiler options
 tsconfig.json           solution file: project references (tsc -b)
 packages/
@@ -273,6 +273,7 @@ packages/
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
   render2d/             @rosie-engine/render2d — general 2D software renderer; depends on core (experimental)
   poly/                 @rosie-engine/poly — 3D in the 32-bit console style; depends on core (experimental)
+  quad/                 @rosie-engine/quad — drawing with quads, the other 32-bit way; depends on core (experimental, started)
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
@@ -297,13 +298,13 @@ line like the source. Published sizes (packed, 0.16.0): core 40 kB, nes 68 kB, s
 
 Rules, each enforced by a check:
 
-| Rule                                                                                    | Enforced by                                                              |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `core` imports no package; `nes`, `snes`, `web`, `render2d` and `poly` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
-| Relative imports stay inside their package                                              | `clean-source.test.mjs`, ESLint                                          |
-| Every source file is exported from its `index.ts`                                       | `clean-source.test.mjs`                                                  |
-| No ROM address annotations (`$XXXX`)                                                    | `clean-source.test.mjs`                                                  |
-| Tests and benchmark use the public API only                                             | all imports are by package name                                          |
+| Rule                                                                                            | Enforced by                                                              |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; `nes`, `snes`, `web`, `render2d`, `poly` and `quad` import only core | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                                                      | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is exported from its `index.ts`                                               | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                                            | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                                                     | all imports are by package name                                          |
 
 ## The game interface
 
@@ -631,6 +632,22 @@ to that row changes them all from the next primitive on.
 [`examples/poly-color-cycle.mjs`](examples/poly-color-cycle.mjs) does both and checks that
 they draw the same pixels.
 
+### `@rosie-engine/quad`: drawing with quads (experimental, started)
+
+Not every 32-bit console drew triangles. This package is the start of the other kind, which
+stretched a whole texture over four corners, line by line, with no texture coordinates. So
+far it is the rasterizer: `quad(buffer, texture, corners, options)` draws into a
+`SpriteBuffer`, with half-transparency (`blend`), every other pixel (`mesh`) and shading
+added to the texture (`gouraud`). Background planes and a console follow
+([docs/PLAN-quad.md](docs/PLAN-quad.md), in Chinese).
+
+<img src="docs/media/quad-compare.png" alt="Three distorted checkerboards, drawn by poly on the left and quad on the right: poly's bend along the diagonal between its two triangles, quad's curve smoothly, and the half-transparent one is stippled" width="384">
+
+The same corners in poly (left) and quad (right). Two triangles break the texture along
+their shared side; a quad bends it as a whole. A turned half-transparent quad is stippled,
+because its lines overlap and mix some pixels twice. `scripts/quad-compare.mjs` draws the
+picture; `bench/quad.mjs` times both.
+
 ## Where the line is
 
 The engine provides mechanisms. Each game supplies its own content and rules:
@@ -699,6 +716,7 @@ The packages are in two tiers:
 | `@rosie-engine/snes`     | Extension | Experimental as a whole: one game (Saltwind Saga) so far                                                                        |
 | `@rosie-engine/render2d` | Extension | Experimental as a whole: one game (Glowmoth Hollow) so far                                                                      |
 | `@rosie-engine/poly`     | Extension | Experimental as a whole: demos only                                                                                             |
+| `@rosie-engine/quad`     | Extension | Experimental and just started: the rasterizer only, no console or game yet                                                      |
 
 The primary tier is what the engine promises: the deterministic loop, replay and
 verification, and the virtual NES, all checked by golden tapes. The extensions are tested

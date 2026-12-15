@@ -32,6 +32,7 @@ const ENTRIES = [
   ['poly', 'poly', 'index', '@rosie-engine/poly'],
   ['poly-audio', 'poly', 'audio', '@rosie-engine/poly/audio'],
   ['poly-console', 'poly', 'console', '@rosie-engine/poly/console'],
+  ['quad', 'quad', 'index', '@rosie-engine/quad'],
 ];
 
 const EXPERIMENTAL = new Set([
@@ -160,6 +161,9 @@ const EXPERIMENTAL = new Set([
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',
+  // quad (new; the whole package is experimental)
+  'SpriteBuffer',
+  'QuadRaster',
   // web
   'PcmStreamSink',
   // single exports of a stable module

@@ -12,6 +12,10 @@ breaking changes are listed under **Breaking**.
   through walls), `boxTouchesTile`, `regionAt` and `panCamera` (rooms), and `cameraShake`,
   `startShake`, `stepShake`, `shakeOffset`. Glowmoth Hollow uses it; its tapes are unchanged.
 
+- quad: `@rosie-engine/quad` (experimental), the start of an output for the 32-bit consoles
+  that drew with quads: `quad` stretches a whole texture over four corners of a
+  `SpriteBuffer`, with half-transparency, mesh and additive gouraud. No console yet.
+
 **Changed**
 
 - `GridMap` (poly) and `Camera2d` with its functions (render2d) moved to
