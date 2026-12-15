@@ -12,6 +12,12 @@ breaking changes are listed under **Breaking**.
 
 **Fixed**
 
+- render2d: `StageGl` survives a lost WebGL context (a GPU reset, a sleeping phone). The
+  canvas used to stay blank until the page was reloaded, as the browser restores a context
+  only for a page that asks. Now everything is made again and the last picture is shown
+  when the context is back; `draw` does nothing meanwhile. `npm run test:browsers` checks
+  this, and `StageGl`'s picture, in the three browsers. The shaders moved to their
+  own module, `GlPrograms` (type `GlContext`).
 - core: an exception in `step` no longer breaks a session's record. Its input used to stay
   on the tape without a frame, so Verify failed and the save could not be loaded. Now the
   input is dropped and the run stops: `GameHarness.failure` (a `StepFailure`: frame, input,
