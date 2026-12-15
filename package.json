@@ -30,6 +30,7 @@
     "build:cinder": "tsc -b && node demos/cinder-tide/build.mjs",
     "build:moonlit": "tsc -b && node demos/moonlit-gallery/build.mjs",
     "build:rift": "tsc -b && node demos/era-rift/build.mjs",
+    "build:gpu-present": "tsc -b && node demos/gpu-present/build.mjs",
     "media": "tsc -b && node scripts/demo-media.mjs"
   },
   "devDependencies": {
