@@ -24,6 +24,9 @@ replays identically. It is a portfolio project: keep it readable and well tested
   (`drawNesTo`, `useNesRender2d`, `stageToNes`, the `STYLE_NES*` / `STYLE_SNES*` presets,
   `NES_COLORS`) lives only in the `./render2d` entry point, so games on the console
   renderers do not bundle render2d.
+- `packages/quad`: a 32-bit console that draws with quads
+  (`QuadProcessor`) over background planes (`PlaneUnit`), and poly scenes with them
+  (`QuadRenderer`), as one output with snapshots (`QuadConsole`); depends on core and poly. Plan: `docs/PLAN-quad.md`; demo: `demos/saffron-run`.
 - `packages/web`: browser host helpers; depends on core only.
 - `games/`: lumen-spire (NES), saltwind-saga (SNES), glowmoth-hollow (render2d with
   `STYLE_NES_LOOSE`), firefly-night (NES with its limits on: the NES limits demo). Each
@@ -36,7 +39,8 @@ replays identically. It is a portfolio project: keep it readable and well tested
   with it. `scripts/demo-media.mjs` renders `docs/media/` from the games' bots and tapes;
   run it after a change that alters how the games look.
 
-Layers: core → render2d → nes/snes. render2d never imports a console.
+Layers: core → render2d → nes/snes, and core → poly → quad. render2d never imports a
+console, and poly never imports quad.
 `tests/synthetic/clean-source.test.mjs` checks the allowed imports, that every source
 file is reachable from an entry point, and that nothing the nes/snes main entry reaches
 imports render2d. A new entry point goes in the package's `package.json` `exports`, in

@@ -32,6 +32,7 @@ const ENTRIES = [
   ['poly', 'poly', 'index', '@rosie-engine/poly'],
   ['poly-audio', 'poly', 'audio', '@rosie-engine/poly/audio'],
   ['poly-console', 'poly', 'console', '@rosie-engine/poly/console'],
+  ['quad', 'quad', 'index', '@rosie-engine/quad'],
 ];
 
 const EXPERIMENTAL = new Set([
@@ -126,6 +127,7 @@ const EXPERIMENTAL = new Set([
   'Object3D',
   'Geometry',
   'Scene',
+  'PolyProjector',
   'PolyRenderer',
   'GridMesh',
   'PixelFont',
@@ -162,6 +164,28 @@ const EXPERIMENTAL = new Set([
   'PolyImport',
   'VectorGlyphs',
   'VectorFont',
+  // quad (new; the whole package is experimental)
+  'SpriteBuffer',
+  'QuadTypes',
+  'QuadLine',
+  'QuadRaster',
+  'QuadVram',
+  'QuadProcessor',
+  'QuadObjects',
+  'QuadRenderer',
+  'QuadBake',
+  'ArrayBook',
+  'PlaneTypes',
+  'PlaneScroll',
+  'PlaneRotation',
+  'PlaneWindow',
+  'PlaneMix',
+  'PlaneUnit',
+  'PlaneSprites',
+  'PlaneFloor',
+  'PlaneState',
+  'QuadConsole',
+  'QuadLimits',
   // web
   'PcmStreamSink',
   // single exports of a stable module

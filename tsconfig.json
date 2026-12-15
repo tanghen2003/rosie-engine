@@ -20,6 +20,9 @@
       "path": "packages/poly"
     },
     {
+      "path": "packages/quad"
+    },
+    {
       "path": "games/lumen-spire"
     },
     {

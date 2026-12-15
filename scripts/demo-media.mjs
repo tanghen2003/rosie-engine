@@ -1,5 +1,5 @@
 // Records the README's screenshots and animations from the example games and the poly
-// demos. Each game runs
+// and quad demos. Each game runs
 // headless in a GameHarness from a fixed input (a bot or a golden tape), so the pictures are
 // the same on every run and every machine.
 //   node scripts/demo-media.mjs            write docs/media/*.png (stills and animations) (after tsc -b)
@@ -29,10 +29,12 @@ import { vramView } from '../demos/harbor-night/src/present/vram.mjs';
 import * as lantern from '../demos/lantern-duel/src/game.mjs';
 import * as cinder from '../demos/cinder-tide/src/game.mjs';
 import * as moonlit from '../demos/moonlit-gallery/src/game.mjs';
+import * as saffron from '../demos/saffron-run/src/game.mjs';
 import { createBot as harborBot } from '../demos/harbor-night/test/bot.mjs';
 import { createBot as lanternBot } from '../demos/lantern-duel/test/bot.mjs';
 import { createBot as cinderBot } from '../demos/cinder-tide/test/bot.mjs';
 import { botInputs as moonlitInputs } from '../demos/moonlit-gallery/test/bot.mjs';
+import { createBot as saffronBot } from '../demos/saffron-run/test/bot.mjs';
 import { encodeApng, encodePng, encodeWav } from './media/encode.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -139,6 +141,15 @@ const GAMES = {
     frames: 966,
     stills: [180, 480, 720],
     anim: { from: 120, frames: 360, scale: 1 },
+  },
+  'saffron-run': {
+    game: saffron.SaffronRun,
+    output: () => new saffron.Screen(),
+    seed: () => 1,
+    input: () => fromBot(saffronBot()),
+    frames: 2470,
+    stills: [655, 2130],
+    anim: { from: 560, frames: 180, every: 3, delay: 5, scale: 1 },
   },
 };
 

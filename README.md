@@ -277,7 +277,7 @@ Packages: `@rosie-engine/core`, `@rosie-engine/nes`, `@rosie-engine/snes`,
 ## Repository layout
 
 ```
-package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, packages/poly, games/*
+package.json            npm workspaces: packages/core, packages/nes, packages/snes, packages/web, packages/render2d, packages/poly, packages/quad, games/*
 tsconfig.base.json      shared strict compiler options
 tsconfig.json           solution file: project references (tsc -b)
 packages/
@@ -287,6 +287,7 @@ packages/
   web/                  @rosie-engine/web  — browser host pieces for any console; depends on core
   render2d/             @rosie-engine/render2d — general 2D software renderer; depends on core (experimental)
   poly/                 @rosie-engine/poly — 3D in the 32-bit console style; depends on core (experimental)
+  quad/                 @rosie-engine/quad — drawing with quads, the other 32-bit way; depends on core and poly (experimental)
 games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
@@ -296,6 +297,7 @@ demos/harbor-night/     a 32-bit style 3D stealth demo on poly (plain JS, docs/P
 demos/lantern-duel/     a 32-bit style 3D fighting game on poly (docs/PLAN-lantern-duel.md)
 demos/cinder-tide/      a 32-bit style 2D shoot-'em-up on poly's sprites (docs/PLAN-cinder-tide.md)
 demos/moonlit-gallery/  the 32-bit 3D limits, one exhibit each, switchable (docs/PLAN-moonlit-gallery.md)
+demos/saffron-run/      a desert race on quad: an endless turned floor, quads, see-through tricks (plain JS)
 demos/era-rift/         one game drawn as NES, SNES and 32-bit 3D at once, split by a moving rift or mixed (prototype)
 demos/gpu-present/      experiment: console pictures shown by WebGL2, checked and timed (RESULTS.md)
 examples/               the smallest game, run headless (hello-stage.mjs)
@@ -313,13 +315,13 @@ line like the source.
 
 Rules, each enforced by a check:
 
-| Rule                                                                                                                            | Enforced by                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `core` imports no package; the others import only core, except that the `/render2d` entries of `nes` and `snes` import render2d | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
-| Relative imports stay inside their package                                                                                      | `clean-source.test.mjs`, ESLint                                          |
-| Every source file is reachable from an entry point                                                                              | `clean-source.test.mjs`                                                  |
-| No ROM address annotations (`$XXXX`)                                                                                            | `clean-source.test.mjs`                                                  |
-| Tests and benchmark use the public API only                                                                                     | all imports are by package name                                          |
+| Rule                                                                                                                                                          | Enforced by                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `core` imports no package; the others import only core, except that `quad` also imports poly, and the `/render2d` entries of `nes` and `snes` import render2d | `clean-source.test.mjs`, ESLint, and the packages' declared dependencies |
+| Relative imports stay inside their package                                                                                                                    | `clean-source.test.mjs`, ESLint                                          |
+| Every source file is reachable from an entry point                                                                                                            | `clean-source.test.mjs`                                                  |
+| No ROM address annotations (`$XXXX`)                                                                                                                          | `clean-source.test.mjs`                                                  |
+| Tests and benchmark use the public API only                                                                                                                   | all imports are by package name                                          |
 
 ## The game interface
 
@@ -653,6 +655,74 @@ to that row changes them all from the next primitive on.
 [`examples/poly-color-cycle.mjs`](examples/poly-color-cycle.mjs) does both and checks that
 they draw the same pixels.
 
+### `@rosie-engine/quad`: drawing with quads (experimental)
+
+Not every 32-bit console drew triangles. This package is the other kind, which
+stretched a whole texture over four corners, line by line, with no texture coordinates, and
+had a second chip for background planes. It has no sound unit ([docs/PLAN-quad.md](docs/PLAN-quad.md), in Chinese).
+
+Saffron Run (`demos/saffron-run`, `npm run build:saffron`) is a race built on it. The desert
+is one rotation plane that repeats to the horizon, the sky and the text are scroll planes,
+and the skiff, gates and rocks are quads. Its hardware panel turns every layer on and off and
+shows the limits; the bot's run draws the same pixels in Node, Chromium, Firefox and WebKit.
+
+| Being played                                                                                                           | A dust devil                                                                                                                   | The evening                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| <img src="docs/media/saffron-run-play.png" alt="Saffron Run being played: a sand skiff on a desert trail" width="256"> | <img src="docs/media/saffron-run-1.png" alt="Saffron Run: the desert shows through a dust devil beside the trail" width="256"> | <img src="docs/media/saffron-run-2.png" alt="Saffron Run: a gate late in the second lap, in evening light" width="256"> |
+
+<img src="docs/media/quad-planes.png" alt="A wooden crate and a stone pillar with dithered shadows on a paved floor that runs to the horizon, two ridges of hills behind, and bands of see-through mist that pass in front of the crate and behind the pillar" width="480">
+
+- `QuadProcessor` takes a frame's commands: textures at full size, stretched over a box or
+  over any four corners (`sprite`, `scaled`, `quad`), and plain `polygon`, `outline` and
+  `line`. Each can be half-transparent, half as bright or a shadow (`calc`), drawn at every
+  other pixel (`mesh`), shaded by adding to the texture (`gouraud`), and clipped. Textures
+  have colors of their own, a 16-color table, or numbers into the color memory, and must fit
+  in 512 KiB (`QuadVram`).
+- Pixels with numbers into the color memory choose one of four priorities, so a plane can
+  pass between two sprites: above, the mist is in front of the crate and behind the pillar.
+- `PlaneUnit` puts the sprites among up to four scroll planes and a rotation plane (or two
+  rotation planes alone) by priority. Scroll planes 0 and 1 can be scaled and shifted row by
+  row and column by column. `perspectivePlane` turns a rotation plane into a floor, as
+  above. Layers can be mixed with what is behind them, have a color offset added, and be cut
+  by two windows. `scripts/quad-planes.mjs` draws the picture.
+
+<img src="docs/media/quad-scene.png" alt="A stepped stone shrine with four columns and a golden ball, among trees with dithered shadows, on a wide grass floor with a paved path" width="480">
+
+- `QuadRenderer` draws a poly `Scene` with quads, one command a face: the same scene graph,
+  shapes, lights and animation, with `QuadMesh` and `QuadSprite` for what has a texture.
+  Each face takes a whole texture; `bakeTextures` (or `scripts/quad-textures.mjs`, from an
+  OBJ model and a PNG) cuts a texture mapped by coordinates up into one per face. Light is
+  added to the texture, so bright texels never go fully dark.
+- `floorPlane` lays a rotation plane on the ground of the 3D scene, under the same camera:
+  the grass above is one plane, not quads. `scripts/quad-scene.mjs` draws the picture;
+  `bench/quad-scene.mjs` times a scene in quads and in triangles.
+
+- `QuadConsole` is the two chips as a game's output. Its snapshots hold the planes' settings,
+  the color memory, and the textures and maps with what is in them now, so a game can cycle
+  colors or change a map in place and still be rewound. Blocks that did not change are shared
+  from one snapshot to the next (`bench/quad-snapshot.mjs`).
+- `quadViolations(console, QUAD_LIMITS_STRICT)` reports what the hardware could not have
+  shown in a frame: too many commands or pixels, corners out of range, shading on palette
+  colors, and planes that need more memory, or more reads of it, than there is. The budgets
+  for commands and pixels are magnitudes from published figures, not measurements.
+
+#### What quad models of the hardware
+
+| Part          | How quad models it                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Quads         | Whole textures drawn forward over four corners, line by line, with the extra pixels of slanted lines; half-transparency, shadow, mesh, additive gouraud            |
+| Sprite memory | 512 KiB for commands and textures, filled as they are loaded; wrong sizes and too much throw                                                                       |
+| Planes        | Four scroll planes and up to two rotation planes, with scroll, size and perspective per line, scroll per column, two windows, priorities, mixing and color offsets |
+| Limits        | `quadViolations`: budgets, corner range, plane memory and its reads, reduction (checks only)                                                                       |
+| Not modeled   | The sound unit, mosaic, bitmap planes, high-resolution modes, the memory's addresses and timing, the second processor                                              |
+
+<img src="docs/media/quad-compare.png" alt="Three distorted checkerboards, drawn by poly on the left and quad on the right: poly's bend along the diagonal between its two triangles, quad's curve smoothly, and the half-transparent one is stippled" width="384">
+
+The same corners in poly (left) and quad (right). Two triangles break the texture along
+their shared side; a quad bends it as a whole. A turned half-transparent quad is stippled,
+because its lines overlap and mix some pixels twice. `scripts/quad-compare.mjs` draws the
+picture; `bench/quad.mjs` times both.
+
 ## Where the line is
 
 The engine provides mechanisms. Each game supplies its own content and rules:
@@ -722,6 +792,7 @@ The packages are in two tiers:
 | `@rosie-engine/snes`     | Extension | Experimental as a whole: one game (Saltwind Saga) so far                                                                        |
 | `@rosie-engine/render2d` | Extension | Experimental as a whole: one game (Glowmoth Hollow) so far                                                                      |
 | `@rosie-engine/poly`     | Extension | Experimental as a whole: demos only                                                                                             |
+| `@rosie-engine/quad`     | Extension | Experimental and started: quads, background planes, 3D, snapshots and limits, with one demo; no sound                           |
 
 The primary tier is what the engine promises: the deterministic loop, replay and
 verification, and the virtual NES, all checked by golden tapes. The extensions are tested

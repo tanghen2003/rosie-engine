@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saffron Run</title>
+<style>
+/* VOICE: a caravan trail in the last hour of sun; the game is the window.
+   COLOUR and TYPE: dusk plum behind, the sail's saffron for actions. System fonts only. */
+:root{color-scheme:dark;--bg:#160a16;--panel:#261426;--line:#ffffff1a;--ink:#f8ece0;--dim:#c0a4a8;--gold:#ffc848}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(80% 50% at 50% 0%,#5a2440 0%,var(--bg) 70%) fixed,var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,14px)}
+header{margin:0 0 18px}
+h1{font:700 clamp(30px,5vw,46px)/1.05 ui-monospace,monospace;letter-spacing:.04em;margin:0;color:var(--gold)}
+header p{margin:6px 0 0;color:var(--dim);max-width:62ch}
+.stage{display:grid;grid-template-columns:minmax(0,800px) minmax(240px,320px);gap:28px;justify-content:center;align-items:start}
+.frame{padding:clamp(8px,1.6vw,16px);background:linear-gradient(#4a2438,#241020);border-radius:14px;box-shadow:inset 0 1px 0 #ffffff14,0 24px 60px #000a}
+canvas{display:block;width:100%;aspect-ratio:10/7;image-rendering:pixelated;image-rendering:crisp-edges;background:#000;border-radius:6px}
+canvas.replaying{outline:3px solid var(--gold);outline-offset:-3px}
+#status{margin:10px 2px 0;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;min-height:1.6em}
+aside{display:grid;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+h2{font:700 15px ui-monospace,monospace;letter-spacing:.06em;margin:0 0 10px;color:var(--gold)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
+dd{margin:0;color:var(--dim)}
+kbd{font:12px ui-monospace,monospace;padding:2px 6px;border-radius:4px;background:#482440;border-bottom:2px solid #000}
+.btn{display:block;width:100%;min-height:44px;margin:0 0 10px;border:0;border-radius:8px;font:600 14px system-ui;cursor:pointer;color:var(--ink);background:#482440;border-bottom:3px solid #000}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#result{margin:4px 0 0;font-size:14px;color:var(--gold);min-height:1.5em}
+.note{font-size:14px;color:var(--dim);margin:8px 0 0}
+details.card summary{cursor:pointer;font:700 15px ui-monospace,monospace;letter-spacing:.06em;color:var(--gold)}
+details.card[open] summary{margin:0 0 10px}
+fieldset{border:0;padding:0;margin:0 0 10px}
+legend{font-size:13px;color:var(--dim);padding:0;margin:0 0 4px}
+label{font-size:14px;margin-right:12px;white-space:nowrap}
+pre{font:12px/1.5 ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;margin:0 0 8px}
+@media (max-width:900px){.stage{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SAFFRON RUN</h1>
+    <p>Two laps of a desert trail on a sand skiff, in the style of the 32-bit console that drew with quads: every face is one whole texture pulled over four corners, and the endless desert is a single turned plane. On the ROSIE engine; every frame's input is recorded, so a run replays exactly.</p>
+  </header>
+  <div class="stage">
+    <div class="frame">
+      <canvas id="screen" width="320" height="224" aria-label="Saffron Run game screen"></canvas>
+      <p id="status" aria-live="off"></p>
+    </div>
+    <aside>
+      <section class="card">
+        <h2>CONTROLS</h2>
+        <dl>
+          <dt><kbd>Enter</kbd></dt><dd>Start</dd>
+          <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd>A</kbd> <kbd>D</kbd></dt><dd>Steer</dd>
+          <dt><kbd>&uarr;</kbd> <kbd>W</kbd> <kbd>Z</kbd></dt><dd>Go</dd>
+          <dt><kbd>&darr;</kbd> <kbd>S</kbd></dt><dd>Brake</dd>
+          <dt><kbd>Space</kbd> <kbd>X</kbd></dt><dd>Use the wind: faster, also on sand</dd>
+        </dl>
+        <p class="note">Pass the gates in order; each gives time and wind. Dust devils spin you round. A gamepad works too.</p>
+      </section>
+      <section class="card">
+        <h2>REPLAY</h2>
+        <button class="btn" id="watch" disabled>Watch last run</button>
+        <button class="btn" id="verify" disabled>Verify determinism</button>
+        <p id="result" aria-live="polite"></p>
+      </section>
+      <details class="card" id="hardware">
+        <summary>HARDWARE</summary>
+        <fieldset><legend>Layers, back to front</legend>
+          <label><input type="checkbox" data-view="sun" checked> Sun (scroll 2)</label>
+          <label><input type="checkbox" data-view="clouds" checked> Clouds (scroll 1)</label>
+          <label><input type="checkbox" data-view="land" checked> Tableland (scroll 0)</label>
+          <label><input type="checkbox" data-view="floor" checked> Desert (rotation)</label>
+          <label><input type="checkbox" data-view="sprites" checked> Quads</label>
+          <label><input type="checkbox" data-view="hud" checked> Text (scroll 3)</label>
+        </fieldset>
+        <label><input type="checkbox" data-view="shimmer" checked> Heat shimmer (scroll per line)</label>
+        <fieldset><legend>The sail</legend>
+          <label><input type="radio" name="sail" data-view="sail" value="blend" checked> Half see-through</label>
+          <label><input type="radio" name="sail" data-view="sail" value="mesh"> Mesh</label>
+          <label><input type="radio" name="sail" data-view="sail" value="solid"> Solid</label>
+        </fieldset>
+        <p class="note">Half see-through quads only mix with other quads: rocks show through the sail, the desert does not. Where a slanted line visits a pixel twice, it mixes twice. A mesh leaves out every other pixel, so it works over the planes too.</p>
+        <label><input type="checkbox" data-view="check"> Hardware check</label>
+        <pre id="hw-stats"></pre>
+        <pre id="hw-found" aria-live="off"></pre>
+      </details>
+    </aside>
+  </div>
+</main>
+<script>/*BUNDLE*/</script>
+</body>
+</html>
