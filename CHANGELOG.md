@@ -5,8 +5,17 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+**Added**
+
+- core: `@rosie-engine/core/world2d` (experimental), collision and camera helpers for any
+  output. New: `boxesOverlap`, `moveBox` (a box through solid tiles; long moves do not pass
+  through walls), `boxTouchesTile`, `regionAt` and `panCamera` (rooms), and `cameraShake`,
+  `startShake`, `stepShake`, `shakeOffset`. Glowmoth Hollow uses it; its tapes are unchanged.
+
 **Changed**
 
+- `GridMap` (poly) and `Camera2d` with its functions (render2d) moved to
+  `@rosie-engine/core/world2d`. poly and render2d still export them, unchanged.
 - snes: `SnesRenderer` draws the same pixels in about 55-60% of the time (saltwind-saga's
   median frame 2.1 → 1.2 ms in Node; a simple room 10 → 5 ms in Chrome with the CPU slowed
   six times). Tiles are decoded four pixels at a time, and color math reads a line's

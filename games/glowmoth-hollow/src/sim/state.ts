@@ -1,6 +1,6 @@
 // Game state: plain integers, booleans and arrays, so it snapshots as JSON. Positions are
 // in 1/16 pixel (SUB) for the moth and the beetles; everything else is in pixels or tiles.
-import { Camera2d, camera2d } from '@rosie-engine/render2d';
+import { Camera2d, camera2d } from '@rosie-engine/core/world2d';
 import { LEVEL } from '../content/level.js';
 import { TILE } from './world.js';
 

@@ -206,6 +206,7 @@ NES / SNES 的翻譯層（Phase 13）畫出的每一幀都符合自己的 STRICT
 
 做法和原計劃的差別：
 
+- **2026-12-15：`Camera2d` 已移到 `@rosie-engine/core/world2d`**，render2d 保留原本的匯出；碰撞（`moveBox`、`boxesOverlap`）也在那裡。物理引擎仍是非目標。
 - **沒有用 core 的 `ScrollCamera`。** 那是照 NES 遊戲寫的（一個畫面一段、到 pivot 才捲、16 位元繞回），一般 2D 遊戲要的是 dead zone、平滑跟隨和世界邊界。所以另外寫 `Camera2d`：純資料、整數，放在遊戲 state 裡，跟其他 state 一樣可以 snapshot 和重播。
 - **視差不必自己算每層的捲動量**：`stage.view(x, y)` 之後的指令都用世界座標，tilemap 的 `parallax`（8.8）決定這一層跟鏡頭移動的比例。
 - **tilemap 可以只沿一個軸重複**（`wrap: 'x'`）：視差背景通常只左右重複，上下不重複。

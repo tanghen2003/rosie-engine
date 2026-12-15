@@ -1,6 +1,6 @@
 // One frame of rules. Integer maths only: positions and speeds in 1/16 pixel.
 import { FrameInput, frameEdgeMasks } from '@rosie-engine/core';
-import { followCamera } from '@rosie-engine/render2d';
+import { Rect2d, boxesOverlap, followCamera, moveBox } from '@rosie-engine/core/world2d';
 import { LEVEL } from '../content/level.js';
 import { PAD } from './input.js';
 import {
@@ -15,7 +15,7 @@ import {
   newHero,
   newRun,
 } from './state.js';
-import { TILE, WORLD_H, WORLD_W, overlap, solidAt, solidBox, spikeBox } from './world.js';
+import { TILE, WORLD_H, WORLD_W, solidAt, solidBox, spikeBox } from './world.js';
 
 const RUN_ACCEL = 5,
   AIR_ACCEL = 4,
@@ -75,6 +75,15 @@ function step(s: State, input: FrameInput): GameEvent[] {
 
 const BOUNDS = { x: 0, y: 0, w: WORLD_W, h: WORLD_H };
 
+// The pixels the hero covers.
+const heroBox = (h: Hero): Rect2d => ({ x: h.x >> 4, y: h.y >> 4, w: HERO_W, h: HERO_H });
+const tileBox = (col: number, row: number): Rect2d => ({
+  x: col * TILE,
+  y: row * TILE,
+  w: TILE,
+  h: TILE,
+});
+
 function moveHero(h: Hero, held: number, pressed: number, events: GameEvent[]): void {
   const dir = PAD.axis(held, 'Left', 'Right');
   if (dir) h.facing = dir;
@@ -95,31 +104,16 @@ function moveHero(h: Hero, held: number, pressed: number, events: GameEvent[]): 
   }
   if (h.vy >= 0) h.rising = false;
   h.vy = Math.min(MAX_FALL, h.vy + GRAVITY);
-  // Move one axis at a time and stop at solid tiles.
-  h.x += h.vx;
-  let px = h.x >> 4;
-  const py = h.y >> 4;
-  if (solidBox(px, py, HERO_W, HERO_H)) {
-    px =
-      h.vx > 0
-        ? Math.floor((px + HERO_W) / TILE) * TILE - HERO_W
-        : (Math.floor(px / TILE) + 1) * TILE;
-    h.x = px * SUB;
-    h.vx = 0;
-  }
-  h.y += h.vy;
-  let qy = h.y >> 4;
-  h.onGround = false;
-  if (solidBox(px, qy, HERO_W, HERO_H)) {
-    if (h.vy > 0) {
-      qy = Math.floor((qy + HERO_H) / TILE) * TILE - HERO_H;
-      h.onGround = true;
-    } else qy = (Math.floor(qy / TILE) + 1) * TILE;
-    h.y = qy * SUB;
-    h.vy = 0;
-  }
+  // Positions keep 1/16 pixels; walls stop the whole-pixel box.
+  const box = heroBox(h);
+  const hit = moveBox(box, ((h.x + h.vx) >> 4) - box.x, ((h.y + h.vy) >> 4) - box.y, TILE, solidAt);
+  h.x = hit.x ? box.x * SUB : h.x + h.vx;
+  h.y = hit.y ? box.y * SUB : h.y + h.vy;
+  if (hit.x) h.vx = 0;
+  if (hit.y) h.vy = 0;
+  h.onGround = hit.y > 0;
   // Standing still on the ground moves less than a pixel a frame, so look one pixel down.
-  if (h.vy >= 0 && !h.onGround) h.onGround = solidBox(px, qy + 1, HERO_W, HERO_H);
+  if (h.vy >= 0 && !h.onGround) h.onGround = solidBox({ ...box, y: box.y + 1 });
   h.anim++;
 }
 
@@ -147,10 +141,9 @@ function moveBeetles(s: State, events: GameEvent[]): void {
     if (solidAt(tx, ty) || !solidAt(tx, ty + 1)) b.dir = b.dir > 0 ? -1 : 1;
     else b.x += b.dir * BEETLE_SPEED;
     // The moth stomps a beetle by coming down on it; any other touch hurts.
-    const hx = h.x >> 4,
-      hy = h.y >> 4;
-    if (!overlap(hx, hy, HERO_W, HERO_H, b.x >> 4, by, BEETLE_W, BEETLE_H)) continue;
-    if (h.vy > 0 && hy + HERO_H - by <= 6) {
+    const hero = heroBox(h);
+    if (!boxesOverlap(hero, { x: b.x >> 4, y: by, w: BEETLE_W, h: BEETLE_H })) continue;
+    if (h.vy > 0 && hero.y + HERO_H - by <= 6) {
       b.alive = false;
       b.squash = 30;
       h.vy = BOUNCE;
@@ -165,23 +158,22 @@ function moveBeetles(s: State, events: GameEvent[]): void {
 
 function touchThings(s: State, events: GameEvent[]): void {
   const h = s.hero;
-  const hx = h.x >> 4,
-    hy = h.y >> 4;
-  if (hy > WORLD_H || spikeBox(hx + 1, hy + 1, HERO_W - 2, HERO_H - 1)) return die(s, events);
+  const hero = heroBox(h);
+  const feet = { x: hero.x + 1, y: hero.y + 1, w: HERO_W - 2, h: HERO_H - 1 };
+  if (hero.y > WORLD_H || spikeBox(feet)) return die(s, events);
   LEVEL.seeds.forEach(([col, row], i) => {
-    if (s.seeds[i] || !overlap(hx, hy, HERO_W, HERO_H, col! * TILE, row! * TILE, TILE, TILE))
-      return;
+    if (s.seeds[i] || !boxesOverlap(hero, tileBox(col!, row!))) return;
     s.seeds[i] = true;
     s.taken++;
     events.push({ type: 'seed', index: i });
   });
   for (let i = s.checkpoint + 1; i < LEVEL.checkpoints.length; i++)
-    if (hx >= LEVEL.checkpoints[i]! * TILE) {
+    if (hero.x >= LEVEL.checkpoints[i]! * TILE) {
       s.checkpoint = i;
       events.push({ type: 'checkpoint', index: i });
     }
   const [dc, dr] = LEVEL.door;
-  if (overlap(hx, hy, HERO_W, HERO_H, dc! * TILE, dr! * TILE - 24, 16, 24)) {
+  if (boxesOverlap(hero, { x: dc! * TILE, y: dr! * TILE - 24, w: 16, h: 24 })) {
     s.scene = 'clear';
     s.t = 0;
     s.best = s.best ? Math.min(s.best, s.time) : s.time;

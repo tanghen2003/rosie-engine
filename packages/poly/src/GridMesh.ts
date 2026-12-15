@@ -1,7 +1,7 @@
 // A whole grid level as meshes, built once: a floor tile for each low cell and a block for
 // each tall one, with only the sides that no neighbour as tall covers. Faces that share a
 // material share one mesh, so a level is a handful of meshes however many cells it has.
-import { GridMap } from './GridMap.js';
+import { GridMap } from '@rosie-engine/core/world2d';
 import { Face, Geometry } from './Geometry.js';
 import { Group, Material, Mesh } from './Object3D.js';
 

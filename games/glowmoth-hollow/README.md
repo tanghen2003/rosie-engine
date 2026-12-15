@@ -23,7 +23,7 @@ R = rewind three seconds. A gamepad works too.
 
 ```
 src/content/   data only: the level (level.ts), pixel art as text (art.ts), a 5x7 font
-src/sim/       rules: state, the tile map and collisions (render2d's tileMap / tileAt),
+src/sim/       rules: state, the tile map (render2d's tileMap), collisions (core/world2d),
                moth physics in 1/16 pixel, beetles, checkpoints, a Camera2d in the state
 src/present/   state → render2d Stage: two parallax layers, the level, objects, HUD,
                title and clear screens

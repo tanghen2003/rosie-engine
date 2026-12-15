@@ -28,7 +28,16 @@ export * from './StageOutput.js';
 export * from './Png.js';
 export * from './AssetPack.js';
 export * from './AssetBuild.js';
-export * from './Camera2d.js';
+// The camera lives in core/world2d; these names stay here for existing games.
+export {
+  Camera2d,
+  Rect2d,
+  CameraFollow,
+  camera2d,
+  followCamera,
+  clampCamera,
+  parallax,
+} from '@rosie-engine/core/world2d';
 export {
   RuleMode,
   Style,
