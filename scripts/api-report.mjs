@@ -44,6 +44,7 @@ const EXPERIMENTAL = new Set([
   'RollbackSession', // 0.14.0
   'Box2d', // core/world2d
   'TileMove',
+  'PlatformBody',
   'GridMap',
   'Camera2d',
   'CameraShake',

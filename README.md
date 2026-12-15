@@ -385,12 +385,13 @@ data, for every console and renderer.
 | `boxesOverlap`                                          | Whether two boxes share any point (edges that only touch do not count)                                                               |
 | `moveBox`                                               | Moves a box through solid tiles, x then y, stopping flush; a fast box never passes through a wall. Returns the side hit on each axis |
 | `boxTouchesTile`                                        | Whether any tile under a box passes a test (spikes, ladders, standing on ground)                                                     |
+| `moveBody`, `bodyBox`, `dropThrough`                    | A platform game's body: gravity up to a top speed, walls, landing (`onGround`, `landed`), one-way ledges and dropping through them   |
 | `GridMap`                                               | A map of cells of any kind: sliding along walls, lines of sight                                                                      |
 | `camera2d`, `followCamera`, `clampCamera`, `parallax`   | A camera in the game's state: follows with a dead zone, lerp and world bounds                                                        |
 | `regionAt`, `panCamera`                                 | Rooms: which one a point is in, and panning the view into it                                                                         |
 | `cameraShake`, `startShake`, `stepShake`, `shakeOffset` | A fading shake, apart from the camera's position and the game's random numbers                                                       |
 
-Gravity, jumps and slopes are the game's: see `moveHero` in
+Jump feel (buffering, late presses, short hops) and slopes are the game's: see `moveHero` in
 [Glowmoth Hollow](games/glowmoth-hollow/src/sim/step.ts).
 
 ### `@rosie-engine/nes`: virtual NES hardware

@@ -11,6 +11,8 @@ breaking changes are listed under **Breaking**.
   output. New: `boxesOverlap`, `moveBox` (a box through solid tiles; long moves do not pass
   through walls), `boxTouchesTile`, `regionAt` and `panCamera` (rooms), and `cameraShake`,
   `startShake`, `stepShake`, `shakeOffset`. Glowmoth Hollow uses it; its tapes are unchanged.
+- core/world2d: `moveBody`, `bodyBox` and `dropThrough`, a platform game's body: gravity,
+  walls, landing and one-way ledges. `moveBox` takes an optional test for ledge tiles.
 
 **Changed**
 
