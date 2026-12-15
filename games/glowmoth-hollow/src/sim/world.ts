@@ -40,7 +40,6 @@ const solidAt = (tx: number, ty: number): boolean => {
   return t === MOSS || t === ROCK || t === BRICK;
 };
 
-const solidBox = (box: Rect2d) => boxTouchesTile(box, TILE, solidAt);
 // Spikes hurt in the lower five rows of their tile.
 const spikeBox = (box: Rect2d) =>
   boxTouchesTile(
@@ -49,4 +48,4 @@ const spikeBox = (box: Rect2d) =>
     (tx, ty) => tileAt(MAP, tx, ty) === SPIKES && box.y + box.h > ty * TILE + 3,
   );
 
-export { TILE, MAP, WORLD_W, WORLD_H, solidAt, solidBox, spikeBox };
+export { TILE, MAP, WORLD_W, WORLD_H, solidAt, spikeBox };

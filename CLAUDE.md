@@ -13,8 +13,8 @@ replays identically. It is a portfolio project: keep it readable and well tested
 ## Layout
 
 - `packages/core`: the game loop, input, replay, snapshots and determinism helpers. Entry
-  points: `index`, `retro`, `world2d` (collision and camera), `lint`. Imports no other
-  package.
+  points: `index`, `retro`, `world2d` (collision, platform bodies and camera),
+  `lint`. Imports no other package.
 - `packages/render2d`: the modern 2D renderer. `Stage` takes the drawing calls,
   `StyleChecker` applies the optional style rules (`Style.ts`), `SoftwareRenderer` and
   `StageGl` draw a `StageFrame` (the backend contract, `StageFrame.ts`). The drawing options

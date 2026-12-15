@@ -22,210 +22,24 @@
 // Make one StageGl for the game's canvas and keep it. The shader programs are compiled
 // once per WebGL context and shared by every StageGl on it, but a new canvas is a new
 // context: compiling (and the driver's work on first use) costs again, a visible stall.
+//
+// When the browser loses the context (a GPU reset, a sleeping phone), draw() does nothing
+// until it is back. Then everything is made and uploaded again, and the last drawn picture
+// is shown again without waiting for the next draw. The host has nothing to do.
 import { Image2d, IndexedImage, TileMap } from './Image2d.js';
 import { Clip, Stage } from './Stage.js';
 import { GlOp, IMAGE_FLOATS, RECT_FLOATS, planFrame } from './GlPlan.js';
-
-type GL = WebGL2RenderingContext;
-
-const HEAD = '#version 300 es\nprecision highp float;precision highp int;\n';
-const QUAD_VS = `${HEAD}
-layout(location=0) in vec2 corner;
-uniform vec2 screen;
-vec4 place(vec2 p){return vec4(p.x/screen.x*2.0-1.0,1.0-p.y/screen.y*2.0,0.0,1.0);}`;
-
-const IMAGE_VS = `${QUAD_VS}
-layout(location=1) in vec4 a0; // x y w h
-layout(location=2) in vec4 a1; // sx sy flipX flipY
-layout(location=3) in vec4 a2; // cos sin scale alpha
-layout(location=4) in vec4 a3; // tint
-uniform vec2 texSize;
-out vec2 uv;out float alpha;out vec3 tint;flat out int offset;
-void main(){
-  vec2 size=a0.zw,local=(corner-0.5)*size;
-  vec2 d=vec2(local.x*a2.x-local.y*a2.y,local.x*a2.y+local.y*a2.x)*a2.z;
-  gl_Position=place(a0.xy+size*0.5+d);
-  vec2 t=corner;if(a1.z>0.5)t.x=1.0-t.x;if(a1.w>0.5)t.y=1.0-t.y;
-  uv=(a1.xy+t*size)/texSize;alpha=a2.w;tint=a3.xyz;offset=int(a3.w);
-}`;
-const IMAGE_FS = `${HEAD}
-in vec2 uv;in float alpha;in vec3 tint;uniform sampler2D img;out vec4 o;
-// The software renderer's integer steps: tint scales a channel by (tint + 1) / 256 rounding
-// down, and the blend weight is ((a + (a >> 7)) * alpha16) >> 4 out of 256.
-void main(){
-  vec4 t=texture(img,uv);if(t.a==0.0)discard;
-  vec3 c=floor(floor(t.rgb*255.0+0.5)*tint/256.0)/255.0;
-  int a=int(t.a*255.0+0.5);
-  o=vec4(c,float(((a+(a>>7))*int(alpha))>>4)/256.0);
-}`;
-
-// Indexed images: the index, past the limit wrapped, picks a palette colour from offset on.
-const INDEXED_FS = `${HEAD}
-in vec2 uv;in float alpha;in vec3 tint;flat in int offset;
-uniform highp usampler2D img;uniform sampler2D pal;uniform vec2 texSize;uniform int limit,tz;
-out vec4 o;
-void main(){
-  int k=int(texelFetch(img,ivec2(floor(uv*texSize)),0).r);k=k-k/limit*limit;
-  if(k==0&&tz==1)discard;
-  vec4 t=texelFetch(pal,ivec2((offset+k)&255,0),0);if(t.a==0.0)discard;
-  vec3 c=floor(floor(t.rgb*255.0+0.5)*tint/256.0)/255.0;
-  int a=int(t.a*255.0+0.5);
-  o=vec4(c,float(((a+(a>>7))*int(alpha))>>4)/256.0);
-}`;
-
-const RECT_VS = `${QUAD_VS}
-layout(location=1) in vec4 a0; // x y w h
-layout(location=2) in vec4 a1; // r g b alpha
-out vec4 color;
-void main(){gl_Position=place(a0.xy+corner*a0.zw);color=a1;}`;
-const RECT_FS = `${HEAD}in vec4 color;out vec4 o;void main(){o=color;}`;
-
-const FULL_VS = `${HEAD}
-layout(location=0) in vec2 corner;out vec2 v;
-void main(){v=corner;gl_Position=vec4(corner*2.0-1.0,0.0,1.0);}`;
-// Tilemaps: the map holds tile | attributes << 16. Cells are filtered by the front bit,
-// flipped, and for indexed tilesets coloured through the palette.
-const tilemapFs = (indexed: boolean) => `${HEAD}
-uniform highp usampler2D map;uniform ${indexed ? 'highp usampler2D' : 'sampler2D'} tiles;
-uniform ivec2 scroll,mapSize;uniform int size,columns,count,cells;uniform ivec2 wrap;
-uniform float screenW,screenH;
-uniform sampler2D pal;uniform int offset,psize,pcount,limit,tz;
-uniform highp isampler2D lines;uniform int useLines;
-uniform int affine,outside,flipH,useRows;uniform ivec4 mat;uniform ivec2 center,aflip;
-uniform highp isampler2D rows;
-out vec4 o;
-int fmod(int a,int b){return a-b*int(floor(float(a)/float(b)));}
-void main(){
-  ivec2 p=ivec2(int(gl_FragCoord.x),int(screenH-gl_FragCoord.y));
-  ivec2 pw=mapSize*size,sc=scroll;
-  if(useLines==1)sc+=texelFetch(lines,ivec2(0,p.y),0).rg;
-  ivec2 w;int forced=0;
-  if(affine==1){
-    // The software renderer's (and the SNES's Mode 7) integer steps.
-    ivec4 M=useRows==1?texelFetch(rows,ivec2(0,p.y),0):mat;
-    int hx=sc.x-center.x,vy=sc.y-center.y;
-    int sy=aflip.y==1?flipH-1-p.y:p.y,sx=aflip.x==1?int(screenW)-1-p.x:p.x;
-    int bx=((M.x*hx)&~63)+((M.y*vy)&~63)+((M.y*sy)&~63)+(center.x<<8);
-    int by=((M.z*hx)&~63)+((M.w*vy)&~63)+((M.w*sy)&~63)+(center.y<<8);
-    w=ivec2((bx+M.x*sx)>>8,(by+M.z*sx)>>8);
-    if(w.x<0||w.y<0||w.x>=pw.x||w.y>=pw.y){
-      if(outside==0)discard;
-      if(outside>0){forced=outside;w=ivec2(fmod(w.x,size),fmod(w.y,size));}
-      else w=ivec2(fmod(w.x,pw.x),fmod(w.y,pw.y));
-    }
-  }else{
-    w=p+sc;
-    if(wrap.x==1)w.x=fmod(w.x,pw.x);else if(w.x<0||w.x>=pw.x)discard;
-    if(wrap.y==1)w.y=fmod(w.y,pw.y);else if(w.y<0||w.y>=pw.y)discard;
-  }
-  int id,a;
-  if(forced>0){id=forced;a=0;}
-  else{uint v=texelFetch(map,w/size,0).r;id=int(v&0xffffu);a=int(v>>16);}
-  if(id==0||id>count)discard;
-  if((cells==1&&(a&64)!=0)||(cells==2&&(a&64)==0))discard;
-  int lx=w.x-w.x/size*size,ly=w.y-w.y/size*size;
-  if((a&16)!=0)lx=size-1-lx;
-  if((a&32)!=0)ly=size-1-ly;
-  int t=id-1;
-  ivec2 at=ivec2((t-t/columns*columns)*size+lx,(t/columns)*size+ly);
-${
-  indexed
-    ? `  int k=int(texelFetch(tiles,at,0).r);k=k-k/limit*limit;
-  if(k==0&&tz==1)discard;
-  int pn=a&15,run=pcount>0?((offset/psize+pn)-(offset/psize+pn)/pcount*pcount)*psize:offset+pn*psize;
-  vec4 c=texelFetch(pal,ivec2((run+k)&255,0),0);`
-    : '  vec4 c=texelFetch(tiles,at,0);'
-}
-  if(c.a==0.0)discard;o=c;
-}`;
-const PRESENT_FS = `${HEAD}
-in vec2 v;uniform sampler2D pic;uniform sampler2D pal;uniform int mode,count;out vec4 o;
-void main(){
-  vec4 c=texture(pic,v);
-  if(mode==1){
-    // The nearest palette colour by squared RGB distance, ties to the earlier colour: the
-    // software renderer's rule, in integers.
-    ivec3 p=ivec3(floor(c.rgb*255.0+0.5));
-    int best=0x7fffffff;vec4 pick=c;
-    for(int i=0;i<count;i++){
-      vec4 q=texelFetch(pal,ivec2(i,0),0);
-      ivec3 d=ivec3(floor(q.rgb*255.0+0.5))-p;
-      int e=d.r*d.r+d.g*d.g+d.b*d.b;
-      if(e<best){best=e;pick=q;}
-    }
-    c=pick;
-  }else if(mode==2){
-    vec3 q=floor((floor(c.rgb*255.0+0.5)*31.0+127.0)/255.0);
-    c.rgb=(q*8.0+floor(q/4.0))/255.0;
-  }
-  o=vec4(c.rgb,1.0);
-}`;
-
-type Program = { program: WebGLProgram; uniforms: Map<string, WebGLUniformLocation | null> };
-
-function compile(gl: GL, vs: string, fs: string): Program {
-  const program = gl.createProgram()!;
-  for (const [type, src] of [
-    [gl.VERTEX_SHADER, vs],
-    [gl.FRAGMENT_SHADER, fs],
-  ] as const) {
-    const sh = gl.createShader(type)!;
-    gl.shaderSource(sh, src);
-    gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS))
-      throw new Error(`StageGl shader: ${gl.getShaderInfoLog(sh) ?? 'does not compile'}`);
-    gl.attachShader(program, sh);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-    throw new Error(`StageGl program: ${gl.getProgramInfoLog(program) ?? 'does not link'}`);
-  return { program, uniforms: new Map() };
-}
-// The compiled programs of a WebGL context, shared by every StageGl on it: a StageGl made
-// again on the same canvas (a new session, a new level) does not compile them again.
-type Programs = {
-  image: Program;
-  rect: Program;
-  tilemap: Program;
-  indexed: Program;
-  tilemapIndexed: Program;
-  present: Program;
-};
-const programsOf = new WeakMap<GL, Programs>();
-function programs(gl: GL): Programs {
-  let p = programsOf.get(gl);
-  if (!p)
-    programsOf.set(
-      gl,
-      (p = {
-        image: compile(gl, IMAGE_VS, IMAGE_FS),
-        rect: compile(gl, RECT_VS, RECT_FS),
-        tilemap: compile(gl, FULL_VS, tilemapFs(false)),
-        indexed: compile(gl, IMAGE_VS, INDEXED_FS),
-        tilemapIndexed: compile(gl, FULL_VS, tilemapFs(true)),
-        present: compile(gl, FULL_VS, PRESENT_FS),
-      }),
-    );
-  return p;
-}
-
-function uniform(gl: GL, p: Program, name: string): WebGLUniformLocation | null {
-  if (!p.uniforms.has(name)) p.uniforms.set(name, gl.getUniformLocation(p.program, name));
-  return p.uniforms.get(name)!;
-}
+import { GlContext, GL, Programs, contextOf, programsOf, uniform } from './GlPrograms.js';
 
 class StageGl {
-  private readonly image: Program;
-  private readonly indexed: Program;
-  private readonly tilemapIndexed: Program;
-  private readonly rect: Program;
-  private readonly tilemap: Program;
-  private readonly present: Program;
-  private readonly quad: WebGLBuffer;
-  private readonly instances: WebGLBuffer;
-  private readonly imageVao: WebGLVertexArrayObject;
-  private readonly rectVao: WebGLVertexArrayObject;
-  private readonly fullVao: WebGLVertexArrayObject;
+  private readonly context: GlContext;
+  // The context's generation the objects below were made in (-1: not made yet).
+  private generation = -1;
+  private programs!: Programs;
+  private instances!: WebGLBuffer;
+  private imageVao!: WebGLVertexArrayObject;
+  private rectVao!: WebGLVertexArrayObject;
+  private fullVao!: WebGLVertexArrayObject;
   private textures = new WeakMap<Image2d | IndexedImage, WebGLTexture>();
   // Palette colours (a Palette's snapshot) as 256x1 textures; those not drawn in a frame
   // are freed after it.
@@ -252,22 +66,41 @@ class StageGl {
   }
 
   constructor(readonly gl: GL) {
-    ({
-      image: this.image,
-      rect: this.rect,
-      tilemap: this.tilemap,
-      indexed: this.indexed,
-      tilemapIndexed: this.tilemapIndexed,
-      present: this.present,
-    } = programs(gl));
-    this.quad = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    this.context = contextOf(gl);
+    this.ready();
+  }
+
+  // Makes the GPU objects if they are missing or were lost with the context. False while the
+  // context is lost: nothing can be drawn.
+  private ready(): boolean {
+    if (this.gl.isContextLost()) return false;
+    if (this.generation === this.context.generation) return true;
+    this.forget();
+    this.programs = programsOf(this.gl);
+    this.makeBuffers();
+    this.generation = this.context.generation;
+    return true;
+  }
+
+  // Drops every object of a lost context; they are made again when next needed.
+  private forget(): void {
+    this.textures = new WeakMap();
+    this.maps = new WeakMap();
+    this.palettes.clear();
+    this.frameTextures = [];
+    this.target = this.palette = this.last = null;
+  }
+
+  private makeBuffers(): void {
+    const gl = this.gl;
+    const quad = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     this.instances = gl.createBuffer()!;
     const vao = (attribs: number) => {
       const v = gl.createVertexArray()!;
       gl.bindVertexArray(v);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
@@ -287,6 +120,7 @@ class StageGl {
 
   // Uploads an image or tile map again on its next draw (after it changed).
   refresh(item: Image2d | IndexedImage | TileMap): void {
+    if (!this.ready()) return; // everything is uploaded again after a lost context
     if (item instanceof Image2d || item instanceof IndexedImage) {
       const t = this.textures.get(item);
       if (t) this.gl.deleteTexture(t);
@@ -299,9 +133,12 @@ class StageGl {
   }
 
   // Draws the Stage's current frame (this closes the frame, like render()) and shows it on
-  // the canvas, scaled to the canvas's size.
+  // the canvas, scaled to the canvas's size. While the context is lost it only closes the
+  // frame, which is shown when the context is back.
   draw(stage: Stage): void {
     const f = stage.frame();
+    this.context.redraw = () => this.draw(stage);
+    if (!this.ready()) return;
     const gl = this.gl;
     const t = this.renderTarget(f.width, f.height);
     if (f.software) {
@@ -366,6 +203,7 @@ class StageGl {
   // The last drawn picture as RGBA bytes, top row first, at the Stage's size (palette
   // applied): for comparing with the software renderer.
   readPixels(): Uint8Array {
+    if (!this.ready()) throw new Error('StageGl.readPixels: the WebGL context is lost');
     const gl = this.gl,
       last = this.last;
     if (!last) throw new Error('StageGl.readPixels: nothing drawn yet');
@@ -392,7 +230,7 @@ class StageGl {
 
   private show(palette: readonly number[] | 'bgr555' | null): void {
     const gl = this.gl,
-      p = this.present;
+      p = this.programs.present;
     gl.useProgram(p.program);
     gl.bindVertexArray(this.fullVao);
     gl.activeTexture(gl.TEXTURE0);
@@ -417,7 +255,7 @@ class StageGl {
     if (op.op === 'tilemap') {
       const c = op.command,
         ts = c.tileset,
-        p = c.colors ? this.tilemapIndexed : this.tilemap;
+        p = c.colors ? this.programs.tilemapIndexed : this.programs.tilemap;
       scissor(c.clip);
       gl.useProgram(p.program);
       gl.bindVertexArray(this.fullVao);
@@ -475,7 +313,8 @@ class StageGl {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return;
     }
-    const p = op.op === 'images' ? (op.palette ? this.indexed : this.image) : this.rect;
+    const { image, indexed, rect } = this.programs;
+    const p = op.op === 'images' ? (op.palette ? indexed : image) : rect;
     scissor(op.clip);
     gl.useProgram(p.program);
     gl.bindVertexArray(op.op === 'images' ? this.imageVao : this.rectVao);
@@ -549,7 +388,7 @@ class StageGl {
     let tex = this.maps.get(map);
     if (tex) return tex;
     const gl = this.gl;
-    const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const max = this.maxTexture();
     if (map.width > max || map.height > max)
       throw new RangeError(
         `StageGl: a ${map.width}x${map.height} map is larger than this GPU's ${max} texture limit`,
@@ -570,6 +409,11 @@ class StageGl {
     );
     this.maps.set(map, tex);
     return tex;
+  }
+
+  // The GPU's texture size limit; none when the context is lost in the middle of a frame.
+  private maxTexture(): number {
+    return (this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number | null) ?? Infinity;
   }
 
   // A texture for this frame only, freed after it.
@@ -625,7 +469,7 @@ class StageGl {
     if (this.palette?.key === colors) return this.palette.tex;
     const gl = this.gl;
     if (this.palette) gl.deleteTexture(this.palette.tex);
-    const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const max = this.maxTexture();
     if (colors.length > max)
       throw new RangeError(
         `StageGl: a ${colors.length}-colour palette is more than this GPU's ${max}`,

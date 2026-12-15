@@ -11,7 +11,8 @@
 //   present(state, events, output)
 //                           → writes to the output devices (virtual video/audio).
 //                             Must not change state.
-//   snapshot(state)         → plain data: what is hashed every frame.
+//   snapshot(state)         → plain data: what is hashed every frame. It may share objects
+//                             with the state: the harness copies what it keeps.
 //   restore(data)?          → optional inverse of snapshot. Without it, restoring a
 //                             snapshot re-simulates its tape from the start (slower, and it
 //                             needs the whole tape), so games whose state is not yet fully
@@ -25,6 +26,11 @@
 // frame, change order or host commands use FrameInput (see FrameInput.ts and
 // InputMapper.sampleFrame), or their own type. Any input and start must be plain data, as
 // they are stored in tapes.
+//
+// An exception in `step` stops the run: the state may be half changed, and playing on from
+// it could not be replayed. `failure` says what happened, the tape ends at the last whole
+// frame, and the run continues once rewindTo (or a saved state) gives it a sound state. An
+// exception in `present` is passed on too, but the frame counts: the state is complete.
 //
 // The tape and snapshot field holding the start is still called `seed`, as in earlier
 // versions; for games with a number start nothing changes.
@@ -61,6 +67,9 @@ type HarnessSnapshot<Input = number, Start = number> = {
   // writes only changes, such as a nametable drawn once on room entry.
   output?: unknown;
 };
+// The `step` call that threw: the frame it was computing, its input and the exception.
+type StepFailure<Input = number> = { frame: number; input: Input; error: unknown };
+
 function isSnapshottable(o: unknown): o is SnapshottableOutput {
   return (
     typeof o === 'object' &&
@@ -123,6 +132,7 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
   private readonly inputs = new InputLog<Input>();
   // Frame where the recorded inputs begin (0 unless restored from a snapshot without tape).
   private tapeStart = 0;
+  private failed: StepFailure<Input> | null = null;
   private readonly start: Start;
 
   // `start` defaults to seed 0. A game with `prepare` must be prepared for this start first
@@ -158,6 +168,14 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
   get state(): State {
     return this.current;
   }
+  // Set when `step` threw: the run is stopped until rewindTo. Null while it is sound.
+  get failure(): StepFailure<Input> | null {
+    return this.failed;
+  }
+  private requireSound(): void {
+    if (this.failed)
+      throw new Error(`step failed at frame ${this.failed.frame}: rewind or load a state first`);
+  }
   // The whole input tape from the start. Throws for a harness restored without its tape.
   get tape(): InputTape<Input, Start> {
     if (this.tapeStart) throw new RangeError(`no tape before frame ${this.tapeStart}`);
@@ -174,15 +192,34 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
     return this.inputs.byteLength;
   }
 
-  advance(input: Input): readonly Event[] {
+  // Runs one frame. `onStepped` is called once the frame has been presented, also when
+  // `present` throws, so a caller can record every frame the tape holds.
+  advance(input: Input, onStepped?: (events: readonly Event[]) => void): readonly Event[] {
+    this.requireSound();
     checkInput(input);
     // The tape keeps its own copy (InputLog copies or packs it), so later mutation by the
     // caller or by `step` cannot change it.
     this.inputs.push(input);
-    const events = this.game.step(this.current, input);
+    const events = this.stepOrFail(input);
     this.frameCount++;
-    this.game.present(this.current, events, this.output);
+    try {
+      this.game.present(this.current, events, this.output);
+    } finally {
+      onStepped?.(events);
+    }
     return events;
+  }
+
+  // `step` with the input just recorded; if it throws, the input leaves the tape again.
+  private stepOrFail(input: Input): readonly Event[] {
+    try {
+      return this.game.step(this.current, input);
+    } catch (error) {
+      const last = this.inputs.length - 1;
+      this.failed = { frame: this.frameCount + 1, input: this.inputs.at(last)!, error };
+      this.inputs.truncate(last);
+      throw error;
+    }
   }
 
   hash(): string {
@@ -194,6 +231,7 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
   // the snapshot's frame. Needs `game.restore`: without it, a snapshot is restored by
   // re-simulating its tape, so the tape must be in it.
   snapshot(options: { tape?: boolean } = {}): HarnessSnapshot<Input, Start> {
+    this.requireSound();
     const withTape = options.tape ?? true;
     if (withTape && this.tapeStart) throw new RangeError(`no tape before frame ${this.tapeStart}`);
     if (!withTape && !this.game.restore)
@@ -202,7 +240,7 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
       version: HARNESS_SNAPSHOT_VERSION,
       seed: this.seed,
       frame: this.frameCount,
-      state: this.game.snapshot(this.current),
+      state: structuredClone(this.game.snapshot(this.current)),
       inputs: withTape ? this.inputs.toArray() : [],
       ...(withTape ? {} : { tapeStart: this.frameCount }),
       ...(isSnapshottable(this.output) ? { output: this.output.snapshot() } : {}),
@@ -213,7 +251,7 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
   // snapshot holds it) becomes the snapshot's, and the tape drops every input after its
   // frame, so later play records a new branch. `s` must come from this harness (or one it
   // was restored from) at a frame not past the current one; a snapshot without tape is
-  // enough. Needs `game.restore`.
+  // enough. Needs `game.restore`. A run stopped by a failed step can go on after it.
   rewindTo(s: HarnessSnapshot<Input, Start>): void {
     snapshotVersion(s, HARNESS_SNAPSHOT_VERSION, 'harness');
     if (!this.game.restore) throw new RangeError('rewinding needs game.restore');
@@ -222,6 +260,7 @@ class GameHarness<State, Event, Output, Input = number, Start = number> {
     if (!(Number.isInteger(s.frame) && s.frame >= this.tapeStart && s.frame <= this.frameCount))
       throw new RangeError(`cannot rewind to frame ${s.frame}`);
     this.current = this.game.restore(structuredClone(s.state));
+    this.failed = null;
     this.inputs.truncate(s.frame - this.tapeStart);
     this.frameCount = s.frame;
     if (s.output !== undefined && isSnapshottable(this.output))
@@ -320,13 +359,14 @@ class RealtimeDriver<State, Event, Output, Input = number, Start = number> {
   get current(): GameHarness<State, Event, Output, Input, Start> {
     return this.harness;
   }
-  // Returns how many logic frames ran.
+  // Returns how many logic frames ran: none after a failed step (see GameHarness.failure),
+  // whose exception was passed on by the pump it happened in.
   pump(now: number): number {
     let n = 0;
     this.clock.advance(now, () => {
-      const events = this.harness.advance(this.readInput());
+      if (this.harness.failure) return;
+      this.harness.advance(this.readInput(), (events) => this.onFrame?.(events, this.harness));
       n++;
-      this.onFrame?.(events, this.harness);
     });
     return n;
   }
@@ -344,6 +384,7 @@ export {
   GameModule,
   InputTape,
   HarnessSnapshot,
+  StepFailure,
   GameHarness,
   replayHashes,
   firstDivergence,

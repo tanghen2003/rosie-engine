@@ -2,6 +2,7 @@
   "name": "glowmoth-hollow",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "An original NES-looking platformer built on @rosie-engine/core and @rosie-engine/render2d (STYLE_NES_LOOSE).",
   "dependencies": {

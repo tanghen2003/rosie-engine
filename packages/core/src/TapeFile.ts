@@ -15,8 +15,9 @@
 //   { h, e?, c?, a?: [axis, ...] }      one frame with changes
 // An empty `axes` array means the same as none and is not kept.
 //
-// Version 3 (written for any other tape: a game's own input type, or a start that is not a
-// number) holds any plain-data inputs and start, run-length encoded by equality:
+// Version 3 (written for any other tape: a game's own input type, FrameInput with fields of
+// the game's own, or a start that is not a number) holds any plain-data inputs and start,
+// run-length encoded by equality:
 //   { format: 'retro-engine-tape', version: 3, seed: <plain data>, frames: [[count, input], ...] }
 // Equal means the same canonical form (StateHash), so key order does not matter.
 //
@@ -66,6 +67,14 @@ type TapeFileV3<Input = unknown, Start = unknown> = {
 };
 
 const isPlain = (f: FrameInput) => !f.edges?.length && !f.commands?.length; // axes may vary
+
+// No fields but the known ones (undefined counts as absent): versions 2 and 4 store only
+// those, so an input with more needs version 3.
+const hasOnly = (o: object, known: readonly string[]) =>
+  Object.entries(o).every(([key, value]) => value === undefined || known.includes(key));
+const fitsFrameTape = (f: FrameInput) =>
+  hasOnly(f, ['held', 'edges', 'commands', 'axes']) &&
+  (f.edges ?? []).every((e) => hasOnly(e, ['button', 'down']));
 
 // Objects with `held` are FrameInput and are validated as such (as GameHarness does): a
 // malformed one is refused, not stored as a generic value.
@@ -121,7 +130,8 @@ function encodeGenericTape<Input, Start>(
   };
 }
 
-// Version 2 for FrameInput tapes with an integer seed (as before), version 3 otherwise.
+// Version 2 (4 with axes) for FrameInput tapes with an integer seed, version 3 otherwise.
+// The first signature is for plain FrameInput: inputs with more fields give version 3.
 function encodeTape(tape: InputTape<FrameInput>): TapeFileV2;
 function encodeTape<Input, Start>(
   tape: InputTape<Input, Start>,
@@ -130,7 +140,8 @@ function encodeTape<Input, Start>(
   tape: InputTape<Input, Start>,
 ): TapeFileV2 | TapeFileV3<Input, Start> {
   let allFrames = true;
-  for (const input of tape.inputs) if (!isFrameInput(input)) allFrames = false;
+  for (const input of tape.inputs)
+    if (!isFrameInput(input) || !fitsFrameTape(input)) allFrames = false;
   if (Number.isInteger(tape.seed) && allFrames)
     return encodeFrameTape(tape.seed as number, tape.inputs as unknown as FrameInput[]);
   return encodeGenericTape(tape.seed, tape.inputs);

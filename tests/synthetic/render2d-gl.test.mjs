@@ -1,7 +1,8 @@
 // render2d's WebGL backend, the parts that run without a GPU: Stage.frame() (the draw list
 // another backend reads), planFrame (batches, rows dropped by spritesPerLine, line pixels),
 // and StageGl's calls against a recording fake WebGL2 context. The pictures themselves are
-// compared with the software renderer in a browser: demos/render2d-webgl.
+// compared with the software renderer in a browser: tests/browsers/webgl.mjs and
+// demos/render2d-webgl.
 import assert from 'node:assert/strict';
 import { Stage, StageGl, Image2d, rgba, tileset, tileMap, planFrame } from '@rosie-engine/render2d';
 import { STYLE_NES } from '@rosie-engine/nes/render2d';
@@ -180,24 +181,28 @@ const plan = (draw, w = 64, h = 32, style) => {
 // ---- StageGl against a recording fake WebGL2 ----
 function fakeGl({ compiles = true, links = true, maxTexture = 4096 } = {}) {
   const calls = [];
+  const state = { lost: false };
   const consts = new Proxy({}, { get: (_, k) => (typeof k === 'string' ? `GL_${k}` : undefined) });
   const gl = new Proxy(
     {
       drawingBufferWidth: 512,
       drawingBufferHeight: 480,
       calls,
+      state,
       createShader: () => ({}),
       createProgram: () => ({}),
       createBuffer: () => ({}),
       createVertexArray: () => ({}),
       createTexture: () => ({ texture: true }),
       createFramebuffer: () => ({}),
+      canvas: new EventTarget(),
+      isContextLost: () => state.lost,
       getShaderParameter: () => compiles,
       getProgramParameter: () => links,
       getShaderInfoLog: () => 'bad shader',
       getProgramInfoLog: () => null,
       getUniformLocation: (_, name) => ({ name }),
-      getParameter: () => maxTexture,
+      getParameter: () => (state.lost ? null : maxTexture),
       readPixels: (x, y, w, h, f, t, out) => {
         // Rows bottom to top: row r holds the value r.
         for (let r = 0; r < h; r++) out.fill(r, r * w * 4, (r + 1) * w * 4);
@@ -330,6 +335,73 @@ const named = (calls, name) => calls.filter((c) => c[0] === name);
   // create(): null without WebGL2.
   eq(StageGl.create({ getContext: () => null }), null);
   ok(StageGl.create({ getContext: () => fakeGl() }) instanceof StageGl);
+}
+// ---- a lost WebGL context ----
+{
+  const gl = fakeGl();
+  const lose = () => {
+    gl.state.lost = true;
+    const event = new Event('webglcontextlost', { cancelable: true });
+    gl.canvas.dispatchEvent(event);
+    return event;
+  };
+  const restore = () => {
+    gl.state.lost = false;
+    gl.canvas.dispatchEvent(new Event('webglcontextrestored'));
+  };
+  const r = new StageGl(gl);
+  const s = new Stage(64, 32);
+  const scene = () => {
+    s.begin();
+    s.image(A.frame(), 0, 0);
+    s.tilemap(TS, MAP);
+  };
+  scene();
+  gl.calls.length = 0;
+  r.draw(s);
+  const uploads = named(gl.calls, 'texImage2D').length;
+  ok(lose().defaultPrevented, 'without this the browser never restores the context');
+  gl.calls.length = 0;
+  scene();
+  r.draw(s);
+  r.refresh(A);
+  eq(gl.calls, [], 'nothing is drawn while it is lost');
+  throws(() => s.rect(0, 0, 1, 1, WHITE), /begin\(\)/, 'the frame is closed all the same');
+  throws(() => r.readPixels(), /context is lost/);
+  restore();
+  eq(named(gl.calls, 'linkProgram').length, 6, 'the programs are compiled again');
+  eq(named(gl.calls, 'texImage2D').length, uploads, 'everything is uploaded again');
+  eq(named(gl.calls, 'deleteTexture').length, 0, 'the lost objects are not touched');
+  eq(named(gl.calls, 'drawArrays').length, 2, 'the last picture is shown without a draw');
+  // Another StageGl on the context shares the programs; the one drawn last is shown again.
+  const r2 = new StageGl(gl);
+  const s2 = new Stage(16, 16);
+  s2.begin();
+  r2.draw(s2);
+  lose();
+  gl.calls.length = 0;
+  restore();
+  eq(named(gl.calls, 'viewport')[0].slice(3), [16, 16]);
+  scene();
+  r.draw(s);
+  eq(named(gl.calls, 'linkProgram').length, 6, 'compiled once for both');
+  // Made while the context is lost, or lost before anything was drawn: ready on restore.
+  const late = fakeGl();
+  late.state.lost = true;
+  const r3 = new StageGl(late);
+  late.state.lost = false;
+  late.canvas.dispatchEvent(new Event('webglcontextrestored'));
+  scene();
+  r3.draw(s);
+  eq(named(late.calls, 'drawArrays').length, 2);
+  // Lost in the middle of a frame, before the event: no shader or size error.
+  const sudden = fakeGl({ compiles: false, links: false });
+  let asked = 0;
+  Object.defineProperty(sudden.state, 'lost', { get: () => asked++ > 0 });
+  const r4 = new StageGl(sudden);
+  scene();
+  r4.draw(s);
+  ok(asked > 1);
 }
 function NES64() {
   return Array.from({ length: 64 }, (_, i) => rgba(i * 4, 0, 0));

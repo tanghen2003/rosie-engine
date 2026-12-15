@@ -1,6 +1,7 @@
 {
   "name": "rosie-engine-workspace",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "tsc -b",

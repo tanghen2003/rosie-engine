@@ -5,12 +5,44 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+**Licence**
+
+- The example games and the demos are now MIT too, like the engine. `LICENSE` is the plain
+  MIT text and covers the whole repository.
+
+**Fixed**
+
+- render2d: `StageGl` survives a lost WebGL context (a GPU reset, a sleeping phone). The
+  canvas used to stay blank until the page was reloaded, as the browser restores a context
+  only for a page that asks. Now everything is made again and the last picture is shown
+  when the context is back; `draw` does nothing meanwhile. `npm run test:browsers` checks
+  this, and `StageGl`'s picture, in the three browsers. The shaders moved to their
+  own module, `GlPrograms` (type `GlContext`).
+- core: an exception in `step` no longer breaks a session's record. Its input used to stay
+  on the tape without a frame, so Verify failed and the save could not be loaded. Now the
+  input is dropped and the run stops: `GameHarness.failure` (a `StepFailure`: frame, input,
+  error) is set, `advance` and `snapshot` throw, and `RealtimeDriver` and `ReplaySession`
+  run no more frames until `rewindTo`, `rewind` or `loadState`. Before, play went on from
+  the half-changed state. `RollbackSession` tries the frame again on the next tick, as a
+  wrong prediction may have caused it. An exception during a replay ends the replay.
+- core: an exception in `present` no longer loses the frame's hash or its run start / end.
+  `GameHarness.advance` takes an optional `onStepped` callback, called for every frame it
+  records.
+- core: `encodeTape` keeps a game's own fields in `FrameInput` inputs and their edges, by
+  writing format version 3. It used to drop them, so the tape replayed differently. Plain
+  `FrameInput` tapes are written as before.
+- core: `GameHarness.snapshot` copies the game's snapshot, so one that shares objects with
+  the live state (`{ ...state }` with nested objects) no longer changes as play goes on.
+  Rewind, rollback and watching the last run went back to a wrong state with such games.
+
 **Added**
 
 - core: `@rosie-engine/core/world2d` (experimental), collision and camera helpers for any
   output. New: `boxesOverlap`, `moveBox` (a box through solid tiles; long moves do not pass
   through walls), `boxTouchesTile`, `regionAt` and `panCamera` (rooms), and `cameraShake`,
   `startShake`, `stepShake`, `shakeOffset`. Glowmoth Hollow uses it; its tapes are unchanged.
+- core/world2d: `moveBody`, `bodyBox` and `dropThrough`, a platform game's body: gravity,
+  walls, landing and one-way ledges. `moveBox` takes an optional test for ledge tiles.
 
 - quad: `@rosie-engine/quad` (experimental), the start of an output for the 32-bit consoles
   that drew with quads: `QuadProcessor` stretches whole textures over four corners, with
@@ -860,8 +892,8 @@ Input by button name instead of by bit. The tape format does not change.
 ## 0.9.0
 
 Graphics, palettes and sound channels by name instead of by byte. Every helper also takes
-the byte form original data uses, so a game built from extracted tables can adopt it
-without converting that data.
+the hardware's byte form, so a game that keeps its tables as bytes can adopt it without
+converting them.
 
 **Added**
 
@@ -1169,5 +1201,5 @@ Requested by the game workspace integration (`docs/workspace/ENGINE_REQUIREMENTS
 
 ## 0.1.0
 
-First packaged release: modules extracted from the game project, optimization pass and
+First packaged release: the engine as separate packages, an optimization pass and
 stage A (virtual hardware, harness).

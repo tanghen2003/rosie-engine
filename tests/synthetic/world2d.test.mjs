@@ -1,5 +1,5 @@
-// core/world2d: box overlap, moving a box through solid tiles (against a one-unit-at-a-time
-// reference), camera regions, pans and shake. GridMap is also tested in poly.test.mjs and
+// core/world2d: box overlap, moving a box through solid tiles and ledges (against a
+// one-unit-at-a-time reference), falling bodies, camera regions, pans and shake. GridMap is also tested in poly.test.mjs and
 // following in render2d-camera.test.mjs, through the names those packages keep.
 import assert from 'node:assert/strict';
 import { randomBelow, seedRandom, stateHash } from '@rosie-engine/core';
@@ -11,6 +11,9 @@ const {
   boxesOverlap,
   boxTouchesTile,
   moveBox,
+  moveBody,
+  bodyBox,
+  dropThrough,
   GridMap,
   camera2d,
   clampCamera,
@@ -68,10 +71,16 @@ const solid = (tx, ty) => tx < 0 || tx > 7 || ROWS[ty]?.[tx] === '#';
 {
   const random = { state: seedRandom(7) };
   const int = (n) => randomBelow(random, 'state', n);
-  const walk = (b, axis, d, size, test) => {
+  // A ledge holds the box only as its lowest row enters the ledge's top row.
+  const onLedge = (b, size, ledge) => {
+    const feet = b.y + b.h - 1;
+    return feet % size === 0 && boxTouchesTile({ ...b, y: feet, h: 1 }, size, ledge);
+  };
+  const walk = (b, axis, d, size, test, ledge) => {
     for (let i = 0; i < Math.abs(d); i++) {
       b[axis] += Math.sign(d);
-      if (!boxTouchesTile(b, size, test)) continue;
+      const lands = axis === 'y' && d > 0 && onLedge(b, size, ledge);
+      if (!lands && !boxTouchesTile(b, size, test)) continue;
       b[axis] -= Math.sign(d);
       return Math.sign(d);
     }
@@ -81,15 +90,19 @@ const solid = (tx, ty) => tx < 0 || tx > 7 || ROWS[ty]?.[tx] === '#';
     runs = 0;
   while (runs < 3000) {
     const size = 1 + int(9);
-    const cells = Array.from({ length: 144 }, () => int(5) === 0);
-    const test = (tx, ty) => tx < 0 || ty < 0 || tx > 11 || ty > 11 || cells[ty * 12 + tx];
+    const cells = Array.from({ length: 144 }, () => int(10)); // 0, 1 solid; 2 a ledge
+    const test = (tx, ty) => tx < 0 || ty < 0 || tx > 11 || ty > 11 || cells[ty * 12 + tx] < 2;
+    const ledge = (tx, ty) => cells[ty * 12 + tx] === 2;
     const b = box(int(12 * size), int(12 * size), 1 + int(2 * size), 1 + int(2 * size));
     if (boxTouchesTile(b, size, test)) continue;
     const dx = int(8 * size) - 4 * size,
       dy = int(8 * size) - 4 * size;
     const slow = { ...b };
-    const want = { x: walk(slow, 'x', dx, size, test), y: walk(slow, 'y', dy, size, test) };
-    const got = moveBox(b, dx, dy, size, test);
+    const want = {
+      x: walk(slow, 'x', dx, size, test, ledge),
+      y: walk(slow, 'y', dy, size, test, ledge),
+    };
+    const got = moveBox(b, dx, dy, size, test, ledge);
     assert.deepStrictEqual([got, b], [want, slow], `run ${runs}`);
     if (got.x || got.y) hits++;
     runs++;
@@ -103,6 +116,67 @@ const solid = (tx, ty) => tx < 0 || tx > 7 || ROWS[ty]?.[tx] === '#';
   const b = box(8, 8, 6, 8);
   moveBox(b, 100, 0, 1 << grid.cellShift, (tx, ty) => grid.cellAt(tx, ty) !== 0);
   eq(b.x, 18);
+}
+
+// ---- falling bodies ----
+{
+  // Row 2 holds a ledge, row 5 is the floor; a wall stands at column 7.
+  const MAP = ['.......#', '.......#', '..===..#', '.......#', '.......#', '########'];
+  const at = (c) => (tx, ty) => MAP[ty]?.[tx] === c;
+  const rules = { w: 8, h: 8, tile: 8, gravity: 6, maxFall: 72, solid: at('#'), ledge: at('=') };
+  const body = (x, y) => ({ x: x * 16, y: y * 16, vx: 0, vy: 0, onGround: false });
+  const run = (b, n, r = rules) => Array.from({ length: n }, () => moveBody(b, r));
+  const landings = (hits) => hits.filter((h) => h.landed).length;
+
+  const b = body(20, 0);
+  eq(moveBody(b, rules), { x: 0, y: 0, landed: false });
+  eq([b.vy, b.y], [6, 6], 'gravity first, then the move');
+  eq(landings(run(b, 60)), 1, 'lands once and stays');
+  eq([b.onGround, bodyBox(b, rules)], [true, box(20, 8, 8, 8)], 'on the ledge');
+
+  b.vy = -90; // a jump
+  eq([moveBody(b, rules).landed, b.onGround], [false, false]);
+  eq(landings(run(b, 60)), 1);
+
+  b.vx = 24; // walks off the ledge, falls to the floor, stops at the wall
+  const off = run(b, 120);
+  eq([landings(off), off.filter((h) => h.x).length], [1, 1]);
+  eq([bodyBox(b, rules), b.vx, b.onGround], [box(48, 32, 8, 8), 0, true]);
+  eq(dropThrough(b, rules), false, 'the floor is solid');
+
+  const up = body(20, 32); // from the floor up through the ledge, then down onto it
+  run(up, 2);
+  up.vy = -110;
+  const heads = run(up, 80);
+  eq([heads.some((h) => h.y < 0), bodyBox(up, rules).y], [false, 8]);
+  eq(dropThrough(up, rules), true);
+  eq([up.onGround, dropThrough(up, rules)], [false, false], 'not from the air');
+  eq(landings(run(up, 60)), 1);
+  eq(bodyBox(up, rules).y, 32, 'down to the floor');
+
+  // Half on the ledge and half on a block: the block holds it.
+  const half = { ...rules, solid: (tx, ty) => (tx === 5 && ty === 2) || rules.solid(tx, ty) };
+  const edge = body(36, 0);
+  run(edge, 40, half);
+  eq([edge.onGround, dropThrough(edge, half)], [true, false]);
+  eq(dropThrough(edge, { ...half, ledge: undefined }), false, 'no ledges in the rules');
+
+  // A ceiling stops the rise; the fall is never faster than maxFall, nor through a floor.
+  const low = { ...rules, solid: (tx, ty) => ty < 0 || rules.solid(tx, ty) };
+  const c = body(0, 4);
+  c.vy = -200;
+  eq([moveBody(c, low).y, c.vy, c.y], [-1, 0, 0]);
+  const fast = { ...rules, subBits: 0, gravity: 500, maxFall: 400 };
+  const d = { x: 0, y: -1000, vx: 0, vy: 0, onGround: false };
+  moveBody(d, fast);
+  eq([d.vy, d.y], [400, -600]);
+  run(d, 3, fast);
+  eq([d.y, d.vy, d.onGround], [32, 0, true]);
+
+  throws(() => moveBody({ ...b, x: 0.5 }, rules), /body x/);
+  throws(() => moveBody({ ...b, vx: 0.5 }, rules), /body vx/);
+  throws(() => moveBody(b, { ...rules, gravity: -1 }), /gravity/);
+  throws(() => moveBody(b, { ...rules, subBits: 9 }), /subBits/);
 }
 
 // ---- regions and pans ----
