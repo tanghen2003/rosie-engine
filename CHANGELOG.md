@@ -13,11 +13,20 @@ breaking changes are listed under **Breaking**.
   `startShake`, `stepShake`, `shakeOffset`. Glowmoth Hollow uses it; its tapes are unchanged.
 
 - quad: `@rosie-engine/quad` (experimental), the start of an output for the 32-bit consoles
-  that drew with quads: `quad` stretches a whole texture over four corners of a
-  `SpriteBuffer`, with half-transparency, mesh and additive gouraud. No console yet.
+  that drew with quads: `QuadProcessor` stretches whole textures over four corners, with
+  half-transparency, shadows, mesh and additive gouraud, from 512 KiB of texture memory;
+  `PlaneUnit` shows its picture among scroll and rotation planes, with priorities, mixing, color offsets and two windows.
+  `QuadRenderer` draws poly scenes with it, one command a face (`QuadMesh`, `QuadSprite`,
+  `bakeTextures`), and `floorPlane` puts a rotation plane under the same camera. `QuadConsole`
+  is the output for a game, with snapshots, and `quadViolations` reports what the hardware
+  could not have shown. No sound yet.
+- demos: Saffron Run (`demos/saffron-run`, `npm run build:saffron`), a desert race on quad
+  with a panel that switches its layers. `npm run test:browsers` also checks its bot's run.
 
 **Changed**
 
+- poly: the part of `PolyRenderer` that turns, culls, lights and projects faces is now its
+  base class `PolyProjector`, so other renderers can use it. Pictures are unchanged.
 - `GridMap` (poly) and `Camera2d` with its functions (render2d) moved to
   `@rosie-engine/core/world2d`. poly and render2d still export them, unchanged.
 - snes: `SnesRenderer` draws the same pixels in about 55-60% of the time (saltwind-saga's

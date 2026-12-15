@@ -14,6 +14,7 @@ const rand = (n) => {
 };
 const texels = Uint16Array.from({ length: 1024 }, (_, i) => 0x8000 | (i * 977));
 const tex = { w: 32, h: 32, texels };
+const bankTex = { w: 32, h: 32, texels: Uint8Array.from(texels, (c) => c & 15), colors: 16 };
 const polyTex = directTexture(
   32,
   32,
@@ -53,7 +54,8 @@ const cases = {
   'poly, two triangles': () => polyScene.forEach((q) => quad2d(pfb, q, 'texture', polyTex)),
   'poly, shaded': () => polyScene.forEach((q) => quad2d(pfb, q, 'texture-shaded', polyTex)),
   quad: draw(() => ({})),
-  'quad, blend': draw(() => ({ blend: true })),
+  'quad, 16-color bank': () => scene.forEach((q) => quad(fb, bankTex, q.corners, { bank: 64 })),
+  'quad, blend': draw(() => ({ calc: 'blend' })),
   'quad, gouraud': draw((q) => ({ gouraud: q.gouraud })),
   'quad, mesh': draw(() => ({ mesh: true })),
 };

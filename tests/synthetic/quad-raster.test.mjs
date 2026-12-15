@@ -93,7 +93,7 @@ const art = {
 {
   const fb = new SpriteBuffer(48, 48),
     tex = solid(8, 8, quadColor(248, 0, 0));
-  const blend = { blend: true };
+  const blend = { calc: 'blend' };
   quad(fb, tex, box(0, 0, 8, 8), blend);
   assert.equal(fb.pixels[0], tex.texels[0], 'replaces where nothing was drawn');
   quad(fb, solid(48, 48, quadColor(0, 0, 248)), box(0, 0, 48, 48));
@@ -158,7 +158,7 @@ const art = {
   const shade = () => [rand(32), rand(32), rand(32)];
   for (let i = 0; i < 400; i++) {
     const q = Array.from({ length: 4 }, () => P(rand(80) - 8, rand(80) - 8));
-    const o = [{}, { blend: true }, { gouraud: [shade(), shade(), shade(), shade()] }][i % 3];
+    const o = [{}, { calc: 'blend' }, { gouraud: [shade(), shade(), shade(), shade()] }][i % 3];
     const whole = new SpriteBuffer(96, 96),
       cut = new SpriteBuffer(96, 96);
     for (const fb of [whole, cut]) quad(fb, solid(96, 96, GRAY), box(0, 0, 96, 96));
@@ -205,7 +205,7 @@ const art = {
       y = rand(240) - 10;
     const q = box(x, y, 24, 24).map((p) => P(p.x + rand(17) - 8, p.y + rand(17) - 8));
     quad(fb, art, q, {
-      blend: i % 3 === 0,
+      calc: i % 3 ? 'replace' : 'blend',
       mesh: i % 5 === 0,
       ...(i % 2 ? { gouraud: [shade(), shade(), shade(), shade()] } : {}),
     });

@@ -12,7 +12,8 @@ import path from 'node:path';
 
 const root = fileURLToPath(new URL('../../packages/', import.meta.url));
 // Packages each engine package may import (by entry point). web draws any console, so it
-// depends on core only; so do poly and quad, the experimental 32-bit style packages. nes and snes draw into render2d, but only from their render2d
+// depends on core only; so does poly. quad also uses poly's geometry and scenes. nes and
+// snes draw into render2d, but only from their render2d
 // entry (and the modules only it reaches), so a game that does not use render2d does not
 // bundle it; render2d never imports them, so the layers stay core -> render2d -> consoles.
 const allowed = {
@@ -22,7 +23,7 @@ const allowed = {
   web: ['@rosie-engine/core'],
   render2d: ['@rosie-engine/core', '@rosie-engine/core/world2d'],
   poly: ['@rosie-engine/core', '@rosie-engine/core/world2d'],
-  quad: ['@rosie-engine/core'],
+  quad: ['@rosie-engine/core', '@rosie-engine/poly'],
 };
 // Entry files (package.json "exports"); every other module is exported from index.ts.
 const entries = {

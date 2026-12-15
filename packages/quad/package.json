@@ -1,7 +1,7 @@
 {
   "name": "@rosie-engine/quad",
   "version": "0.16.0",
-  "description": "Experimental drawing in the style of the 32-bit consoles that drew with quads for @rosie-engine games: whole textures stretched over four corners line by line, additive gouraud, mesh and half-transparency on a 15-bit picture; the same pixels on every engine.",
+  "description": "Experimental drawing in the style of the 32-bit consoles that drew with quads for @rosie-engine games: whole textures stretched over four corners line by line, additive gouraud, mesh and half-transparency, scroll and rotation planes, and 3D scenes; the same pixels on every engine.",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -18,7 +18,8 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.16.0"
+    "@rosie-engine/core": "0.16.0",
+    "@rosie-engine/poly": "0.16.0"
   },
   "engines": {
     "node": ">=20"

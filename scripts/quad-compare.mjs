@@ -60,7 +60,7 @@ rows.forEach(({ corners, blend }, row) => {
     blend ? semiTexture(polyTex) : polyTex,
     blend ? 'blend' : undefined,
   );
-  quad(right, tex, corners, { blend: !!blend });
+  quad(right, tex, corners, { calc: blend ? 'blend' : 'replace' });
   put(left.toRgba(), 0, row);
   put(right.toRgba(), 1, row);
 });

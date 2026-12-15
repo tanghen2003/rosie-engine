@@ -1,6 +1,5 @@
 // The picture quads are drawn into: 16-bit pixels, 0 where nothing was drawn, else a
-// BGR555 color (red lowest) with bit 15 set. The bit tells a drawn pixel from an empty one,
-// so black can be drawn, and half-transparency mixes only with pixels that have it.
+// BGR555 color (red lowest) with bit 15 set, or a palette code without it (see QuadTypes).
 
 const DRAWN = 0x8000;
 
@@ -15,6 +14,12 @@ class SpriteBuffer {
   cy0 = 0;
   cx1: number;
   cy1: number;
+  // A rectangle where nothing is drawn, the same way, or null.
+  hole: { x0: number; y0: number; x1: number; y1: number } | null = null;
+
+  // Pixels visited by drawing, with those visited twice, transparent or cut off: what the
+  // chip's time goes by. Lines wholly out of the clip rectangle are not visited.
+  visited = 0;
 
   constructor(
     readonly width: number,
@@ -46,7 +51,19 @@ class SpriteBuffer {
     this.pixels.fill(0);
   }
 
-  // The picture as RGBA; empty pixels are transparent. Writes into `out` when given.
+  // Keeps drawing out of a w x h rectangle at (x, y), until resetHole.
+  setHole(x: number, y: number, w: number, h: number): void {
+    if (![x, y, w, h].every(Number.isInteger) || w < 0 || h < 0)
+      throw new RangeError(`hole ${w}x${h} at ${x},${y}`);
+    this.hole = { x0: x, y0: y, x1: x + w, y1: y + h };
+  }
+
+  resetHole(): void {
+    this.hole = null;
+  }
+
+  // The picture's colors as RGBA; empty pixels and palette codes are transparent. Writes
+  // into `out` when given.
   toRgba(out = new Uint8ClampedArray(this.pixels.length * 4)): Uint8ClampedArray {
     if (out.length !== this.pixels.length * 4) throw new RangeError(`RGBA size ${out.length}`);
     for (let i = 0, o = 0; i < this.pixels.length; i++, o += 4) {
