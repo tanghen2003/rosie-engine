@@ -30,8 +30,7 @@
 // from the pixel value (bbgggrrr) and the tilemap entry's palette bits, not from CGRAM.
 // EXTBG (`extBg`): in Mode 7, BG2 shows the same plane with pixel bit 7 as its priority
 // and the low seven bits as its color.
-// Not modelled: hi-res modes 5/6, offset-per-tile mode 2/4/6, interlace, sprite
-// range/time-over flags beyond counting.
+// Not modelled: DMA and HDMA timing, and changes in the middle of a line.
 //
 // Bigger picture (a ROSIE extension, not SNES hardware): `width` may be any integer from
 // 256 (default) to 640 and `height` from 224 (default) to 360, e.g. 398x224 or 640x360 for
