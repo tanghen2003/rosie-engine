@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="version 0.16.0" src="https://img.shields.io/badge/version-0.16.0-e0405a">
+  <img alt="version 0.17.0" src="https://img.shields.io/badge/version-0.17.0-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
   <img alt="no runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-8a8a99">

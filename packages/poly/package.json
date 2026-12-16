@@ -1,6 +1,6 @@
 {
   "name": "@rosie-engine/poly",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Experimental 3D in the style of the 32-bit consoles for @rosie-engine games: fixed-point geometry, a software rasterizer with affine textures, 16-color tables, dithering and blending on a 15-bit picture, an ordering table instead of a depth buffer, rigid-part figures and grid maps with collision and lines of sight; the same pixels on every engine.",
   "license": "MIT",
   "private": true,
@@ -26,7 +26,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.16.0"
+    "@rosie-engine/core": "0.17.0"
   },
   "engines": {
     "node": ">=20"

@@ -5,6 +5,21 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+## 0.17.0
+
+quad: a fifth output, the 32-bit consoles that drew with quads, as a new experimental
+package: whole textures stretched over four corners, scrolling and rotating background
+planes, poly scenes drawn in quads, snapshots and the hardware check. Saffron Run, a desert
+race, runs on it. `@rosie-engine/core/world2d` brings collision, platform bodies and camera
+helpers to every output. Replay is safer: an exception in `step` or `present` no longer
+spoils the record, tapes keep a game's own input fields, and snapshots no longer share
+objects with the live state. `StageGl` survives a lost WebGL context, and the SNES renderer
+takes little more than half the time. The games and demos are MIT, like the engine.
+
+Nothing is removed or renamed. Two behaviours change: after an exception in `step` a session
+stops until it is rewound or loaded, and `snesTileLine` refuses lines of more than 1280
+pixels.
+
 **Licence**
 
 - The example games and the demos are now MIT too, like the engine. `LICENSE` is the plain
