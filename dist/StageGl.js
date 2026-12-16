@@ -1,0 +1,419 @@
+// StageGl: draws a Stage's frames with WebGL2 instead of the software renderer. For big
+// pictures and many images; the game, its Stage and its state are unchanged.
+//
+//   const gl = StageGl.create(canvas);          // null without WebGL2: keep ConsoleCanvas
+//   ...each frame, after present: gl.draw(session.output);
+//
+// The GPU does not promise the software renderer's exact pixels (rotation, scaling and
+// blending round differently), so golden picture tests stay on the software renderer; the
+// state, replays and hashes do not depend on the backend. Plain images, tilemaps, rects,
+// lines and clipping come out the same; blends can differ by one level per channel. The
+// palette rule is applied when the picture is shown, with the software renderer's rule.
+// Style reports (stage.violations) come from the software renderer only.
+//
+// Frames with paletteLines are drawn by the software renderer and shown through the GPU
+// (StageFrame.software): exact, and as fast as software. Per-line scroll and
+// lineBackground are drawn on the GPU.
+//
+// Images and tile maps are uploaded the first time they are drawn: call refresh(image or
+// map) after changing one (setTile, Image2d.set, writing pixels). Palettes need nothing:
+// a changed palette is uploaded again when next drawn.
+//
+// Make one StageGl for the game's canvas and keep it. The shader programs are compiled
+// once per WebGL context and shared by every StageGl on it, but a new canvas is a new
+// context: compiling (and the driver's work on first use) costs again, a visible stall.
+//
+// When the browser loses the context (a GPU reset, a sleeping phone), draw() does nothing
+// until it is back. Then everything is made and uploaded again, and the last drawn picture
+// is shown again without waiting for the next draw. The host has nothing to do.
+import { Image2d, IndexedImage } from './Image2d.js';
+import { IMAGE_FLOATS, RECT_FLOATS, planFrame } from './GlPlan.js';
+import { contextOf, programsOf, uniform } from './GlPrograms.js';
+class StageGl {
+    // A renderer on a WebGL2 canvas, or null when the browser has no WebGL2.
+    static create(canvas) {
+        const gl = canvas.getContext('webgl2', {
+            antialias: false,
+            alpha: false,
+            depth: false,
+            premultipliedAlpha: false,
+            preserveDrawingBuffer: true,
+        });
+        return gl ? new StageGl(gl) : null;
+    }
+    constructor(gl) {
+        this.gl = gl;
+        // The context's generation the objects below were made in (-1: not made yet).
+        this.generation = -1;
+        this.textures = new WeakMap();
+        // Palette colours (a Palette's snapshot) as 256x1 textures; those not drawn in a frame
+        // are freed after it.
+        this.palettes = new Map();
+        this.palettesUsed = new Set();
+        // Textures made for one frame (per-line scroll), freed after it.
+        this.frameTextures = [];
+        this.maps = new WeakMap();
+        this.target = null;
+        this.palette = null;
+        this.last = null;
+        this.context = contextOf(gl);
+        this.ready();
+    }
+    // Makes the GPU objects if they are missing or were lost with the context. False while the
+    // context is lost: nothing can be drawn.
+    ready() {
+        if (this.gl.isContextLost())
+            return false;
+        if (this.generation === this.context.generation)
+            return true;
+        this.forget();
+        this.programs = programsOf(this.gl);
+        this.makeBuffers();
+        this.generation = this.context.generation;
+        return true;
+    }
+    // Drops every object of a lost context; they are made again when next needed.
+    forget() {
+        this.textures = new WeakMap();
+        this.maps = new WeakMap();
+        this.palettes.clear();
+        this.frameTextures = [];
+        this.target = this.palette = this.last = null;
+    }
+    makeBuffers() {
+        const gl = this.gl;
+        const quad = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+        this.instances = gl.createBuffer();
+        const vao = (attribs) => {
+            const v = gl.createVertexArray();
+            gl.bindVertexArray(v);
+            gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+            gl.enableVertexAttribArray(0);
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+            for (let i = 0; i < attribs; i++) {
+                gl.enableVertexAttribArray(i + 1);
+                gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, attribs * 16, i * 16);
+                gl.vertexAttribDivisor(i + 1, 1);
+            }
+            gl.bindVertexArray(null);
+            return v;
+        };
+        this.imageVao = vao(IMAGE_FLOATS / 4);
+        this.rectVao = vao(RECT_FLOATS / 4);
+        this.fullVao = vao(0);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    }
+    // Uploads an image or tile map again on its next draw (after it changed).
+    refresh(item) {
+        if (!this.ready())
+            return; // everything is uploaded again after a lost context
+        if (item instanceof Image2d || item instanceof IndexedImage) {
+            const t = this.textures.get(item);
+            if (t)
+                this.gl.deleteTexture(t);
+            this.textures.delete(item);
+        }
+        else {
+            const t = this.maps.get(item);
+            if (t)
+                this.gl.deleteTexture(t);
+            this.maps.delete(item);
+        }
+    }
+    // Draws the Stage's current frame (this closes the frame, like render()) and shows it on
+    // the canvas, scaled to the canvas's size. While the context is lost it only closes the
+    // frame, which is shown when the context is back.
+    draw(stage) {
+        const f = stage.frame();
+        this.context.redraw = () => this.draw(stage);
+        if (!this.ready())
+            return;
+        const gl = this.gl;
+        const t = this.renderTarget(f.width, f.height);
+        if (f.software) {
+            // Drawn by the software renderer; shown (and the palette rule applied) like any frame.
+            const bytes = stage.render(), row = f.width * 4, flipped = new Uint8Array(bytes.length);
+            for (let y = 0; y < f.height; y++)
+                flipped.set(bytes.subarray((f.height - 1 - y) * row, (f.height - y) * row), y * row);
+            gl.bindTexture(gl.TEXTURE_2D, t.tex);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, f.width, f.height, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+            this.last = { w: f.width, h: f.height, palette: null };
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+            this.show(null);
+            return;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+        gl.viewport(0, 0, f.width, f.height);
+        gl.disable(gl.SCISSOR_TEST);
+        const bg = f.background;
+        gl.clearColor((bg & 255) / 255, ((bg >>> 8) & 255) / 255, ((bg >>> 16) & 255) / 255, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        gl.enable(gl.SCISSOR_TEST);
+        const fresh = new Set();
+        this.palettesUsed.clear();
+        for (const op of planFrame(f)) {
+            // Pictures from stage.output() change every frame: upload each once per frame.
+            if (op.op === 'images' && op.live && !fresh.has(op.image)) {
+                fresh.add(op.image);
+                this.refresh(op.image);
+            }
+            this.run(op, f.width, f.height);
+        }
+        gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.BLEND);
+        for (const tex of this.frameTextures)
+            gl.deleteTexture(tex);
+        this.frameTextures = [];
+        for (const [colors, tex] of this.palettes)
+            if (!this.palettesUsed.has(colors)) {
+                gl.deleteTexture(tex);
+                this.palettes.delete(colors);
+            }
+        this.last = { w: f.width, h: f.height, palette: f.palette };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        this.show(f.palette);
+    }
+    // The last drawn picture as RGBA bytes, top row first, at the Stage's size (palette
+    // applied): for comparing with the software renderer.
+    readPixels() {
+        if (!this.ready())
+            throw new Error('StageGl.readPixels: the WebGL context is lost');
+        const gl = this.gl, last = this.last;
+        if (!last)
+            throw new Error('StageGl.readPixels: nothing drawn yet');
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, last.w, last.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        gl.viewport(0, 0, last.w, last.h);
+        this.show(last.palette);
+        const raw = new Uint8Array(last.w * last.h * 4);
+        gl.readPixels(0, 0, last.w, last.h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(fb);
+        gl.deleteTexture(tex);
+        // GL rows run bottom to top.
+        const out = new Uint8Array(raw.length), row = last.w * 4;
+        for (let y = 0; y < last.h; y++)
+            out.set(raw.subarray((last.h - 1 - y) * row, (last.h - y) * row), y * row);
+        return out;
+    }
+    show(palette) {
+        const gl = this.gl, p = this.programs.present;
+        gl.useProgram(p.program);
+        gl.bindVertexArray(this.fullVao);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.target.tex);
+        gl.uniform1i(uniform(gl, p, 'pic'), 0);
+        let mode = 0;
+        if (palette === 'bgr555')
+            mode = 2;
+        else if (palette) {
+            mode = 1;
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, this.paletteTexture(palette));
+            gl.uniform1i(uniform(gl, p, 'pal'), 1);
+            gl.uniform1i(uniform(gl, p, 'count'), palette.length);
+        }
+        gl.uniform1i(uniform(gl, p, 'mode'), mode);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    run(op, W, H) {
+        const gl = this.gl;
+        const scissor = (c) => gl.scissor(c.x0, H - c.y1, c.x1 - c.x0, c.y1 - c.y0);
+        if (op.op === 'tilemap') {
+            const c = op.command, ts = c.tileset, p = c.colors ? this.programs.tilemapIndexed : this.programs.tilemap;
+            scissor(c.clip);
+            gl.useProgram(p.program);
+            gl.bindVertexArray(this.fullVao);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, this.mapTexture(c.map));
+            gl.uniform1i(uniform(gl, p, 'map'), 0);
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, this.imageTexture(ts.image));
+            gl.uniform1i(uniform(gl, p, 'tiles'), 1);
+            gl.uniform2i(uniform(gl, p, 'scroll'), c.scrollX, c.scrollY);
+            gl.uniform2i(uniform(gl, p, 'mapSize'), c.map.width, c.map.height);
+            gl.uniform1i(uniform(gl, p, 'size'), ts.size);
+            gl.uniform1i(uniform(gl, p, 'columns'), ts.columns);
+            gl.uniform1i(uniform(gl, p, 'count'), ts.count);
+            gl.uniform2i(uniform(gl, p, 'wrap'), c.wrapX ? 1 : 0, c.wrapY ? 1 : 0);
+            gl.uniform1f(uniform(gl, p, 'screenH'), H);
+            gl.uniform1i(uniform(gl, p, 'cells'), c.cells);
+            if (c.lineX || c.lineY) {
+                gl.activeTexture(gl.TEXTURE3);
+                gl.bindTexture(gl.TEXTURE_2D, this.linesTexture(c.lineX, c.lineY, H));
+            }
+            // Every sampler on its own unit, used or not: samplers of different kinds may not
+            // share one.
+            gl.uniform1i(uniform(gl, p, 'lines'), 3);
+            gl.uniform1i(uniform(gl, p, 'rows'), 4);
+            gl.uniform1i(uniform(gl, p, 'pal'), 2);
+            gl.uniform1i(uniform(gl, p, 'useLines'), c.lineX || c.lineY ? 1 : 0);
+            gl.uniform1f(uniform(gl, p, 'screenW'), W);
+            const m = c.affine;
+            gl.uniform1i(uniform(gl, p, 'affine'), m ? 1 : 0);
+            if (m) {
+                gl.uniform4i(uniform(gl, p, 'mat'), m.a, m.b, m.c, m.d);
+                gl.uniform2i(uniform(gl, p, 'center'), m.cx, m.cy);
+                gl.uniform2i(uniform(gl, p, 'aflip'), m.flipX ? 1 : 0, m.flipY ? 1 : 0);
+                gl.uniform1i(uniform(gl, p, 'flipH'), m.flipHeight);
+                gl.uniform1i(uniform(gl, p, 'outside'), m.outside);
+                if (c.affineRows) {
+                    gl.activeTexture(gl.TEXTURE4);
+                    gl.bindTexture(gl.TEXTURE_2D, this.frameTexture(gl.RGBA32I, gl.RGBA_INTEGER, gl.INT, 1, H, c.affineRows));
+                }
+                gl.uniform1i(uniform(gl, p, 'useRows'), c.affineRows ? 1 : 0);
+            }
+            if (c.colors) {
+                gl.activeTexture(gl.TEXTURE2);
+                gl.bindTexture(gl.TEXTURE_2D, this.colorsTexture(c.colors));
+                gl.uniform1i(uniform(gl, p, 'offset'), c.offset);
+                gl.uniform1i(uniform(gl, p, 'psize'), c.paletteSize);
+                gl.uniform1i(uniform(gl, p, 'pcount'), c.paletteCount);
+                gl.uniform1i(uniform(gl, p, 'limit'), c.limit);
+                gl.uniform1i(uniform(gl, p, 'tz'), ts.image.transparentZero ? 1 : 0);
+            }
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            return;
+        }
+        const { image, indexed, rect } = this.programs;
+        const p = op.op === 'images' ? (op.palette ? indexed : image) : rect;
+        scissor(op.clip);
+        gl.useProgram(p.program);
+        gl.bindVertexArray(op.op === 'images' ? this.imageVao : this.rectVao);
+        gl.uniform2f(uniform(gl, p, 'screen'), W, H);
+        if (op.op === 'images') {
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, this.imageTexture(op.image));
+            gl.uniform1i(uniform(gl, p, 'img'), 0);
+            gl.uniform2f(uniform(gl, p, 'texSize'), op.image.width, op.image.height);
+            if (op.palette) {
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, this.colorsTexture(op.palette.colors));
+                gl.uniform1i(uniform(gl, p, 'pal'), 1);
+                gl.uniform1i(uniform(gl, p, 'limit'), op.palette.limit);
+                gl.uniform1i(uniform(gl, p, 'tz'), op.image.transparentZero ? 1 : 0);
+            }
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+        gl.bufferData(gl.ARRAY_BUFFER, op.data, gl.STREAM_DRAW);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, op.count);
+    }
+    texture() {
+        const gl = this.gl, tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return tex;
+    }
+    imageTexture(img) {
+        let tex = this.textures.get(img);
+        if (tex)
+            return tex;
+        const gl = this.gl;
+        tex = this.texture();
+        if (img instanceof IndexedImage) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, img.width, img.height, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, img.indices);
+            this.textures.set(img, tex);
+            return tex;
+        }
+        const bytes = new Uint8Array(img.pixels.buffer, img.pixels.byteOffset, img.pixels.length * 4);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, img.width, img.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+        this.textures.set(img, tex);
+        return tex;
+    }
+    mapTexture(map) {
+        let tex = this.maps.get(map);
+        if (tex)
+            return tex;
+        const gl = this.gl;
+        const max = this.maxTexture();
+        if (map.width > max || map.height > max)
+            throw new RangeError(`StageGl: a ${map.width}x${map.height} map is larger than this GPU's ${max} texture limit`);
+        tex = this.texture();
+        const cells = new Uint32Array(map.tiles.length);
+        for (let i = 0; i < cells.length; i++)
+            cells[i] = map.tiles[i] | (map.attrs[i] << 16);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, map.width, map.height, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, cells);
+        this.maps.set(map, tex);
+        return tex;
+    }
+    // The GPU's texture size limit; none when the context is lost in the middle of a frame.
+    maxTexture() {
+        return this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) ?? Infinity;
+    }
+    // A texture for this frame only, freed after it.
+    frameTexture(internal, format, type, w, h, data) {
+        const tex = this.texture();
+        this.gl.texImage2D(this.gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+        this.frameTextures.push(tex);
+        return tex;
+    }
+    // Per-row scroll (x, y) as a 1 x height texture, made for each tilemap that has it.
+    linesTexture(x, y, h) {
+        const gl = this.gl;
+        const data = new Int32Array(h * 2);
+        for (let i = 0; i < h; i++) {
+            data[i * 2] = x ? x[i] : 0;
+            data[i * 2 + 1] = y ? y[i] : 0;
+        }
+        return this.frameTexture(gl.RG32I, gl.RG_INTEGER, gl.INT, 1, h, data);
+    }
+    // An indexed draw's palette colours (256) as a row of texels.
+    colorsTexture(colors) {
+        this.palettesUsed.add(colors);
+        let tex = this.palettes.get(colors);
+        if (tex)
+            return tex;
+        const gl = this.gl;
+        tex = this.texture();
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(colors.buffer, colors.byteOffset, 1024));
+        this.palettes.set(colors, tex);
+        return tex;
+    }
+    // The palette rule's colours as a row of texels.
+    paletteTexture(colors) {
+        if (this.palette?.key === colors)
+            return this.palette.tex;
+        const gl = this.gl;
+        if (this.palette)
+            gl.deleteTexture(this.palette.tex);
+        const max = this.maxTexture();
+        if (colors.length > max)
+            throw new RangeError(`StageGl: a ${colors.length}-colour palette is more than this GPU's ${max}`);
+        const tex = this.texture();
+        const row = new Uint32Array(colors.map((c) => (c | 0xff000000) >>> 0));
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, colors.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(row.buffer));
+        this.palette = { key: colors, tex };
+        return tex;
+    }
+    renderTarget(w, h) {
+        const gl = this.gl;
+        if (this.target && this.target.w === w && this.target.h === h)
+            return this.target;
+        if (this.target) {
+            gl.deleteFramebuffer(this.target.fb);
+            gl.deleteTexture(this.target.tex);
+        }
+        const tex = this.texture();
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        this.target = { fb, tex, w, h };
+        return this.target;
+    }
+}
+export { StageGl };

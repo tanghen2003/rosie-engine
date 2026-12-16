@@ -1,0 +1,31 @@
+import { Style, StyleEffect, StyleDraw, StyleRuleName, StyleViolation, PaletteMap } from './Style.js';
+import { ImageCommand, Command } from './StageFrame.js';
+declare class StyleChecker {
+    readonly style: Style;
+    readonly width: number;
+    readonly height: number;
+    found: Map<keyof Style, StyleViolation>;
+    private frameNo;
+    private list;
+    readonly paletteMap: PaletteMap | null;
+    constructor(style: Style, width: number, height: number);
+    begin(frameNo: number): void;
+    frame(list: Command[]): void;
+    indexLimit(largest: number, x?: number, y?: number, n?: number): number;
+    private planeCheck;
+    private onePaletteCheck;
+    private spriteRanges;
+    private clipCheck;
+    private spriteFrame;
+    private checkCells;
+    private cellScan;
+    private reportCells;
+    report(rule: StyleRuleName, message: string, x?: number, y?: number, n?: number): void;
+    alphaRule(a: number, x: number, y: number): number;
+    span(c: ImageCommand): [number, number] | null;
+    private spriteLines;
+    palette(px: Uint32Array): void;
+    drawAllowed(kind: StyleDraw, x?: number, y?: number): boolean;
+    allows(effect: StyleEffect, used: unknown): boolean;
+}
+export { StyleChecker };
