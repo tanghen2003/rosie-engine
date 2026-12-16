@@ -28,7 +28,8 @@ assert.ok(most > 150 && most < 1024, `${most} commands`);
 // The recorded inputs alone rebuild the same run, frame for frame and pixel for pixel, also
 // without the check.
 const b = play(a.inputs);
-assert.deepEqual([b.frames, b.end, b.states, b.pictures], [a.frames, a.end, a.states, a.pictures]);
+const all = (/** @type {typeof a} */ r) => [r.frames, r.end, r.states, r.pictures, r.sound];
+assert.deepEqual(all(b), all(a));
 
 // Goes back to frame 600 from frame 900 and through JSON into a new session: the frames that
 // follow are the same, whatever is on the two screens.
@@ -49,7 +50,8 @@ assert.deepEqual([b.frames, b.end, b.states, b.pictures], [a.frames, a.end, a.st
   assert.ok(h.output instanceof QuadConsole);
 }
 
-const got = { frames: a.frames, runFrames: a.end.frames, states: a.states, pictures: a.pictures };
+const hashes = { states: a.states, pictures: a.pictures, sound: a.sound };
+const got = { frames: a.frames, runFrames: a.end.frames, ...hashes };
 if (process.argv.includes('--record'))
   fs.writeFileSync(EXPECTED, JSON.stringify(got, null, 2) + '\n');
 assert.deepEqual(got, JSON.parse(fs.readFileSync(EXPECTED, 'utf8')), 'differs from expected.json');

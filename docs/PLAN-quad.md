@@ -1,6 +1,6 @@
 # 計劃：`quad`，以四邊形和背景平面為主的 32-bit virtual console
 
-狀態（2026-12-15）：
+狀態（2026-12-16）：
 
 - Q0 完成：未確認的規格查過手冊，見〈硬體規格〉。變形四邊形的步進手冊沒有寫，用我們自己的規則。
 - Q1 完成，**兩項關卡都過**（分支 `quad/q1-raster`）：`SpriteBuffer`、`quad`。1,000 個四邊形 2.0 ms（關卡 5 ms）；對照圖 `docs/media/quad-compare.png` 一眼看得出差別。
@@ -9,6 +9,7 @@
 - Q4 完成：`poly` 拆出 `PolyProjector`，`quad` 有 `QuadRenderer`、`QuadMesh`、`QuadSprite`、`bakeTextures` 和 `floorPlane`。示範圖 `docs/media/quad-scene.png`。跟計劃不同的地方列在〈Q4〉。
 - Q5 完成：`QuadConsole`、snapshot（`ArrayBook`、`PlaneState`）和限制檢查 `quadViolations`。一般情況的 snapshot 0.25 ms、新增 14 KB（目標 1 ms、64 KB）。跟計劃不同的地方列在〈Q5〉。
 - Q6 完成：demo Saffron Run（`demos/saffron-run`），待決事項 3 選了新的小 demo。bot 跑完 2,520 幀，畫面 hash 在 Node、Chromium、Firefox、WebKit 相同，每幀都沒有違反硬體限制。
+- Q7 完成（分支 `quad/q7-sound`）：音源 `@rosie-engine/quad/audio`，Saffron Run 有音樂和音效。32 個 slot 全忙時混音一幀約 1–2 ms。
 - 名稱定為 `quad`（待決事項 1）。
 
 ## 背景
@@ -33,7 +34,7 @@
 - 模擬 CPU、BIOS、光碟、匯流排或逐週期時序；讀寫任何原廠格式。
 - WebGL 後端。先只做軟體繪圖，跟 `poly` 一樣。
 - hi-res（640 / 704 寬）和交錯掃描。之後有需要再談。
-- 音源（見 Q7，選做）。
+- 音源的 DSP 程式（見〈Q7〉）。
 
 ## 命名
 
@@ -43,6 +44,7 @@
 | -------------- | --------------- | -------------------------------------- |
 | VDP1           | `QuadProcessor` | 指令清單、貼圖記憶體、兩塊 framebuffer |
 | VDP2           | `PlaneUnit`     | 背景平面、視窗、優先度、色彩運算       |
+| 音源           | `QuadSound`     | 32 個 slot、音效記憶體、樂曲           |
 | 整台主機       | `QuadConsole`   | 兩者加 snapshot，是給 host 的輸出      |
 
 README 和 CHANGELOG 一律寫「32-bit era」。
@@ -302,11 +304,28 @@ Q2 和 Q3 可以平行做。
 - HUD 是捲動平面 3，每幀直接改寫地圖；地平線的熱浪是逐行捲動；天色變暗用 color offset。
 - 面板可以開關每一層，也可以切換船帆的畫法；只改畫面，不進 tape。
 - 瀏覽器驗證接在 `tests/browsers`，跟遊戲的 golden tape 一起跑。
-- 沒有聲音（Q7）。效能：Chromium 約 59 fps，Node 一幀約 5.5 ms。
+- 效能（加聲音前）：Chromium 約 59 fps，Node 一幀約 5.5 ms。
 
 ### Q7（選做）：音源
 
-32 個 slot，每個可以放 PCM 或當 FM 的 operator，512 KB 音效記憶體。等有遊戲需要再做。在那之前，demo 可以用 `@rosie-engine/poly/audio` 的 `VirtualSpu`，文件寫明那是另一種音源。
+32 個 slot，每個可以放 PCM 或當 FM 的 operator，512 KB 音效記憶體。放在獨立入口 `@rosie-engine/quad/audio`，不用聲音的遊戲不會打包到。
+
+| 項目       | 做法                                                                                   | 依據         |
+| ---------- | -------------------------------------------------------------------------------------- | ------------ |
+| 取樣       | 8 / 16-bit，44.1 kHz，兩點線性內插；normal、reverse、alternate 三種 loop               | 手冊         |
+| 音高       | 八度加 10-bit 小數（`slotStep` 對過手冊的音名表）；patch 內的倍率比硬體細              | 手冊、自己的 |
+| FM         | 兩個輸入取平均；深度 5–15，滿刻度時移動 2^depth 個取樣；自己調變自己用前兩個取樣的平均 | 手冊、自己的 |
+| 包絡       | attack、decay、decay level（3 dB 一級）、fade、release，以 dB 計算；直接給時間         | 自己的       |
+| 音量、聲像 | 總音量 0.375 dB 一級，送出量 6 dB 一級，聲像 3 dB 一級                                 | 手冊         |
+| LFO        | 32 種速度、8 級深度；只做三角波                                                        | 手冊         |
+| 殘響       | 沿用 `poly/audio` 的 `SpuReverb`，佔用音效記憶體；不模擬 DSP 程式                      | 自己的       |
+
+- 手冊的包絡速率表只有圖，查不到數字，所以包絡不用硬體的 rate 值。
+- 狀態是純資料，聲音由「按下後過了多久」直接算出，所以 snapshot、倒帶和重播都不用存混音器。例外是回授 FM 的前兩個取樣和殘響的延遲線：倒帶後從空的開始。
+- slot 不夠時，低優先度、最舊的音先讓出；放不下就不發聲。
+- `SoundPcmSource` 逐幀保存狀態，晚幾幀再混音，所以音符不受瀏覽器的播放區塊影響，都落在自己的那一幀。
+- 樂曲格式用 `poly/audio` 的 `SpuSong`，`readSeq` 讀進來的曲子也能播。
+- 測試（`quad-audio.test.mjs`）：FM 對照公式、vibrato 對照逐點累加、loop、包絡、優先度、樂曲、snapshot、串流逐取樣相同，以及整體聲音的 hash。
 
 ## 每一期都要做的事
 
@@ -332,7 +351,7 @@ Q2 和 Q3 可以平行做。
 1. **名稱**：已定，用 `quad`。
 2. **分層**：已定，`quad` 依賴 `poly`，理由見〈分層〉。
 3. **demo 的形式**：新的小 demo，還是在 Era Rift 加第四種畫面？建議新的小 demo。Era Rift 的內容不是為旋轉平面設計的。
-4. **音源**：Q7 要不要列入？建議先不列。
+4. **音源**：已做，見〈Q7〉。
 
 第 3 項已決定：新的小 demo（Saffron Run）。
 

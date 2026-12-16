@@ -62,6 +62,7 @@ pre{font:12px/1.5 ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;m
         </dl>
         <p class="note">Pass the gates in order; each gives time and wind. Dust devils spin you round. A gamepad works too.</p>
       </section>
+      <button class="btn" id="sound" aria-pressed="true">Sound: on</button>
       <section class="card">
         <h2>REPLAY</h2>
         <button class="btn" id="watch" disabled>Watch last run</button>
@@ -86,6 +87,7 @@ pre{font:12px/1.5 ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;m
         </fieldset>
         <p class="note">Half see-through quads only mix with other quads: rocks show through the sail, the desert does not. Where a slanted line visits a pixel twice, it mixes twice. A mesh leaves out every other pixel, so it works over the planes too.</p>
         <label><input type="checkbox" data-view="check"> Hardware check</label>
+        <pre id="hw-sound"></pre>
         <pre id="hw-stats"></pre>
         <pre id="hw-found" aria-live="off"></pre>
       </details>

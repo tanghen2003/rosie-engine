@@ -1,5 +1,6 @@
 // @ts-check
-// The game's output: a QuadConsole with its textures loaded and its color memory filled.
+// The game's output: a QuadConsole with its textures loaded, its color memory filled and a
+// sound unit. `onSound` is called once a frame with the unit, for a host that plays it.
 //
 // `view` holds the panel's switches (what is drawn and how, never what the game does), and
 // `report` what the last frame asked of the hardware when the check is on.
@@ -9,6 +10,7 @@ import * as T from '../content/textures.mjs';
 import { Hud } from './hud.mjs';
 import { TITLE } from './title.mjs';
 import { DUST_BANK } from './models.mjs';
+import { makeSound } from './sound.mjs';
 
 /**
  * @typedef {{ floor: boolean, land: boolean, clouds: boolean, sun: boolean, hud: boolean,
@@ -38,10 +40,16 @@ class Screen extends QuadConsole {
   /** @type {Report | null} */
   report = null;
   hud = new Hud();
+  /** @type {import('@rosie-engine/quad/audio').QuadSound} */
+  sound;
+  /** @type {((sound: import('@rosie-engine/quad/audio').QuadSound) => void) | null} */
+  onSound = null;
 
   /** @param {{ keepPictures?: boolean }} [o] */
   constructor(o = {}) {
-    super(o);
+    const sound = makeSound();
+    super({ ...o, sound });
+    this.sound = sound;
     PALETTES.forEach((list, p) =>
       list.forEach((c, i) => {
         if (c) this.planes.colors[p * 16 + i] = quadColor(c[0], c[1], c[2]) & 0x7fff;

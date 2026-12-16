@@ -18,11 +18,11 @@ import saltwindGolden from '../../games/saltwind-saga/test/golden/golden.json';
 import glowmothGolden from '../../games/glowmoth-hollow/test/golden/golden.json';
 import fireflyGolden from '../../games/firefly-night/test/golden/golden.json';
 
-// The quad console, through a demo's bot run: no tape, but chains of hashes of the state and
-// of the pictures, recorded under Node.
+// The quad console, through a demo's bot run: no tape, but chains of hashes of the state,
+// the pictures and the sound, recorded under Node.
 function saffron() {
-  const { frames, end, states, pictures } = saffronPlay(saffronBot());
-  const got = JSON.stringify({ frames, runFrames: end?.frames, states, pictures }),
+  const { frames, end, states, pictures, sound } = saffronPlay(saffronBot());
+  const got = JSON.stringify({ frames, runFrames: end?.frames, states, pictures, sound }),
     want = JSON.stringify(saffronExpected);
   const diff = got === want ? null : { frame: 'unknown', expected: want, actual: got };
   return { frames, diff };

@@ -23,7 +23,7 @@ const allowed = {
   web: ['@rosie-engine/core'],
   render2d: ['@rosie-engine/core', '@rosie-engine/core/world2d'],
   poly: ['@rosie-engine/core', '@rosie-engine/core/world2d'],
-  quad: ['@rosie-engine/core', '@rosie-engine/poly'],
+  quad: ['@rosie-engine/core', '@rosie-engine/poly', '@rosie-engine/poly/audio'],
 };
 // Entry files (package.json "exports"); every other module is exported from index.ts.
 const entries = {
@@ -33,7 +33,7 @@ const entries = {
   web: ['index.ts'],
   render2d: ['index.ts'],
   poly: ['index.ts', 'audio.ts', 'console.ts'],
-  quad: ['index.ts'],
+  quad: ['index.ts', 'audio.ts'],
 };
 const problems = [];
 let count = 0;

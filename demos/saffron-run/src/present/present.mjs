@@ -19,6 +19,7 @@ import { ALL_GATES } from '../sim/step.mjs';
 import { DESERT, UNIT } from './desert.mjs';
 import { makeDevil, makeGate, makePuff, makeSkiff, makeThing, wavingCloth } from './models.mjs';
 import { CLOUDS, GROUND, LAND, SUN, shimmer, skyRows } from './sky.mjs';
+import { soundFrame } from './sound.mjs';
 import { TITLE } from './title.mjs';
 
 /** @typedef {import('../sim/state.mjs').State} State */
@@ -204,16 +205,19 @@ function turnTo(g, s) {
 }
 
 /**
- * @param {State} s @param {readonly import('../sim/step.mjs').GameEvent[]} _events
+ * @param {State} s @param {readonly import('../sim/step.mjs').GameEvent[]} events
  * @param {Screen} screen
  */
-function present(s, _events, screen) {
+function present(s, events, screen) {
   poseAll(s, screen);
   setPlanes(s, screen);
   screen.begin();
   renderer.render(scene, camera, screen.sprites);
   drawSigns(s, screen);
   screen.end();
+  soundFrame(s, events, screen.sound);
+  screen.onSound?.(screen.sound);
+  screen.sound.tick();
   const { commands, work, vram } = screen.sprites;
   screen.report = screen.view.check
     ? {

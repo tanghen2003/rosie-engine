@@ -5,6 +5,16 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+**Added**
+
+- quad: `@rosie-engine/quad/audio` (experimental), the console's sound unit: `QuadSound`, 32
+  slots of samples, noise or FM with 512 KiB of sound memory; `SoundSequencer` for songs (in
+  poly's `SpuSong` format); `SoundMixer`, the same samples on every engine; and
+  `SoundPcmSource` for web's `PcmStreamSink`, which starts every note on its own frame.
+  `QuadConsole` takes it as `sound` and keeps it in its snapshots; older snapshots still
+  restore, and leave it silent.
+- demos: Saffron Run has music and sound effects. Its states and pictures are unchanged.
+
 ## 0.17.0
 
 quad: a fifth output, the 32-bit consoles that drew with quads, as a new experimental
