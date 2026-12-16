@@ -26,7 +26,8 @@ replays identically. It is a portfolio project: keep it readable and well tested
   renderers do not bundle render2d.
 - `packages/quad`: a 32-bit console that draws with quads
   (`QuadProcessor`) over background planes (`PlaneUnit`), and poly scenes with them
-  (`QuadRenderer`), as one output with snapshots (`QuadConsole`); depends on core and poly. Plan: `docs/PLAN-quad.md`; demo: `demos/saffron-run`.
+  (`QuadRenderer`), as one output with snapshots (`QuadConsole`); its sound unit (`QuadSound`)
+  lives only in the `./audio` entry point. Depends on core and poly. Plan: `docs/PLAN-quad.md`; demo: `demos/saffron-run`.
 - `packages/web`: browser host helpers; depends on core only.
 - `games/`: lumen-spire (NES), saltwind-saga (SNES), glowmoth-hollow (render2d with
   `STYLE_NES_LOOSE`), firefly-night (NES with its limits on: the NES limits demo). Each

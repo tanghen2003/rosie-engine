@@ -574,6 +574,7 @@ type QuadConsoleOptions = {
     height?: number;
     maxCommands?: number;
     keepPictures?: boolean;
+    sound?: SnapshottableOutput;
 };
 ```
 
@@ -584,6 +585,7 @@ type QuadConsoleSnapshot = {
     version: number;
     sprites: ProcessorSnapshot;
     planes: PlaneSnapshot;
+    sound?: unknown;
 };
 ```
 

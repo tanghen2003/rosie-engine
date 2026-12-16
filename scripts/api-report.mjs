@@ -33,6 +33,7 @@ const ENTRIES = [
   ['poly-audio', 'poly', 'audio', '@rosie-engine/poly/audio'],
   ['poly-console', 'poly', 'console', '@rosie-engine/poly/console'],
   ['quad', 'quad', 'index', '@rosie-engine/quad'],
+  ['quad-audio', 'quad', 'audio', '@rosie-engine/quad/audio'],
 ];
 
 const EXPERIMENTAL = new Set([
@@ -186,6 +187,14 @@ const EXPERIMENTAL = new Set([
   'PlaneState',
   'QuadConsole',
   'QuadLimits',
+  'SoundWave', // quad/audio
+  'SoundEnvelope',
+  'SoundLfo',
+  'SoundPatch',
+  'QuadSound',
+  'SoundSequencer',
+  'SoundMixer',
+  'SoundPcmSource',
   // web
   'PcmStreamSink',
   // single exports of a stable module
