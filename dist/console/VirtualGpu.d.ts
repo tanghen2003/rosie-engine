@@ -1,0 +1,52 @@
+import { Framebuffer15 } from '../Framebuffer15.js';
+import { PolyTexture } from '../PolyTypes.js';
+import { GpuTextures } from './GpuTextures.js';
+import { GpuVram } from './GpuVram.js';
+type GpuRect = {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+};
+type GpuBlock = number[] | 0 | null;
+type GpuSnapshot = {
+    version: number;
+    blocks: GpuBlock[];
+    display: GpuRect;
+    maskSet?: boolean;
+    maskCheck?: boolean;
+    dither?: boolean;
+};
+declare class VirtualGpu {
+    readonly vram: GpuVram;
+    readonly textures: GpuTextures;
+    display: GpuRect;
+    dither: boolean;
+    private maskSet;
+    private maskCheck;
+    private area;
+    private fb;
+    private mask;
+    private saved;
+    private rgba;
+    private out;
+    constructor();
+    begin(x: number, y: number, w: number, h: number): Framebuffer15;
+    end(): void;
+    flush(): void;
+    setMask(set: boolean, check: boolean): void;
+    setDisplay(x: number, y: number, w: number, h: number): void;
+    upload(tex: PolyTexture): void;
+    write(x: number, y: number, w: number, h: number, data: ArrayLike<number>): void;
+    fill(x: number, y: number, w: number, h: number, color: number): void;
+    copy(sx: number, sy: number, dx: number, dy: number, w: number, h: number): void;
+    read(x: number, y: number, w: number, h: number): Uint16Array;
+    picture(): Uint8ClampedArray;
+    snapshot(skip?: readonly GpuRect[]): GpuSnapshot;
+    restore(data: unknown): void;
+    private command;
+    private sync;
+    private load;
+    private store;
+}
+export { VirtualGpu, GpuRect, GpuBlock, GpuSnapshot };
