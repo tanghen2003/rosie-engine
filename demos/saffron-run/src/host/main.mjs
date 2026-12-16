@@ -1,14 +1,17 @@
 // @ts-check
 // Browser entry: keyboard and gamepad into core's ReplaySession, the picture onto the
-// canvas, and the replay and verify buttons. Everything generic comes from core and web.
+// canvas, the sound to Web Audio, and the replay and verify buttons. Everything generic comes
+// from core and web.
 import { InputMapper, ReplaySession } from '@rosie-engine/core';
 import {
   ConsoleCanvas,
+  PcmStreamSink,
   STANDARD_AXES,
   STANDARD_GAMEPAD,
   bindInput,
   runFrameLoop,
 } from '@rosie-engine/web';
+import { SoundPcmSource } from '@rosie-engine/quad/audio';
 import { SaffronRun, Screen } from '../game.mjs';
 import { DEFAULT_VIEW } from '../present/screen.mjs';
 import { PAD } from '../sim/pad.mjs';
@@ -55,7 +58,28 @@ const watchBtn = /** @type {HTMLButtonElement} */ ($('watch')),
 // Every screen (the live one and the replays') shares the hardware panel's switches. They keep
 // their pictures, so that going back to the live game after a replay shows it at once.
 const view = { ...DEFAULT_VIEW };
-const newScreen = () => Object.assign(new Screen({ keepPictures: true }), { view });
+/** @type {SoundPcmSource | null} */
+let source = null;
+// Whichever screen draws a frame is the one that is heard.
+const newScreen = () =>
+  Object.assign(new Screen({ keepPictures: true }), {
+    view,
+    onSound: (/** @type {import('@rosie-engine/quad/audio').QuadSound} */ s) => source?.hear(s),
+  });
+const firstScreen = newScreen();
+source = new SoundPcmSource(firstScreen.sound, 4);
+const VOLUME = 0.7;
+const sink = new PcmStreamSink(source, { fps: 60, chunkSeconds: 0.045, volume: VOLUME });
+// Browsers let a page sound only after a key or a click.
+for (const type of ['keydown', 'pointerdown'])
+  window.addEventListener(type, () => sink.unlock(), { capture: true });
+const soundBtn = /** @type {HTMLButtonElement} */ ($('sound'));
+soundBtn.addEventListener('click', () => {
+  const on = sink.volume === 0;
+  sink.volume = on ? VOLUME : 0;
+  soundBtn.textContent = on ? 'Sound: on' : 'Sound: off';
+  soundBtn.setAttribute('aria-pressed', String(on));
+});
 
 const mapper = new InputMapper({ ...KEYS, ...PADS });
 const input = bindInput(mapper, {
@@ -67,7 +91,7 @@ const input = bindInput(mapper, {
 /** @type {ReplaySession<any, any, Screen, import('@rosie-engine/core').FrameInput>} */
 const session = new ReplaySession({
   game: SaffronRun,
-  output: newScreen(),
+  output: firstScreen,
   createOutput: newScreen,
   seed: 1,
   frameMs: 1000 / 60,

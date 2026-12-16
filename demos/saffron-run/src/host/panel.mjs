@@ -2,6 +2,7 @@
 // The hardware panel beside the screen: switches for the layers and how the sail is drawn,
 // and what each frame asked of the hardware. The switches change only the screen's `view`,
 // never the game: replays and Verify are the same with any setting.
+import { SOUND_BYTES, SOUND_SLOTS } from '@rosie-engine/quad/audio';
 import { QUAD_LIMITS_STRICT, QUAD_VRAM_BYTES } from '@rosie-engine/quad';
 
 const UPDATE_MS = 120;
@@ -18,6 +19,7 @@ const el = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.ge
 function hardwarePanel(screenOf) {
   const panel = /** @type {HTMLDetailsElement} */ (el('hardware')),
     stats = el('hw-stats'),
+    sounds = el('hw-sound'),
     found = el('hw-found');
   // Every input with data-view="key" sets that key of the view: checkboxes a boolean,
   // radio buttons their value.
@@ -34,7 +36,8 @@ function hardwarePanel(screenOf) {
   return (/** @type {number} */ now) => {
     if (!panel.open || now - last < UPDATE_MS) return;
     last = now;
-    const r = screenOf().report;
+    const { report: r, sound } = screenOf();
+    sounds.textContent = `Sound slots: ${sound.slotsUsed} of ${SOUND_SLOTS}\nSound memory: ${n(sound.bytesUsed)} of ${n(SOUND_BYTES)} bytes`;
     stats.textContent = r
       ? `Quads: ${n(r.commands)} of about ${n(COMMANDS)}\nPixels drawn: ${n(r.pixels)} of about ${n(FILL)}\nTextures: ${n(r.textures)} of ${n(QUAD_VRAM_BYTES)} bytes`
       : 'Turn the check on to count each frame.';
