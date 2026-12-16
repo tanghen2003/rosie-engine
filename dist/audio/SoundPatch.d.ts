@@ -1,0 +1,31 @@
+import { SoundLfo } from './SoundLfo.js';
+import { SoundEnvelope } from './SoundEnvelope.js';
+type SoundSlot = {
+    wave: string;
+    ratio?: number;
+    fixed?: boolean;
+    level?: number;
+    envelope?: SoundEnvelope;
+    by?: number | readonly [number, number];
+    depth?: number;
+    out?: number;
+    effect?: number;
+    pan?: number;
+    lfo?: SoundLfo;
+};
+type SoundPatch = readonly SoundSlot[];
+type CheckedSlot = {
+    wave: string;
+    ratio: number;
+    fixed: boolean;
+    level: number;
+    envelope: Required<SoundEnvelope>;
+    by: readonly [number, number] | null;
+    depth: number;
+    out: number;
+    effect: number;
+    pan: number;
+    lfo: Required<SoundLfo> | null;
+};
+declare function checkPatch(name: string, p: SoundPatch, hasWave: (w: string) => boolean): CheckedSlot[];
+export { SoundPatch, SoundSlot, CheckedSlot, checkPatch };
