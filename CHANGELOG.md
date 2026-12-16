@@ -5,6 +5,16 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+## 0.18.0
+
+quad gets its sound unit, `@rosie-engine/quad/audio`: 32 slots that play samples or noise or
+modulate each other (FM), songs, a reverb, and a stream for the browser that starts every
+note on its own frame. Its state is in the console's snapshots, so rewinding and replays
+bring the sound back. Saffron Run has music and sound effects.
+
+Nothing is removed or renamed: games on 0.17.0 build unchanged, draw the same pixels and
+keep their tapes.
+
 **Added**
 
 - quad: `@rosie-engine/quad/audio` (experimental), the console's sound unit: `QuadSound`, 32

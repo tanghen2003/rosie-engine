@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="version 0.17.0" src="https://img.shields.io/badge/version-0.17.0-e0405a">
+  <img alt="version 0.18.0" src="https://img.shields.io/badge/version-0.18.0-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
   <img alt="no runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-8a8a99">
@@ -56,7 +56,7 @@ with the repository as working examples.
 - **Tested like a library.** Plain Node test suites, about 99% line coverage, generated API
   reports checked on every run, and golden tapes of thousands of frames per example game.
 - **Small.** No runtime dependencies. Packed sizes: core 49 kB, nes 68 kB, snes 69 kB, web
-  14 kB, render2d 60 kB, poly 81 kB, quad 33 kB. Lumen Spire, a complete NES-style game, is one 96 kB
+  14 kB, render2d 60 kB, poly 81 kB, quad 48 kB. Lumen Spire, a complete NES-style game, is one 96 kB
   HTML page.
 
 ## Quick start
