@@ -1,0 +1,27 @@
+import { SpriteBuffer } from './SpriteBuffer.js';
+import { QuadDraw } from './QuadTypes.js';
+declare const line: {
+    x: number;
+    y: number;
+    n: number;
+    minor: number;
+    majorX: number;
+    majorY: number;
+    minorX: number;
+    minorY: number;
+    extraX: number;
+    extraY: number;
+    thin: boolean;
+    row: number;
+    du: number;
+    shaded: boolean;
+    shade: Int32Array<ArrayBuffer>;
+    dShade: Int32Array<ArrayBuffer>;
+};
+type LineFill = (fb: SpriteBuffer, texels: Uint16Array, o: QuadDraw) => void;
+declare const fillReplace: LineFill;
+declare const fillBlend: LineFill;
+declare const fillGouraud: LineFill;
+declare const fillAny: LineFill;
+declare function aim(x0: number, y0: number, x1: number, y1: number, w: number): void;
+export { line, aim, fillReplace, fillBlend, fillGouraud, fillAny, LineFill };
