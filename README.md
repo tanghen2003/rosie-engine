@@ -318,6 +318,14 @@ Each package's main entry is `src/index.ts`. Some have more, listed in the `expo
 ES2020 JavaScript with declarations; no source maps, since the output reads almost line for
 line like the source.
 
+Another project can install `core`, `render2d`, `nes`, `poly` or `quad` straight from GitHub,
+without a registry: each release has a tag per package that holds only that package, built
+(`scripts/release-git-tags.mjs` makes them). Its engine dependencies come with it.
+
+```sh
+npm install "github:tanghen2003/rosie-engine#quad-v0.18.0"
+```
+
 Rules, each enforced by a check:
 
 | Rule                                                                                                                                                          | Enforced by                                                              |

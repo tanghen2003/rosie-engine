@@ -1,7 +1,7 @@
 // Makes one git tag per package for installing the engine straight from GitHub, without a
 // registry: `"@rosie-engine/core": "github:tanghen2003/rosie-engine#core-v0.15.0"`.
 //
-//   node scripts/release-git-tags.mjs            tags core, render2d and nes (version of core)
+//   node scripts/release-git-tags.mjs            tags the packages in PACKAGES (version of core)
 //   node scripts/release-git-tags.mjs --dry-run  builds and prints what it would tag
 //
 // npm installs a git dependency from the root of the commit it names, so a monorepo package
@@ -15,8 +15,9 @@
 //
 // Run it on a checkout whose packages/ and tsconfig.base.json equal the release tag
 // v<version> (the release commit, or a later one that changed only other files). It
-// creates the tags locally only; push them yourself:
-//   git push origin core-v<version> render2d-v<version> nes-v<version>
+// creates the tags locally only and prints the command that pushes them. A package that has
+// its tag for this release already keeps it, so a package added to PACKAGES later can still
+// be tagged for the current release.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const REPO = 'github:tanghen2003/rosie-engine';
 // In build order: each one's engine dependencies come before it.
-const PACKAGES = ['core', 'render2d', 'nes'];
+const PACKAGES = ['core', 'render2d', 'nes', 'poly', 'quad'];
 const dryRun = process.argv.includes('--dry-run');
 
 const git = (args, env = {}) =>
@@ -39,7 +40,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const tagName = (pkg, version) => `${pkg}-v${version}`;
 
 // The release version and commit, after checking that the package sources in the working
-// tree equal the release tag v<version> and that none of the package tags exists yet.
+// tree equal the release tag v<version>, and the packages that have no tag yet. A tag that
+// exists must have been built from the release commit.
 function checkRelease() {
   const version = readJson(path.join(root, 'packages/core/package.json')).version;
   const release = `v${version}`;
@@ -49,13 +51,18 @@ function checkRelease() {
     throw Error(`packages/ or tsconfig.base.json differ from ${release}`);
   const untracked = git(['ls-files', '--others', '--exclude-standard', '--', ...sources]);
   if (untracked) throw Error(`untracked files in the packages: ${untracked}`);
+  const commit = git(['rev-parse', `${release}^{commit}`]);
+  const missing = [];
   for (const pkg of PACKAGES) {
     const v = readJson(path.join(root, `packages/${pkg}/package.json`)).version;
     if (v !== version) throw Error(`${pkg} is ${v}, core is ${version}`);
-    if (git(['tag', '--list', tagName(pkg, version)]))
-      throw Error(`tag ${tagName(pkg, version)} exists already`);
+    const name = tagName(pkg, version);
+    if (!git(['tag', '--list', name])) missing.push(pkg);
+    else if (git(['rev-parse', `${name}^{commit}^`]) !== commit)
+      throw Error(`tag ${name} exists, but was not built from ${release}`);
+    else console.log(`${name} exists: kept`);
   }
-  return { version, commit: git(['rev-parse', `${release}^{commit}`]) };
+  return { version, commit, missing };
 }
 
 // The package.json of the tagged package: engine dependencies point at their tags, and the
@@ -118,7 +125,7 @@ function tag(pkg, version, release, dir) {
   }
 }
 
-const { version, commit: release } = checkRelease();
+const { version, commit: release, missing } = checkRelease();
 execFileSync(
   process.execPath,
   ['node_modules/typescript/bin/tsc', '-b', ...PACKAGES.map((p) => `packages/${p}`)],
@@ -127,7 +134,7 @@ execFileSync(
     stdio: 'inherit',
   },
 );
-for (const pkg of PACKAGES) {
+for (const pkg of missing) {
   const dir = stage(pkg, version);
   try {
     const files = fs.readdirSync(dir, { recursive: true }).length;
@@ -140,5 +147,5 @@ for (const pkg of PACKAGES) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-if (!dryRun)
-  console.log(`push with: git push origin ${PACKAGES.map((p) => tagName(p, version)).join(' ')}`);
+if (!dryRun && missing.length)
+  console.log(`push with: git push origin ${missing.map((p) => tagName(p, version)).join(' ')}`);
