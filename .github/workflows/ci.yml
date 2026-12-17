@@ -1,5 +1,5 @@
-# CI: lint, every test suite (golden tapes included), the API check, prettier and the
-# coverage thresholds, on each push and pull request.
+# CI: lint, every test suite (golden tapes included), the API check, prettier, building
+# every game and demo page, and the coverage thresholds, on each push and pull request.
 name: CI
 
 on:
@@ -27,6 +27,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Build every game and demo page
+        if: matrix.node == 20
+        run: npm run site
       - name: Coverage
         if: matrix.node == 20
         run: npm run coverage

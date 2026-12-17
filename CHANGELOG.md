@@ -13,6 +13,8 @@ breaking changes are listed under **Breaking**.
 - A site where every game and demo can be played in the browser, for GitHub Pages
   (https://tanghen2003.github.io/rosie-engine/). `npm run site` builds it into `dist-site/`;
   `.github/workflows/pages.yml` publishes it on each push to main.
+  Each page links back to the site's front page. CI builds every page, so a demo that no
+  longer builds fails the check before it reaches the site.
 
 **Fixed**
 
