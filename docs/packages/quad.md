@@ -5,7 +5,7 @@ the README's [package table](../../README.md#packages).
 
 Not every 32-bit console drew triangles. This package is the other kind, which
 stretched a whole texture over four corners, line by line, with no texture coordinates, and
-had a second chip for background planes ([docs/PLAN-quad.md](../PLAN-quad.md), in Chinese).
+had a second chip for background planes ([docs/PLAN-quad.md](../PLAN-quad.md)).
 
 Saffron Run (`demos/saffron-run`, `npm run build:saffron`) is a race built on it. The desert
 is one rotation plane that repeats to the horizon, the sky and the text are scroll planes,

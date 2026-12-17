@@ -45,4 +45,4 @@ test/          a bot that flies the stage to the clear; rules; replays checked a
 ```
 
 The demo is plain JavaScript (checked with `// @ts-check`) on the built packages. The plan
-is `docs/PLAN-cinder-tide.md` (in Traditional Chinese).
+is `docs/PLAN-cinder-tide.md`.

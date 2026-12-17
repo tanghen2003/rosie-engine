@@ -8,7 +8,7 @@ this file covers how to work on it.
 ROSIE: a deterministic browser game engine (TypeScript, ES modules, Node >= 20). A game is
 a pure step function plus a presenter that writes to an output: a virtual NES or SNES, or a
 free 2D `Stage` (render2d). The engine records each frame's input and can prove a session
-replays identically. It is a portfolio project: keep it readable and well tested.
+replays identically. Keep it readable and well tested.
 
 ## Layout
 
@@ -34,8 +34,7 @@ replays identically. It is a portfolio project: keep it readable and well tested
   has `src/content` (data, no imports), `src/sim` (rules), then `src/present`, then
   `src/host`. ESLint enforces that order.
 - `tests/synthetic`: engine tests. They use synthetic data only, never game data.
-  `api/*.api.md` holds the generated API reports. `docs/PLAN-*.md` are design plans,
-  written in Traditional Chinese.
+  `api/*.api.md` holds the generated API reports. `docs/PLAN-*.md` are the design plans.
 - `examples/hello-stage.mjs`: the game shown in the README; keep the README excerpt in step
   with it. `scripts/demo-media.mjs` renders `docs/media/` from the games' bots and tapes;
   run it after a change that alters how the games look.
@@ -112,8 +111,7 @@ The golden suites take most of the time (lumen-spire about 22 s, saltwind 18 s).
 
 ## Style
 
-- Code, comments and commit messages in English; replies to the user in Traditional
-  Chinese.
+- Code, comments, docs and commit messages in English.
 - Comments say what a thing is or does, in short plain sentences. Each module starts with
   a header comment describing it.
 - Prettier formats everything; keep the existing naming (short local names in hot loops,

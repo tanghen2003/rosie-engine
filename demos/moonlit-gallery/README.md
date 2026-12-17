@@ -54,4 +54,4 @@ test/          a bot that tours every exhibit and mode; rules; replays checked a
 ```
 
 The demo is plain JavaScript (checked with `// @ts-check`) on the built packages. The plan
-is `docs/PLAN-moonlit-gallery.md` (in Traditional Chinese).
+is `docs/PLAN-moonlit-gallery.md`.

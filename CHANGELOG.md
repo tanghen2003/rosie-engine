@@ -25,9 +25,10 @@ breaking changes are listed under **Breaking**.
 **Docs**
 
 - Every demo has a README.
-- `docs/README.md` lists the package pages and says what each design plan covers (the
-  plans are in Traditional Chinese). The README shows the 32-bit demos as stills, about 10 MB
-  lighter; each demo's README keeps them in motion.
+- `docs/README.md` lists the package pages and says what each design plan covers.
+  The README shows the 32-bit demos as stills, about 10 MB lighter; each demo's README keeps
+  them in motion.
+- The design plans (`docs/PLAN-*.md`) are in English.
 - The README is shorter. Each package's reference moved to `docs/packages/<name>.md`; the
   repository layout, the layering rules and the test suites moved to `CONTRIBUTING.md`.
 
