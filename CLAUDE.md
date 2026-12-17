@@ -89,7 +89,8 @@ The golden suites take most of the time (lumen-spire about 22 s, saltwind 18 s).
   style rule or render2d feature must keep this true.
 - **API changes:** run `npm run api`, add a new module's name to the `EXPERIMENTAL` list in
   `scripts/api-report.mjs`, and add a CHANGELOG "Unreleased" entry.
-  Update the README tables and `docs/PLAN-render2d.md` when behaviour changes.
+  Update the README's package table, the package's page in `docs/packages/` and
+  `docs/PLAN-render2d.md` when behaviour changes. New suites go in the table in `CONTRIBUTING.md`.
 - **Golden tapes** change only after a deliberate behaviour change. Re-record them from a
   known-good build and say why in the commit.
 - **Bundle size:** check that `build:game` / `build:saltwind` stay near 92.5 / 163 KB when

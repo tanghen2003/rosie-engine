@@ -5,6 +5,17 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+**Added**
+
+- poly and quad can be installed from GitHub by tag, like core, render2d and nes
+  (`poly-v0.18.0`, `quad-v0.18.0`). `scripts/release-git-tags.mjs` keeps the tags a release
+  already has and makes the missing ones.
+
+**Docs**
+
+- The README is shorter. Each package's reference moved to `docs/packages/<name>.md`; the
+  repository layout, the layering rules and the test suites moved to `CONTRIBUTING.md`.
+
 ## 0.18.0
 
 quad gets its sound unit, `@rosie-engine/quad/audio`: 32 slots that play samples or noise or
