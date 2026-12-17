@@ -21,7 +21,7 @@ games/lumen-spire/      NES example game built on the engine (see its README)
 games/saltwind-saga/    SNES example: an original JRPG demo (see its README)
 games/glowmoth-hollow/  render2d example: an original platformer in STYLE_NES_LOOSE (see its README)
 games/firefly-night/    NES limits demo: sprite flicker, slowdown, palette blocks (see its README)
-demos/wide-picture/     wide and tall pictures on NES and SNES
+demos/wide-picture/     NES pictures wider and taller than 256 x 240
 demos/harbor-night/     a 32-bit style 3D stealth demo on poly (plain JS, docs/PLAN-harbor-demo.md)
 demos/lantern-duel/     a 32-bit style 3D fighting game on poly (docs/PLAN-lantern-duel.md)
 demos/cinder-tide/      a 32-bit style 2D shoot-'em-up on poly's sprites (docs/PLAN-cinder-tide.md)
@@ -29,6 +29,7 @@ demos/moonlit-gallery/  the 32-bit 3D limits, one exhibit each, switchable (docs
 demos/saffron-run/      a desert race on quad: an endless turned floor, quads, see-through tricks (plain JS)
 demos/era-rift/         one game drawn as NES, SNES and 32-bit 3D at once, split by a moving rift or mixed (prototype)
 demos/gpu-present/      experiment: console pictures shown by WebGL2, checked and timed (RESULTS.md)
+demos/render2d-webgl/   render2d's software renderer and StageGl compared, pixel by pixel and timed
 examples/               the smallest game, run headless (hello-stage.mjs)
 tests/                  engine suites; import only by package name
 bench/                  benchmark; imports only by package name

@@ -232,6 +232,12 @@ corners among scrolling and rotating planes. These demos are built on them:
 | <img src="docs/media/harbor-night-play.png" alt="Harbor Night being played: guards and searchlights" width="200"> | <img src="docs/media/lantern-duel-play.png" alt="Lantern Duel being played" width="200"> | <img src="docs/media/cinder-tide-play.png" alt="Cinder Tide being played: the Tidewarden's laser" width="200"> | <img src="docs/media/moonlit-gallery-play.png" alt="Moonlit Gallery: walking through the first exhibits" width="200"> | <img src="docs/media/saffron-run-play.png" alt="Saffron Run being played: a sand skiff on a desert trail" width="200"> |
 |                                                 poly: 3D stealth                                                  |                                  poly: a fighting game                                   |                                            poly: a 2D shoot-'em-up                                             |                                      poly: the era's 3D limits, one exhibit each                                      |                                                  quad: a desert race                                                   |
 
+Smaller demos: [Era Rift](demos/era-rift) draws one game on the NES, the SNES and in 3D at
+once, split by a rift you move; [Wide picture](demos/wide-picture) runs the NES at up to
+640 x 360; [gpu-present](demos/gpu-present) and [render2d-webgl](demos/render2d-webgl)
+compare showing pictures with WebGL2 against a 2D canvas. Each demo's README lists its
+controls and layout.
+
 ## Commands
 
 ```sh
