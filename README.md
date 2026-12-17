@@ -395,6 +395,6 @@ Everything in this repository, the engine, the example games and the demos with 
 and music, is under the [MIT licence](LICENSE).
 
 ROSIE is an independent project, not affiliated with, endorsed by or sponsored by Nintendo,
-Sony or any other console maker. NES, SNES and other product names are trademarks of their
+Sony, Sega or any other console maker. NES, SNES and other product names are trademarks of their
 owners and are used here only to describe the hardware the engine models. The repository
 contains no console firmware, commercial game code or game data.
