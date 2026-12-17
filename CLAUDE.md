@@ -96,7 +96,8 @@ The golden suites take most of the time (lumen-spire about 22 s, saltwind 18 s).
 - **Bundle size:** check that `build:game` / `build:saltwind` stay near 95.5 / 173 KB when
   you touch console imports.
 - No game code or ROM-style address comments (`$C0D7`) in `packages/`.
-- Packages are `private`; never publish to npm.
+- Packages are `private` until the maintainer decides to publish them to npm; never publish
+  without that decision. How it is done: "Publishing to npm" in `CONTRIBUTING.md`.
 - **Code length** (lines as written, comments included; `src/content/` data files and tests
   are exempt):
   - A function or method: aim for 60 lines at most, never over 100. Split long ones into

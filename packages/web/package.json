@@ -2,6 +2,22 @@
   "name": "@rosie-engine/web",
   "version": "0.18.0",
   "description": "Browser host pieces for @rosie-engine: canvas output for any console, Web Audio chip sink, DOM/gamepad input, frame loop.",
+  "keywords": [
+    "game-engine",
+    "browser",
+    "web-audio",
+    "gamepad",
+    "canvas"
+  ],
+  "homepage": "https://github.com/tanghen2003/rosie-engine/blob/main/docs/packages/web.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tanghen2003/rosie-engine.git",
+    "directory": "packages/web"
+  },
+  "bugs": {
+    "url": "https://github.com/tanghen2003/rosie-engine/issues"
+  },
   "license": "MIT",
   "private": true,
   "type": "module",

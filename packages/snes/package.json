@@ -2,6 +2,23 @@
   "name": "@rosie-engine/snes",
   "version": "0.18.0",
   "description": "Virtual SNES video/audio state, renderer (modes 0, 1, 3 and 7, color math, windows, HDMA, mosaic) and SNES-specific helpers built on @rosie-engine/core.",
+  "keywords": [
+    "snes",
+    "game-engine",
+    "retro",
+    "pixel-art",
+    "mode7",
+    "deterministic"
+  ],
+  "homepage": "https://github.com/tanghen2003/rosie-engine/blob/main/docs/packages/snes.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tanghen2003/rosie-engine.git",
+    "directory": "packages/snes"
+  },
+  "bugs": {
+    "url": "https://github.com/tanghen2003/rosie-engine/issues"
+  },
   "license": "MIT",
   "private": true,
   "type": "module",

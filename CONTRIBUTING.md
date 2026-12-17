@@ -116,3 +116,26 @@ draw) takes 0.30 ms median, 1.7 ms at p95, 2.2 ms at p99 and 6.6 ms at most, wit
 
 Not verified: real touch phones, real gamepads (the web package is tested against fakes),
 and low-end devices.
+
+## Publishing to npm
+
+The packages are not on npm yet: each one is marked `"private": true`, which stops
+`npm publish`. Publishing is a decision for the maintainer; once a version is on npm it stays
+there (it can be deprecated, not taken back after 72 hours). When it is made:
+
+1. On npmjs.com: an account with two-factor authentication, and an organization named
+   `rosie-engine` for the `@rosie-engine` scope.
+2. Remove `"private": true` from the packages to publish. Start small: `core`, `render2d`
+   and `web` make a 2D game. A package needs the engine packages it depends on published too.
+3. Publish the first version of each package from your own machine (`npx tsc -b`, then
+   `npm publish --workspace packages/core --access public`, and so on in the order `core`,
+   `render2d`, `web`, `poly`, `nes`, `snes`, `quad`), since npm sets up trusted publishing
+   for a package that exists.
+4. In each package's settings on npmjs.com, add a trusted publisher: GitHub Actions,
+   repository `tanghen2003/rosie-engine`, workflow `publish.yml`.
+5. Later versions go through the Publish workflow (Actions → Publish → Run workflow). It runs
+   `npm run check`, publishes in dependency order with provenance, and skips a version that
+   is already on npm. Run it with "dry run" first to see each package's files.
+
+Every package has the same version, from the release in the CHANGELOG. Update the README's
+"Using it in another repository" section once the packages are on npm.

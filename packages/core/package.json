@@ -2,6 +2,23 @@
   "name": "@rosie-engine/core",
   "version": "0.18.0",
   "description": "Platform- and hardware-independent game engine core: fixed-step scheduling, slot pools, object tables, replay harness, state hashing, input mapping, audio arbitration.",
+  "keywords": [
+    "game-engine",
+    "deterministic",
+    "replay",
+    "rollback-netcode",
+    "fixed-step",
+    "game-loop"
+  ],
+  "homepage": "https://github.com/tanghen2003/rosie-engine/blob/main/docs/packages/core.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tanghen2003/rosie-engine.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/tanghen2003/rosie-engine/issues"
+  },
   "license": "MIT",
   "private": true,
   "type": "module",

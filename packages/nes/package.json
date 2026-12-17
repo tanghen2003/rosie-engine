@@ -2,6 +2,23 @@
   "name": "@rosie-engine/nes",
   "version": "0.18.0",
   "description": "Virtual NES video/audio state, renderer and NES-specific helpers built on @rosie-engine/core.",
+  "keywords": [
+    "nes",
+    "game-engine",
+    "retro",
+    "pixel-art",
+    "ppu",
+    "deterministic"
+  ],
+  "homepage": "https://github.com/tanghen2003/rosie-engine/blob/main/docs/packages/nes.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tanghen2003/rosie-engine.git",
+    "directory": "packages/nes"
+  },
+  "bugs": {
+    "url": "https://github.com/tanghen2003/rosie-engine/issues"
+  },
   "license": "MIT",
   "private": true,
   "type": "module",
