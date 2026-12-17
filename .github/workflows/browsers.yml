@@ -7,6 +7,10 @@ on:
     branches: [main]
   pull_request:
 
+# The jobs only read the repository.
+permissions:
+  contents: read
+
 jobs:
   golden:
     name: golden tapes (${{ matrix.browser }})
