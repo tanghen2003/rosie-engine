@@ -147,7 +147,7 @@ is a complete host in about 130 lines.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph Host["Host (browser or Node)"]
     IN["Input<br/>keys, touch, gamepad"]
     OUT["Canvas / Web Audio"]
@@ -173,17 +173,17 @@ hashes, **rewind** and **save states** restore a snapshot and present again, **g
 pin a game's behaviour in CI, and **rollback netplay** re-simulates frames when a late input
 arrives.
 
-The packages form layers, and a test checks every import:
+The packages (`@rosie-engine/*`) form layers, and a test checks every import:
 
 ```mermaid
 flowchart BT
-  core["@rosie-engine/core<br/>loop, input, replay, netplay"]
-  render2d["@rosie-engine/render2d<br/>2D Stage, style rules, WebGL"]
-  nes["@rosie-engine/nes<br/>virtual NES"]
-  snes["@rosie-engine/snes<br/>virtual SNES"]
-  poly["@rosie-engine/poly<br/>32-bit style 3D"]
-  quad["@rosie-engine/quad<br/>32-bit style quads and planes"]
-  web["@rosie-engine/web<br/>browser host pieces"]
+  core["core<br/>loop, input, replay, netplay"]
+  render2d["render2d<br/>2D Stage, style rules, WebGL"]
+  nes["nes<br/>virtual NES"]
+  snes["snes<br/>virtual SNES"]
+  poly["poly<br/>32-bit style 3D"]
+  quad["quad<br/>32-bit style quads and planes"]
+  web["web<br/>browser host pieces"]
   render2d --> core
   nes --> core
   snes --> core
@@ -233,7 +233,7 @@ has it in motion):
 |                             [Harbor Night](demos/harbor-night)                              |                                  [Lantern Duel](demos/lantern-duel)                                  |                                        [Cinder Tide](demos/cinder-tide)                                        |                                               [Moonlit Gallery](demos/moonlit-gallery)                                               |                                                [Saffron Run](demos/saffron-run)                                                |
 | :-----------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------------: |
 | <img src="docs/media/harbor-night-1.png" alt="Harbor Night: lamps on the quay" width="200"> | <img src="docs/media/lantern-duel-1.png" alt="Lantern Duel: a fireball and a hit spark" width="200"> | <img src="docs/media/cinder-tide-1.png" alt="Cinder Tide: the Spindle, a turned 256-color sprite" width="200"> | <img src="docs/media/moonlit-gallery-1.png" alt="Moonlit Gallery: no depth buffer, crossed slabs drawn in bucket order" width="200"> | <img src="docs/media/saffron-run-1.png" alt="Saffron Run: the desert shows through a dust devil beside the trail" width="200"> |
-|                                      poly: 3D stealth                                       |                                        poly: a fighting game                                         |                                            poly: a 2D shoot-'em-up                                             |                                             poly: the era's 3D limits, one exhibit each                                              |                                                      quad: a desert race                                                       |
+|                                        poly: stealth                                        |                                            poly: fighting                                            |                                                poly: 2D shooter                                                |                                                           poly: 3D limits                                                            |                                                          quad: racing                                                          |
 
 Smaller demos: [Era Rift](demos/era-rift) draws one game on the NES, the SNES and in 3D at
 once, split by a rift you move; [Wide picture](demos/wide-picture) runs the NES at up to
