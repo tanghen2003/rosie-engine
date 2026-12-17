@@ -33,6 +33,7 @@
     "build:rift": "tsc -b && node demos/era-rift/build.mjs",
     "build:saffron": "tsc -b && node demos/saffron-run/build.mjs",
     "build:gpu-present": "tsc -b && node demos/gpu-present/build.mjs",
+    "site": "node scripts/site.mjs",
     "media": "tsc -b && node scripts/demo-media.mjs"
   },
   "devDependencies": {

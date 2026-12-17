@@ -35,6 +35,8 @@ Every picture above was rendered headless in Node from a bot's recorded input
 (`npm run media`), so it is the same on every run. The four games are original and ship
 with the repository as working examples.
 
+**[Play them in the browser](https://tanghen2003.github.io/rosie-engine/)**: every game and demo, with nothing to install.
+
 ## Why ROSIE
 
 - **Deterministic by construction.** Sim code uses integer maths, seeded generators and
@@ -248,6 +250,7 @@ npm run test:browsers # the golden tapes, Saffron Run and StageGl in Chromium, F
 npm run coverage      # c8 with thresholds (95% lines, 90% branches, 90% functions)
 npm run bench         # synthetic benchmark (Node)
 npm run media         # re-render the README's screenshots and animations into docs/media
+npm run site          # every game and demo, and a front page, into dist-site/ (the GitHub Pages site)
 ```
 
 `npm run build:<name>` writes one game or demo as a single HTML page in its `dist-web/`:

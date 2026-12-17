@@ -6,10 +6,7 @@ import {
   paletteLines,
   Palette,
   tileAttr,
-  NES_COLORS,
   Image2d,
-  STYLE_NES,
-  STYLE_SNES,
   Stage,
   StageGl,
   rgba,
@@ -17,6 +14,8 @@ import {
   tileset,
 } from '@rosie-engine/render2d';
 import { NesConsole } from '@rosie-engine/nes';
+import { NES_COLORS, STYLE_NES } from '@rosie-engine/nes/render2d';
+import { STYLE_SNES } from '@rosie-engine/snes/render2d';
 
 // A virtual NES with a checkered background, for stage.output().
 const nes = new NesConsole(NES_COLORS.map((c) => [c & 255, (c >>> 8) & 255, (c >>> 16) & 255]));
