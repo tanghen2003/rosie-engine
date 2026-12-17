@@ -237,7 +237,7 @@ done in parallel.
 1. **F1 hardware check** first: it changes no pixel, costs the least, shows how far the four demos
    are from the hardware as soon as it is done, and every later phase adds rules on top of it.
    `PLAN-limits.md` uses the same order (principle 4).
-2. **F2 strict behaviour**: small and depends only on F1; once done, poly has an "authentic mode" on
+2. **F2 strict behaviour**: small and depends only on F1; once done, poly has a "faithful mode" on
    a par with the NES / SNES.
 3. **F3 VRAM allocation**: adds the biggest console limit (the VRAM budget) without touching the hot
    loop, and is also F4's decision gate.
