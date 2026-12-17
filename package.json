@@ -1,61 +1,52 @@
 {
-  "name": "rosie-engine-workspace",
-  "private": true,
+  "name": "@rosie-engine/poly",
+  "version": "0.18.1",
+  "description": "Experimental 3D in the style of the 32-bit consoles for @rosie-engine games: fixed-point geometry, a software rasterizer with affine textures, 16-color tables, dithering and blending on a 15-bit picture, an ordering table instead of a depth buffer, rigid-part figures and grid maps with collision and lines of sight; the same pixels on every engine.",
+  "keywords": [
+    "3d",
+    "software-renderer",
+    "retro",
+    "32-bit",
+    "game-engine",
+    "deterministic"
+  ],
+  "homepage": "https://github.com/tanghen2003/rosie-engine/blob/main/docs/packages/poly.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tanghen2003/rosie-engine.git",
+    "directory": "packages/poly"
+  },
+  "bugs": {
+    "url": "https://github.com/tanghen2003/rosie-engine/issues"
+  },
   "license": "MIT",
   "type": "module",
-  "scripts": {
-    "build": "tsc -b",
-    "typecheck": "tsc -b",
-    "clean": "tsc -b --clean",
-    "test": "tsc -b && node tests/run.mjs --games && node scripts/api-report.mjs --check",
-    "test:fast": "tsc -b && node tests/run.mjs --games --fast && node scripts/api-report.mjs --check",
-    "test:browsers": "tsc -b && node tests/browsers/run.mjs",
-    "api": "tsc -b && node scripts/api-report.mjs",
-    "lint": "tsc -b && eslint packages games/*/src demos/*/src",
-    "bench": "tsc -b && node bench/run.mjs",
-    "coverage": "tsc -b && c8 --check-coverage --lines 95 --branches 90 --functions 90 --reporter text --reporter text-summary node tests/run.mjs",
-    "format": "prettier --write \"packages/*/src/**/*.ts\" \"games/*/src/**/*.ts\" \"games/*/test/**/*.mjs\" \"tests/**/*.mjs\" \"bench/*.mjs\" \"demos/*/src/**/*.mjs\" \"demos/*/test/**/*.mjs\" \"demos/*/*.mjs\" eslint.config.mjs",
-    "check": "npm run lint && npm test && prettier --check \"packages/*/src/**/*.ts\" \"games/*/src/**/*.ts\" \"games/*/test/**/*.mjs\" \"tests/**/*.mjs\" \"bench/*.mjs\" \"demos/*/src/**/*.mjs\" \"demos/*/test/**/*.mjs\" \"demos/*/*.mjs\"",
-    "check:fast": "npm run lint && npm run test:fast && prettier --check \"packages/*/src/**/*.ts\" \"games/*/src/**/*.ts\" \"games/*/test/**/*.mjs\" \"tests/**/*.mjs\" \"bench/*.mjs\" \"demos/*/src/**/*.mjs\" \"demos/*/test/**/*.mjs\" \"demos/*/*.mjs\"",
-    "build:game": "tsc -b && node games/lumen-spire/build.mjs",
-    "build:saltwind": "tsc -b && node games/saltwind-saga/build.mjs",
-    "golden:game": "tsc -b && node games/lumen-spire/test/golden/capture.mjs",
-    "build:wide-demo": "tsc -b && node demos/wide-picture/build.mjs",
-    "golden:saltwind": "tsc -b && node games/saltwind-saga/test/golden/capture.mjs",
-    "build:glowmoth": "tsc -b && node games/glowmoth-hollow/build.mjs",
-    "golden:glowmoth": "tsc -b && node games/glowmoth-hollow/test/golden/capture.mjs",
-    "golden:firefly": "tsc -b && node games/firefly-night/test/golden/capture.mjs",
-    "build:firefly": "tsc -b && node games/firefly-night/build.mjs",
-    "build:harbor": "tsc -b && node demos/harbor-night/build.mjs",
-    "build:lantern": "tsc -b && node demos/lantern-duel/build.mjs",
-    "build:cinder": "tsc -b && node demos/cinder-tide/build.mjs",
-    "build:moonlit": "tsc -b && node demos/moonlit-gallery/build.mjs",
-    "build:rift": "tsc -b && node demos/era-rift/build.mjs",
-    "build:saffron": "tsc -b && node demos/saffron-run/build.mjs",
-    "build:gpu-present": "tsc -b && node demos/gpu-present/build.mjs",
-    "site": "node scripts/site.mjs",
-    "media": "tsc -b && node scripts/demo-media.mjs"
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./audio": {
+      "types": "./dist/audio.d.ts",
+      "default": "./dist/audio.js"
+    },
+    "./console": {
+      "types": "./dist/console.d.ts",
+      "default": "./dist/console.js"
+    }
   },
-  "devDependencies": {
-    "c8": "^10.1.3",
-    "esbuild": "^0.25.12",
-    "eslint": "^9.39.5",
-    "playwright": "^1.66.0",
-    "prettier": "^3.10.2",
-    "typescript": "5.8.3",
-    "typescript-eslint": "^8.75.0"
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "LICENSE",
+    "src/**/*.ts",
+    "tsconfig.json"
+  ],
+  "dependencies": {
+    "@rosie-engine/core": "github:tanghen2003/rosie-engine#core-v0.18.1"
   },
-  "workspaces": [
-    "packages/core",
-    "packages/nes",
-    "packages/snes",
-    "packages/web",
-    "packages/render2d",
-    "packages/poly",
-    "packages/quad",
-    "games/lumen-spire",
-    "games/saltwind-saga",
-    "games/glowmoth-hollow",
-    "games/firefly-night"
-  ]
+  "engines": {
+    "node": ">=20"
+  }
 }
