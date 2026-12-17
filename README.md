@@ -161,7 +161,7 @@ flowchart TB
     STATE[("State<br/>plain data")]
     PRESENT["present(state, events, output)"]
   end
-  OUTPUT["Output<br/>NesConsole · SnesConsole · Stage<br/>PolyConsole · QuadConsole"]
+  OUTPUT["Output<br/>NesConsole, SnesConsole,<br/>Stage, PolyConsole,<br/>QuadConsole"]
 
   IN -->|FrameInput| TAPE --> STEP --> STATE --> PRESENT --> OUTPUT -->|RGBA, sound| OUT
   STATE --> HASH
