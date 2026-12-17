@@ -1,7 +1,7 @@
 // Builds the playable site for GitHub Pages into dist-site/: every game and demo as its own
 // self-contained page (dist-site/<name>/index.html, from its build.mjs), a still picture of
 // each, and a front page that links them. `npm run site` runs it; the Pages workflow deploys
-// the folder. Run it from a clean `tsc -b`; it builds the packages itself.
+// the folder. It runs `tsc -b` itself first, so the pages use the current packages.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -137,16 +137,30 @@ const GROUPS = [
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
-// Builds one page with its own build.mjs and copies it into the site.
+// A link back to the front page, pinned to the top right corner so it takes no room in the
+// page's own layout (some pages lay out the body as a grid).
+const BACK_LINK =
+  '<a href="../" style="position:fixed;top:8px;right:8px;z-index:1000;padding:4px 10px;' +
+  'border-radius:999px;background:#000a;color:#f8c048;font:600 13px/1.4 system-ui,sans-serif;' +
+  'text-decoration:none">&larr; All games</a>';
+
+// Builds one page with its own build.mjs and copies it into the site, with the back link
+// added after the opening <body> tag.
 function buildPage([name, dir]) {
   execFileSync(process.execPath, [path.join(root, dir, 'build.mjs')], {
     cwd: root,
     stdio: ['ignore', 'ignore', 'inherit'],
   });
-  const page = path.join(root, dir, 'dist-web', 'index.html');
+  const html = fs.readFileSync(path.join(root, dir, 'dist-web', 'index.html'), 'utf8');
+  const body = /<body[^>]*>/i.exec(html);
+  if (!body) throw Error(`${dir}: the page has no <body> tag`);
+  const at = body.index + body[0].length;
   fs.mkdirSync(path.join(out, name), { recursive: true });
-  fs.copyFileSync(page, path.join(out, name, 'index.html'));
-  return fs.statSync(page).size;
+  fs.writeFileSync(
+    path.join(out, name, 'index.html'),
+    html.slice(0, at) + BACK_LINK + html.slice(at),
+  );
+  return html.length;
 }
 
 function card([name, dir, title, output, text, picture]) {
@@ -204,8 +218,8 @@ footer{margin-top:48px;color:var(--dim);font-size:14px}
 <h1>ROSIE</h1>
 <p class="lead">Games and demos made with ROSIE, a TypeScript engine for browser games that
 replay exactly, frame for frame, on any machine. The games record every frame's input, and
-their <b>Verify</b> button plays the session again and compares every state hash. A keyboard
-or a gamepad works on every page; some also have touch buttons.</p>
+their <b>Verify</b> button plays the session again and compares every state hash. Play with
+the keyboard; most games and demos also take a gamepad, and some have touch buttons.</p>
 ${sections}
 <footer><p>Engine, games and demos: <a href="https://github.com/tanghen2003/rosie-engine">source on GitHub</a>, MIT licence.
 Not affiliated with any console maker.</p></footer>
