@@ -1,6 +1,6 @@
 {
   "name": "@rosie-engine/web",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Browser host pieces for @rosie-engine: canvas output for any console, Web Audio chip sink, DOM/gamepad input, frame loop.",
   "keywords": [
     "game-engine",
@@ -19,7 +19,6 @@
     "url": "https://github.com/tanghen2003/rosie-engine/issues"
   },
   "license": "MIT",
-  "private": true,
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -34,7 +33,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.18.0"
+    "@rosie-engine/core": "0.18.1"
   },
   "engines": {
     "node": ">=20"

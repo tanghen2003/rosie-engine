@@ -1,6 +1,6 @@
 {
   "name": "@rosie-engine/core",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Platform- and hardware-independent game engine core: fixed-step scheduling, slot pools, object tables, replay harness, state hashing, input mapping, audio arbitration.",
   "keywords": [
     "game-engine",
@@ -20,7 +20,6 @@
     "url": "https://github.com/tanghen2003/rosie-engine/issues"
   },
   "license": "MIT",
-  "private": true,
   "type": "module",
   "sideEffects": false,
   "exports": {

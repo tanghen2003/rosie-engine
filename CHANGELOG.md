@@ -5,6 +5,13 @@ breaking changes are listed under **Breaking**.
 
 ## Unreleased
 
+## 0.18.1
+
+The first release on npm: every package is published as `@rosie-engine/<name>`, with a
+README for its npm page. No API or behaviour changes: the API reports and the games' golden
+tapes are the same as in 0.18.0. Also a site where every game and demo can be played, and
+the design plans in English.
+
 **Added**
 
 - poly and quad can be installed from GitHub by tag, like core, render2d and nes
@@ -15,9 +22,9 @@ breaking changes are listed under **Breaking**.
   `.github/workflows/pages.yml` publishes it on each push to main.
   Each page links back to the site's front page. CI builds every page, so a demo that no
   longer builds fails the check before it reaches the site.
-- Ready for npm, not yet published: every package has a README, keywords and links to the
-  repository, and `.github/workflows/publish.yml` publishes chosen packages by hand, with
-  trusted publishing and provenance. `CONTRIBUTING.md` says how.
+- The packages are on npm. None is marked `private` any more; every package has a README,
+  keywords and links to the repository. `.github/workflows/publish.yml` publishes later
+  versions by hand, with trusted publishing and provenance. `CONTRIBUTING.md` says how.
 
 **Fixed**
 

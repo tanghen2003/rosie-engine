@@ -119,23 +119,28 @@ and low-end devices.
 
 ## Publishing to npm
 
-The packages are not on npm yet: each one is marked `"private": true`, which stops
-`npm publish`. Publishing is a decision for the maintainer; once a version is on npm it stays
-there (it can be deprecated, not taken back after 72 hours). When it is made:
+Publishing is the maintainer's decision. A version on npm stays there: it can be deprecated,
+but not taken back after 72 hours. Every package has the same version, from the release in
+the CHANGELOG, and depends on the exact version of the others.
 
-1. On npmjs.com: an account with two-factor authentication, and an organization named
-   `rosie-engine` for the `@rosie-engine` scope.
-2. Remove `"private": true` from the packages to publish. Start small: `core`, `render2d`
-   and `web` make a 2D game. A package needs the engine packages it depends on published too.
-3. Publish the first version of each package from your own machine (`npx tsc -b`, then
-   `npm publish --workspace packages/core --access public`, and so on in the order `core`,
-   `render2d`, `web`, `poly`, `nes`, `snes`, `quad`), since npm sets up trusted publishing
-   for a package that exists.
-4. In each package's settings on npmjs.com, add a trusted publisher: GitHub Actions,
-   repository `tanghen2003/rosie-engine`, workflow `publish.yml`.
-5. Later versions go through the Publish workflow (Actions → Publish → Run workflow). It runs
-   `npm run check`, publishes in dependency order with provenance, and skips a version that
-   is already on npm. Run it with "dry run" first to see each package's files.
+A release:
 
-Every package has the same version, from the release in the CHANGELOG. Update the README's
-"Using it in another repository" section once the packages are on npm.
+1. Move every package, and every engine dependency in `packages/*` and `games/*`, to the
+   new version; refresh `package-lock.json` (`npm install --package-lock-only`); turn the
+   CHANGELOG's Unreleased section into the release. `npm run check` must pass.
+2. Commit, tag the commit `v<version>`, and run `node scripts/release-git-tags.mjs` for the
+   per-package tags. Push main and the tags.
+3. Publish to npm, in the order `core`, `render2d`, `web`, `poly`, `nes`, `snes`, `quad`, so
+   each package's engine dependencies are there first.
+
+The first version of a package is published from the maintainer's own machine, since npm
+sets up trusted publishing only for a package that exists: an npm account with two-factor
+authentication and an organization named `rosie-engine`, then `npx tsc -b` and
+`npm publish --workspace packages/<name> --access public` for each package.
+
+Later versions go through the Publish workflow (Actions → Publish → Run workflow). It runs
+`npm run check`, publishes in dependency order with provenance, and skips a version that is
+already on npm; run it with "dry run" first to see each package's files. It needs a trusted
+publisher in each package's settings on npmjs.com (GitHub Actions, repository
+`tanghen2003/rosie-engine`, workflow `publish.yml`). npm expects the first publish through a
+new trusted publisher within two days, so add it when that version is ready.
