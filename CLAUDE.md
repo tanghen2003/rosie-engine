@@ -61,6 +61,7 @@ npm run format     # prettier
 npm run build:game / build:saltwind / build:glowmoth / build:firefly   # esbuild bundles into dist-web/
 npm run golden:game / golden:saltwind / golden:glowmoth / golden:firefly # re-record golden tapes
 npm run media      # re-render the README screenshots and animations (docs/media)
+npm run site       # the GitHub Pages site into dist-site/ (deployed by .github/workflows/pages.yml)
 node examples/hello-stage.mjs   # the README's smallest game (after tsc -b)
 ```
 

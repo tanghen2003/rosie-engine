@@ -8,3 +8,4 @@ dist-web/
 .claude/
 *.zip
 dist-media/
+dist-site/

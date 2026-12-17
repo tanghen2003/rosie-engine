@@ -10,9 +10,19 @@ breaking changes are listed under **Breaking**.
 - poly and quad can be installed from GitHub by tag, like core, render2d and nes
   (`poly-v0.18.0`, `quad-v0.18.0`). `scripts/release-git-tags.mjs` keeps the tags a release
   already has and makes the missing ones.
+- A site where every game and demo can be played in the browser, for GitHub Pages
+  (https://tanghen2003.github.io/rosie-engine/). `npm run site` builds it into `dist-site/`;
+  `.github/workflows/pages.yml` publishes it on each push to main.
+
+**Fixed**
+
+- The render2d WebGL comparison page (`demos/render2d-webgl`) builds again: it imported the
+  NES and SNES style presets from render2d, where they have not been since they moved to
+  the consoles' `/render2d` entries.
 
 **Docs**
 
+- Every demo has a README.
 - The README is shorter. Each package's reference moved to `docs/packages/<name>.md`; the
   repository layout, the layering rules and the test suites moved to `CONTRIBUTING.md`.
 
