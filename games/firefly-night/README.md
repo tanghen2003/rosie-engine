@@ -82,5 +82,4 @@ test/          a bot that catches fireflies; rules, replay, flicker, slowdown, l
                sound checks; golden tapes (every frame's picture hash, events and sound)
 ```
 
-The plan, with what each part shows, is `docs/PLAN-nes-limits-demo.md` (in Traditional
-Chinese).
+The plan, with what each part shows, is `docs/PLAN-nes-limits-demo.md`.

@@ -1,52 +1,68 @@
-# Lantern Duel 計畫
+# Lantern Duel plan
 
-## 定位
+## Scope
 
-`demos/lantern-duel/`：用實驗性的 `@rosie-engine/poly` 做的原創 32 位元風格 3D 格鬥 demo。
-玩家操作 KESH（壯碩的點燈人，琥珀色背心、紅腰帶），對手是 CPU 操作的 VORA（青綠長大衣、
-白髮辮子的渡船駕駛）。三戰兩勝、每回合 60 秒、血條、KO、回合與比賽結果畫面、標題畫面。
-角色與招式全部原創，不模仿任何既有格鬥遊戲。
+`demos/lantern-duel/`: an original 32-bit style 3D fighting demo built with the experimental
+`@rosie-engine/poly`. The player controls KESH (a burly lamplighter in an amber vest and a red
+sash). The opponent is VORA, played by the CPU (a ferry pilot in a teal long coat with a white
+braid). Best of three, 60 seconds a round, health bars, KO, round and match result screens, a
+title screen. The characters and moves are all original and copy no existing fighting game.
 
-## 操作
+## Controls
 
-| 按鍵 | 動作 |
-| --- | --- |
-| Enter | 開始 |
-| 方向鍵 / WASD | 前後走、上跳、下蹲 |
-| Z / J | 拳（蹲下時為下段拳） |
-| X / K | 踢（蹲下時為掃腿、空中為跳踢） |
-| 按住後方 | 防禦；掃腿要蹲防、跳踢要站防 |
-| ↓ ↘ → + 拳 | 丟出飛行道具（同時只能有一顆） |
+| Key               | Action                                                  |
+| ----------------- | ------------------------------------------------------- |
+| Enter             | Start                                                   |
+| Arrow keys / WASD | Walk forward and back, jump up, crouch down             |
+| Z / J             | Punch (a low punch when crouching)                      |
+| X / K             | Kick (a sweep when crouching, a jump kick in the air)   |
+| Hold back         | Block; block a sweep crouching and a jump kick standing |
+| ↓ ↘ → + punch     | Throw a projectile (only one at a time)                 |
 
-手把：X / Y 拳、A / B 踢。
+Gamepad: X / Y punch, A / B kick.
 
-## 用到的 poly 功能
+## Poly features used
 
-- `Scene.lights` 三盞平行光（暖色主光、冷色輪廓光、低處暖色反光）＋ 環境光。
-- `cylinderGeometry` / `sphereGeometry` 的角落法線（平滑光照），靴子用 `computeVertexNormals`。
-- 關節是具名 `Group`，姿勢由 `AnimationClip` 依 state 裡的動作影格套用（idle、walk、punch、
-  kick、lowPunch、sweep、airKick、special、block、hit、KO、win 等）。朝左時整個角色 `scale.x = -ONE` 鏡像。
-- 地板與牆面是貼圖方格，霧 `mode: 'mix'`；renderer `near: 'clip'`。
-- 光暈和火花的貼圖用 `semiTexture` 讓每個 texel 都混色；燈籠、飛行道具的光暈和火花設 `fog: false`，不被霧調暗。
-- 影子是 `discGeometry` 以 `'subtract'` 混合的 ground mesh；打擊火花是 `'add'` 的 `Billboard`；
-  飛行道具是帶半透明 texel（`polyTexture(..., { semi })`）的 `'blend'` billboard 加上 `'add'` 光暈；燈籠光暈也是 `'add'`。
-- HUD：`fb.rect` 血條（含延遲下降的紅色部分）、`PixelFont` 文字、`sprite` 頭像、`fb.dim()` 標題與結果畫面。
-- 攝影機以兩人中點為目標，距離隨兩人間距拉遠拉近（`Camera.orbit`）。
+- `Scene.lights` with three directional lights (a warm key light, a cool rim light, a low warm
+  bounce light) + ambient light.
+- Corner normals (smooth lighting) from `cylinderGeometry` / `sphereGeometry`; the boots use
+  `computeVertexNormals`.
+- Joints are named `Group`s. `AnimationClip` applies the pose from the move frame in the state
+  (idle, walk, punch, kick, lowPunch, sweep, airKick, special, block, hit, KO, win and more).
+  Facing left, the whole character is mirrored with `scale.x = -ONE`.
+- The floor and walls are textured checkerboards, with fog `mode: 'mix'`; the renderer uses `near: 'clip'`.
+- The glow and spark textures use `semiTexture` so every texel blends. The lanterns, the
+  projectile's glow and the sparks set `fog: false` so the fog does not darken them.
+- Shadows are a ground mesh of `discGeometry` blended with `'subtract'`. Hit sparks are `'add'`
+  `Billboard`s. The projectile is a `'blend'` billboard with semi-transparent texels
+  (`polyTexture(..., { semi })`) plus an `'add'` glow; the lantern glow is also `'add'`.
+- HUD: `fb.rect` health bars (with a red part that drains late), `PixelFont` text, `sprite`
+  portraits, `fb.dim()` for the title and result screens.
+- The camera aims at the midpoint between the two fighters and moves in and out with the
+  distance between them (`Camera.orbit`).
 
-## 架構
+## Architecture
 
-- `src/content`：純資料。`tuning`（數值）、`moves`（每招的 startup/active/recovery、判定框、傷害、硬直、
-  上中下段）、`fighters`（體型與配色）、`poses`（姿勢與動畫片段）、`textures`（程式產生的貼圖）。
-- `src/sim`：規則，確定性（只用整數、無亂數／時鐘）。`state`（整個狀態）、`fighter`（指令→動作、
-  移動、跳躍、指令輸入判定、推擠框）、`combat`（攻擊框／受擊框、防禦、傷害、擊退、飛行道具、火花）、
-  `cpu`（依距離與 state 內的 core `randomBelow` 種子亂數決定計畫，會防禦與反擊）、`step`（標題→開場→戰鬥→回合結束→結果）。
-- `src/present`：場景只建一次，每格從 state 擺姿勢、移動特效、對準攝影機後繪製；不寫入 state。
-- `src/host/main.mjs`：瀏覽器端（鍵盤、手把、重播與確定性驗證按鈕）。`build.mjs` 打包成單一 `dist-web/index.html`（約 70 kB）。
-- `test/bot.mjs`：1P 機器人（會用真正的 ↓↘→＋拳 指令）。`test/replay.test.mjs`：打完整場比賽，
-  比對 state 與畫面 hash 鏈與 `expected.json`，並用錄下的輸入重播驗證一致。`test/rules.test.mjs`：44 項規則檢查。
+- `src/content`: plain data. `tuning` (numbers), `moves` (each move's startup/active/recovery,
+  hitboxes, damage, stun, high, mid or low), `fighters` (build and colours), `poses` (poses and
+  animation clips), `textures` (generated textures).
+- `src/sim`: the rules, deterministic (integers only, no random numbers or clocks). `state` (the
+  whole state), `fighter` (commands to moves, movement, jumping, command input detection, push
+  boxes), `combat` (hitboxes and hurtboxes, blocking, damage, knockback, projectiles, sparks),
+  `cpu` (picks a plan from the distance and the core `randomBelow` seeded random numbers kept
+  in the state; it blocks and counters), `step` (title → intro → fight → round end → result).
+- `src/present`: builds the scene once. Each frame it poses the fighters from the state, moves
+  the effects, aims the camera and draws. It never writes to the state.
+- `src/host/main.mjs`: the browser side (keyboard, gamepad, replay and determinism check
+  buttons). `build.mjs` bundles it into a single `dist-web/index.html` (about 70 kB).
+- `test/bot.mjs`: a 1P bot (it uses the real ↓↘→ + punch command). `test/replay.test.mjs`
+  plays a full match, compares the state and picture hash chains with `expected.json`, and
+  replays the recorded input to check they match. `test/rules.test.mjs`: 44 rule checks.
 
-## 狀態
+## Status
 
-- 可玩：完整比賽流程、七種攻擊、防禦（含上下段）、飛行道具、推擠與牆邊擊退轉移、hitstop。
-- 測試：`replay.test.mjs`、`rules.test.mjs` 通過；Node 上每格約 3 ms（全畫面貼圖地板與牆面最花時間）。
-- 尚未做：音效、雙人對戰、角色選擇、投技、連段計數。
+- Playable: the full match flow, seven attacks, blocking (high and low), projectiles, pushing
+  and knockback transfer at the wall, hitstop.
+- Tests: `replay.test.mjs` and `rules.test.mjs` pass. About 3 ms a frame on Node (the
+  full-screen textured floor and walls take the most time).
+- Not done yet: sound, two-player matches, character select, throws, a combo counter.

@@ -1,472 +1,768 @@
-# 計劃：一般用途的 2D renderer，可選用 NES / SNES 風格規則
+# Plan: a general-purpose 2D renderer with optional NES / SNES style rules
 
-狀態（2026-12-11）：Phase 0 spike 已完成，結果在 `spikes/render2d-phase0/RESULTS.md`（已移除，見 commit `e532eda`）：決定性通過（Node 和 Chromium 的 hash chain 一致），效能遠超預期（1280×720 加 4,000 個 sprite，每幀 Node 8.3 ms、Chromium 7.1 ms）。Firefox 和 Safari 還沒驗。
+Status (2026-12-11): the Phase 0 spike is done. The results were in
+`spikes/render2d-phase0/RESULTS.md` (since removed, see commit `e532eda`): determinism passes
+(the hash chains match in Node and Chromium), and speed is far better than expected (1280×720
+with 4,000 sprites, 8.3 ms a frame in Node, 7.1 ms in Chromium). Firefox and Safari are not
+checked yet.
 
-Phase 1–5 已完成。Phase 1：`@rosie-engine/render2d`（experimental），`Stage` 最大 1280×720，有 image、tilemap、rect、line、text、clip 和 layer。決定：解析度上限 1280×720；`present` 只收整數；`Stage` 不需要 snapshot。 Phase 2：素材包（`AssetPack`、`.r2d`）、建置時的風格檢查和 `rosie-pack` 命令。Phase 3：`stage.view` 世界座標、`Camera2d`、tilemap 視差和單軸重複。Phase 4：風格規則（`new Stage(256, 240, STYLE_NES)`）和 `stage.violations` 報告。Phase 5：範例遊戲 `games/glowmoth-hollow`。
+Phases 1–5 are done. Phase 1: `@rosie-engine/render2d` (experimental), `Stage` up to 1280×720,
+with image, tilemap, rect, line, text, clip and layer. Decisions: a resolution limit of
+1280×720; `present` takes only integers; `Stage` needs no snapshot. Phase 2: asset packs
+(`AssetPack`, `.r2d`), build-time style checks and the `rosie-pack` command. Phase 3: world
+coordinates with `stage.view`, `Camera2d`, tilemap parallax and single-axis repeat. Phase 4:
+style rules (`new Stage(256, 240, STYLE_NES)`) and the `stage.violations` report. Phase 5: the
+example game `games/glowmoth-hollow`.
 
-相關計劃：
+Related plans:
 
-- `PLAN-limits.md`：NES / SNES PPU 的可選硬體限制。那份處理「正統模式」，這份處理「自由模式加風格規則」。
-- `PLAN-poly-3d.md`：3D 的 virtual console。它跟這份一樣是「在 core 上面加一種 output」。
+- `PLAN-limits.md`: optional hardware limits for the NES / SNES PPU. That plan covers the
+  "faithful mode"; this one covers the "free mode plus style rules".
+- `PLAN-poly-3d.md`: a 3D virtual console. Like this plan, it "adds a kind of output on top of
+  core".
 
-## 方向
+## Direction
 
-ROSIE 定位為**有決定性、replay 和 netplay 的 web game engine，可以選用 NES / SNES 的限制來做懷舊風格**：
+ROSIE is **a web game engine with determinism, replay and netplay, which can opt into NES / SNES
+limits for a retro style**:
 
-- 不想受限的遊戲用 `render2d`：任意解析度、RGBA 圖片、旋轉縮放、半透明。
-- 想要懷舊風格的遊戲，在 `render2d` 上逐項打開風格規則，例如解析度、色盤、每行 sprite 數。
-- 想要正統感的遊戲照舊用 `nes` / `snes` 的 PPU。
+- Games that want no limits use `render2d`: any resolution, RGBA images, rotation and scaling,
+  semi-transparency.
+- Games that want a retro look turn on style rules in `render2d` one by one, such as resolution,
+  palette and sprites per line.
+- Games that want the faithful feel keep using the `nes` / `snes` PPU.
 
-懷舊風格有兩種做法，兩種都保留：
+There are two ways to get a retro look, and both stay:
 
-| 做法        | 用什麼畫                                   | 優點                 | 缺點                                     |
-| ----------- | ------------------------------------------ | -------------------- | ---------------------------------------- |
-| A. 結構限制 | `nes` / `snes` 的 PPU（tile、調色盤、OAM） | 正統，一定符合硬體   | 美術要照規則準備                         |
-| B. 風格規則 | `render2d`，加上可以逐項打開的規則         | 容易上手，素材限制少 | attribute 染色這類結構上的特徵模仿不出來 |
+| Approach             | Drawn with                                              | Pros                                     | Cons                                                             |
+| -------------------- | ------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------- |
+| A. Structural limits | The `nes` / `snes` PPU (tiles, palettes, OAM)           | Faithful; always fits the hardware       | Art has to be prepared to the rules                              |
+| B. Style rules       | `render2d`, plus rules that can be turned on one by one | Easy to start with, few limits on assets | Structural traits such as attribute colouring cannot be imitated |
 
-## 目標與非目標
+## Goals and non-goals
 
-**目標**
+**Goals**
 
-- 一個一般用途、決定性友善的 2D renderer，遊戲照樣寫 `init` / `step` / `present`。
-- 風格規則可以逐項選擇，每項有三段：關閉、只檢查、強制套用。
-- 軟體 renderer 的輸出逐 pixel 一致，可以跨瀏覽器做 golden 圖片測試。
-- 現有的 `nes`、`snes`、遊戲、tape 和 golden 完全不受影響。
+- A general-purpose, determinism-friendly 2D renderer; games still write `init` / `step` /
+  `present`.
+- Style rules can be chosen one by one, each with three levels: off, check only, enforce.
+- The software renderer's output matches pixel for pixel, so golden image tests can run across
+  browsers.
+- The existing `nes`, `snes`, games, tapes and goldens are not affected at all.
 
-**非目標**
+**Non-goals**
 
-- 不跟 Phaser、PixiJS 比功能多寡。不做物理引擎、場景編輯器、UI 框架。
-- 不在 `render2d` 裡重做 PPU。要正統的 tile 和調色盤行為就用 `nes` / `snes`。
-- 不改 core 的公開 API（目前看起來不需要）。
+- No competing with Phaser or PixiJS on features. No physics engine, scene editor or UI
+  framework.
+- No rebuilding the PPU inside `render2d`. For faithful tile and palette behaviour, use `nes` /
+  `snes`.
+- No change to core's public API (none looks needed for now).
 
-## 現有架構可以直接沿用的部分
+## What the existing architecture already provides
 
-| 現有                                                                            | 用途                                                                  |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `GameModule` / `GameHarness` / `ReplaySession` / `RollbackSession` / `TapeFile` | 完全不變。replay、rewind、存檔和 netplay 對 `render2d` 的遊戲一樣有效 |
-| `RasterOutput`                                                                  | `Stage` 實作它，`web` 的 `ConsoleCanvas` 不用改就能畫                 |
-| `SnapshottableOutput`                                                           | 不需要：`Stage` 每幀重畫（見〈設計〉），沒有要存的畫面狀態            |
-| `DeterministicMath`（`fixedSin`、`fixedCos`、`ANGLE_UNITS`）                    | 旋轉用，讓軟體 renderer 的結果逐 pixel 一致                           |
-| `ScrollCamera`                                                                  | camera 跟隨和捲動                                                     |
-| `Animation`、`ObjectTable`、`SlotPool`                                          | 動畫和物件管理，本來就和硬體無關                                      |
-| `AudioSink` / `AudioSync` / `ChipAudioSink`                                     | 音效沿用 command model                                                |
-| `core/lint` 的 `DETERMINISM_RULES`                                              | 繼續保護模擬程式碼                                                    |
-| `web` 的 `DebugOverlay`、`SaveSlots`、`broadcastLink`                           | 直接用；風格檢查的結果也顯示在 overlay                                |
+| Existing                                                                        | Use                                                                                          |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GameModule` / `GameHarness` / `ReplaySession` / `RollbackSession` / `TapeFile` | Unchanged. Replay, rewind, saves and netplay work the same for `render2d` games              |
+| `RasterOutput`                                                                  | `Stage` implements it, so `web`'s `ConsoleCanvas` draws it unchanged                         |
+| `SnapshottableOutput`                                                           | Not needed: `Stage` redraws every frame (see "Design"), so there is no picture state to save |
+| `DeterministicMath` (`fixedSin`, `fixedCos`, `ANGLE_UNITS`)                     | For rotation, so the software renderer's results match pixel for pixel                       |
+| `ScrollCamera`                                                                  | Camera follow and scrolling                                                                  |
+| `Animation`, `ObjectTable`, `SlotPool`                                          | Animation and object management, already independent of the hardware                         |
+| `AudioSink` / `AudioSync` / `ChipAudioSink`                                     | Sound keeps the command model                                                                |
+| `DETERMINISM_RULES` in `core/lint`                                              | Keeps protecting the simulation code                                                         |
+| `web`'s `DebugOverlay`, `SaveSlots`, `broadcastLink`                            | Used as they are; style check results also show in the overlay                               |
 
-依賴規則：`render2d` 只 import `core`。
+Dependency rule: `render2d` imports only `core`.
 
-## 設計
+## Design
 
-### 架構
+### Architecture
 
 ```
-game step()   ──(整數 state)──▶ snapshot / hash（不受畫面影響）
-game present() ─▶ Stage（每幀重建 draw list）
-                   ├─ 素材：atlas、bitmap font、tileset（在 prepare 載入，之後不變）
-                   ├─ draw list：image、rect、line、tilemap、text，各自屬於某個 layer
-                   ├─ 風格規則：解析度、色盤、座標對齊、旋轉、半透明、每行 sprite…
-                   ├─ 軟體 renderer → RGBA（RasterOutput.render），逐 pixel 一致
-                   └─ 之後：WebGL 後端（較快，但不保證逐 pixel 一致）
+game step()   ──(integer state)──▶ snapshot / hash (not affected by the picture)
+game present() ─▶ Stage (rebuilds the draw list every frame)
+                   ├─ assets: atlas, bitmap font, tileset (loaded in prepare, fixed after)
+                   ├─ draw list: image, rect, line, tilemap, text, each in a layer
+                   ├─ style rules: resolution, palette, coordinate snap, rotation, alpha, sprites per line…
+                   ├─ software renderer → RGBA (RasterOutput.render), pixel for pixel
+                   └─ later: a WebGL backend (faster, but not guaranteed pixel for pixel)
 ```
 
-### Immediate mode：每幀重畫
+### Immediate mode: redraw every frame
 
-`present` 每幀把要畫的東西全部重新加進 draw list，`Stage` 不保留上一幀的狀態。
+Every frame `present` adds everything to draw to the draw list again; `Stage` keeps no state
+from the last frame.
 
-- 好處：沒有畫面狀態要 snapshot，rewind 和讀檔之後的第一幀一定正確。
-- 跟 NES 的 OAM 一樣：sprite 本來就是每幀重建。
-- 代價：每幀都要重建 draw list。物件不多的 2D 遊戲不構成問題，Phase 0 會量。
+- Benefit: there is no picture state to snapshot, so the first frame after a rewind or a load is
+  always right.
+- The same as the NES OAM: sprites are rebuilt every frame anyway.
+- Cost: the draw list is rebuilt every frame. That is no problem for 2D games with few objects;
+  Phase 0 measures it.
 
-### 繪圖指令（初稿）
+### Drawing calls (first draft)
 
 ```ts
 stage.image(atlas.frame('hero-run', 2), x, y, {
   flipX,
   flipY,
-  angle, // ANGLE_UNITS（4096 = 一圈），整數
-  scale, // 8.8 fixed point，256 = 1 倍
+  angle, // ANGLE_UNITS (4096 = one turn), integer
+  scale, // 8.8 fixed point, 256 = 1x
   alpha, // 0..16
-  tint, // RGBA 或 undefined
-  layer, // 數字小的先畫
+  tint, // RGBA or undefined
+  layer, // lower numbers draw first
 });
 stage.tilemap(tileset, map, { scrollX, scrollY, layer });
 stage.text(font, 'SCORE 000100', x, y, { layer });
 stage.rect(x, y, w, h, color, { layer });
 stage.line(x0, y0, x1, y1, color, { layer });
-stage.clip(x, y, w, h); // 之後的指令只畫在這個範圍內
+stage.clip(x, y, w, h); // later calls draw only inside this area
 ```
 
-所有座標和參數都是整數。`present` 本身不影響 state，但軟體 renderer 要逐 pixel 一致，輸入就得是整數。
-
-### 素材
-
-PNG 在瀏覽器裡解碼可能套用色彩管理和 premultiplied alpha，不同瀏覽器的結果不保證一樣。所以：
-
-- 在建置時用腳本把 PNG 轉成 ROSIE 自己的格式（RGBA 或索引色，加上 atlas 的位置資料）。遊戲在 `prepare` 讀的是轉好的檔案，Node 測試也能直接讀。
-- 同一支腳本也是做風格檢查的好地方，例如「這張圖用了 5 種顏色，NES 風格最多 3 色加透明」。這就是 `PLAN-limits.md` 提到的「素材轉換工具」。
-
-### 風格規則
-
-每條規則有三段：
-
-- `off`：不管。
-- `check`：照畫，但記下違反的地方，在 debug overlay 和測試裡看得到。
-- `enforce`：renderer 直接套用，例如把顏色量化到色盤、超出每行上限的 sprite 不畫。
-
-| 規則                 | NES 風格     | SNES 風格                     | `enforce` 時的行為                                        |
-| -------------------- | ------------ | ----------------------------- | --------------------------------------------------------- |
-| `resolution`         | 256×240      | 256×224 或 256×239            | 尺寸不符時 Stage 建不起來；可以列多個尺寸，或只限制寬或高 |
-| `palette`            | NES 的 64 色 | BGR555                        | 素材和 `tint` 量化到色盤                                  |
-| `colorsPerSprite`    | 3 色加透明   | 15 色加透明                   | 只在建置時檢查，不在執行時改圖                            |
-| `rotation` / `scale` | 不允許       | 只在 Mode 7 風格的 layer 允許 | 忽略角度和縮放                                            |
-| `alpha`              | 不允許       | 只有 50% 和相加               | 改成最接近的允許值                                        |
-| `spritesPerLine`     | 8            | 32                            | 超出的不畫；可以選擇輪流閃爍                              |
-| `tileSize`           | 8×8          | 8×8 或 16×16                  | tilemap 只接受這個尺寸                                    |
-| `pixelSnap`          | 開           | 開                            | 座標和捲動都對齊整數 pixel                                |
-
-常用組合做成 preset：`STYLE_FREE`（全部關閉）、`STYLE_NES`、`STYLE_SNES`、`STYLE_NES_LOOSE`（NES 的色盤、240 行高、寬度不限，不限制 sprite 數量）。`resolution` 可以寫 `width` / `height`（少寫一邊就是那邊不限）和 `sizes`（多個 `[寬, 高]`），符合任一個就算通過。render2d 本身不認識任何主機：`STYLE_FREE` 留在 render2d，NES 的 preset 和 `NES_COLORS` 放在 `@rosie-engine/nes/render2d`，SNES 的放在 `@rosie-engine/snes/render2d`（用 `PPU_WIDTH`、`SCROLL_PLANE_WIDTH`、`SNES_HEIGHT` 這些常數組成）。
-
-**畫面以外的硬體限制（已完成，測試在 `tests/synthetic/render2d-style-limits.test.mjs`）：** 開發者可以從自由的一端開始，逐條加上限制，階梯是 `STYLE_FREE → STYLE_NES_LOOSE → STYLE_NES → STYLE_NES_STRICT`（SNES 同理）。
-
-| 規則               | NES（`STYLE_NES_STRICT`）     | SNES（`STYLE_SNES_STRICT`）            | enforce 時                                 |
-| ------------------ | ----------------------------- | -------------------------------------- | ------------------------------------------ |
-| `spritesPerFrame`  | 64                            | 128                                    | 後面超出的圖不畫（前面的先算）             |
-| `spriteSizes`      | 8×8、8×16                     | 8×8、16×16、32×32、64×64、16×32、32×64 | 其他尺寸的圖不畫                           |
-| `tileCount`        | 每個 tileset 每幀 256 種 tile | 1024 種                                | 只能 `check`：要捨棄哪些 tile 是遊戲的選擇 |
-| `paletteBlock`     | 16×16 共用一個色盤號碼        | 不需要（每 tile 一個）                 | 用區塊第一個非空格子的色盤                 |
-| `backgroundLayers` | 1 個 map                      | 4 個 map                               | 超出的 map 不畫；同一個 map 再畫算同一層   |
-| `effects`          | 只允許 `lineScroll`           | 全部允許                               | 不允許的效果被拿掉                         |
-
-`effects` 可以列的效果：`lineScroll`、`paletteLines`、`lineBackground`、`affine`、`colorMath`（含 sub screen）、`brightness`、`mosaic`、`window`。
-
-NES / SNES 的翻譯層（Phase 13）畫出的每一幀都符合自己的 STRICT 新規則：隨機狀態比對時同時檢查（NES 30 個、SNES 40 個），也就是「console 畫得出來的，STRICT 都允許」。反方向也做了：`stageToNes(stage)`（`packages/nes/src/StageToNes.ts`，測試在 `tests/synthetic/stage-to-nes.test.mjs`）把一幀 render2d 畫面轉成 `VirtualPpu` 狀態（CHR、四個 nametable、attribute、palette RAM、OAM、捲動和 split），再用舊的 `PpuRenderer` 畫出來逐 pixel 比對。60 個符合 STRICT 的隨機畫面（背景加 lineScroll、翻轉、包裝或不包裝的 map、最多 80 個 sprite、前後層、左 8 遮罩）全部轉換成功且 pixel 相同；被 sprite 上限丟掉的也丟得一樣。例外是 NES 的顏色 line writes（palette、greyscale、emphasis，見 `PLAN-nes-fidelity.md` F3）：翻譯成 `paletteLines`，STRICT 會回報，所以這樣的一幀在 STRICT 之外；圖層、左 8 遮罩和 pattern table 的 line writes 仍在 STRICT 之內。
-
-舊 NES 遊戲的素材可以直接沿用：`nesTileset`、`chrTileset`、`tileFrame`、`nesPalette`（`packages/nes/src/NesAssets.ts`，測試在 `tests/synthetic/nes-assets.test.mjs`）把 `setTile` 的 tile 列、CHR 位元組和 `PaletteSet` 轉成 render2d 的 tileset 和 32 色 `Palette`。用它們在 Stage 上畫背景和 sprite，和 `PpuRenderer` 畫同一份資料逐 pixel 相同。
-
-轉不了時會說原因。這些原因找出的缺口已經補成規則，加進 `STYLE_NES_STRICT`：
-
-| 規則                                  | 管什麼                                       | NES（STRICT）            | enforce 時     |
-| ------------------------------------- | -------------------------------------------- | ------------------------ | -------------- |
-| `draws`                               | 允許哪幾種畫法                               | 只有 `tilemap`、`sprite` | 其他的不畫     |
-| `indexedArt`                          | 圖和 tileset 要是 indexed、index 0 透明      | 開                       | 不畫           |
-| `tint`                                | 染色                                         | 不允許                   | 不染色         |
-| `spriteArea`                          | sprite 的左上角範圍                          | x ≥ 0、y ≥ 1             | 不畫           |
-| `spriteSizes.oneSize`                 | 一幀只用一種 sprite 尺寸                     | 開                       | 其他尺寸不畫   |
-| `tileCount.countEmpty`                | 空格也算一種 tile                            | 開                       | （只能 check） |
-| `effects` 的 `frontLayer`、`tileFlip` | tile 的前後層、翻轉                          | 不允許                   | 拿掉           |
-| `onePalette`                          | 一幀共用一份色盤                             | 開                       | 只能 check     |
-| `paletteRanges`                       | tilemap / sprite 能用的色號                  | 0–15 / 16–31             | 只能 check     |
-| `scrollPlane`                         | 顯示的格子要放得進捲動平面，區塊色盤對齊平面 | 512×480、16              | 只能 check     |
-| `clip`                                | clip 只能是整個畫面或左邊遮 8                | 0 或 8                   | 只能 check     |
-
-顏色不另立規則：轉換先套用 frame 的色盤規則（和 Stage 的畫面一樣，最接近的 NES 顏色），所以任何顏色都行。
-
-**保證：** `STYLE_NES_STRICT` 的規則大多是 enforce（自動修正），五條只能 check（`tileCount`、`onePalette`、`paletteRanges`、`scrollPlane`、`clip`）。只要這五條沒有報告，畫面就一定能轉成 `VirtualPpu`，而且 `PpuRenderer` 畫出一樣的 pixel。測試用 200 個故意加了各種違規的隨機畫面驗證這件事（`stage-to-nes.test.mjs`）：171 個符合條件，全部轉換成功並逐 pixel 相同，其中 50 個完全沒有違規。翻譯層的 sprite 畫成整張平面（`sprite: false`），所以 sprite 的規則由 `nesSpriteLine` / `snesSpriteLine` 本身保證，不經過風格規則。
-
-規則的名稱和 `PLAN-limits.md` 的 `limits` 盡量一致，讓「正統模式」和「風格模式」用同一套詞。
-
-### 和 NES / SNES PPU 合用（之後）
-
-`Stage` 可以把任何 `RasterOutput`（例如 `NesConsole`）當成一個 layer 畫進來。例如：
-
-- 遊戲畫面用 NES PPU 畫，暫停選單和對話框用 `render2d` 畫在上面。
-- 3D 計劃的 `PolyConsole` 也可以用同樣的方式加上 2D 的 HUD。
-
-## 分期
-
-時間都是粗估，Phase 0 之後再修正。
-
-### Phase 0：Spike（1 週）——已完成，見 `spikes/render2d-phase0/RESULTS.md`
-
-- 軟體 renderer 原型：在 640×360 和 1280×720 下畫 N 個 sprite，包括旋轉、縮放和半透明。
-- 在 Node 和 Chromium 量每幀時間，比對兩邊 600 幀的畫面 hash chain。
-- 產出：軟體 renderer 可以撐到多大的解析度、多少個 sprite，結果寫在 `spikes/render2d-phase0/RESULTS.md`。
-- 如果 1280×720 撐不住，Phase 1 的上限就設在 640×360，大畫面等 Phase 6 的 WebGL。
-- 結果：1280×720 撐得住（M1 Pro 上 4,000 個 sprite 約 7–8 ms），Phase 1 的上限建議開到 1280×720；手機還沒量。
-
-### Phase 1：`Stage` 和繪圖指令（2–3 週）——已完成：`packages/render2d`，測試在 `tests/synthetic/render2d.test.mjs`
-
-- `Stage`：實作 `RasterOutput`，提供 image、rect、line、text、clip、layer。
-- 軟體 renderer，整數運算，逐 pixel 一致。
-- 測試：每種指令的 golden 圖片，以及 rewind 和讀檔之後畫面正確。
-
-### Phase 2：素材流程（2 週）——已完成：`AssetPack`、`buildAssetPack`、`rosie-pack`、`decodePng`，測試在 `tests/synthetic/render2d-assets.test.mjs`
-
-做法和原計劃的差別：
-
-- **不把多張圖拼成一張 atlas。** 每張 PNG 各自是一個 `Image2d`，「atlas」只是素材包裡具名的 frame。軟體 renderer 不在乎來源是幾張圖，拼圖只對 GPU 有好處，等 Phase 6 的 WebGL 真的需要再加。
-- **PNG 解碼器是自己寫的純 TypeScript**（包括 inflate），不依賴 Node 或瀏覽器。這樣建置工具可以在任何環境跑，而且保證沒有色彩管理。
-- **素材包是一個二進位檔**（`.r2d`）：JSON 標頭加 pixel 資料；不超過 256 色的圖存成索引色。
-
-- 建置腳本：PNG → atlas、bitmap font、tileset。
-- 執行時的讀取 API，在 `prepare` 用。
-- 建置時的風格檢查（`colorsPerSprite`、`tileSize`），錯誤訊息要指出是哪張圖、哪個位置。
-
-### Phase 3：Tilemap 和 camera（1–2 週）——已完成，測試在 `tests/synthetic/render2d-camera.test.mjs`
-
-做法和原計劃的差別：
-
-- **2026-12-15：`Camera2d` 已移到 `@rosie-engine/core/world2d`**，render2d 保留原本的匯出；碰撞（`moveBox`、`boxesOverlap`）也在那裡。物理引擎仍是非目標。
-- **沒有用 core 的 `ScrollCamera`。** 那是照 NES 遊戲寫的（一個畫面一段、到 pivot 才捲、16 位元繞回），一般 2D 遊戲要的是 dead zone、平滑跟隨和世界邊界。所以另外寫 `Camera2d`：純資料、整數，放在遊戲 state 裡，跟其他 state 一樣可以 snapshot 和重播。
-- **視差不必自己算每層的捲動量**：`stage.view(x, y)` 之後的指令都用世界座標，tilemap 的 `parallax`（8.8）決定這一層跟鏡頭移動的比例。
-- **tilemap 可以只沿一個軸重複**（`wrap: 'x'`）：視差背景通常只左右重複，上下不重複。
-- 4096×2048 tile 的地圖每格只畫看得到的部分；`tileAt` / `setTile` 給 `step` 做碰撞和改地圖。
-
-- `stage.tilemap`：大地圖只畫看得到的部分。
-- 搭配 `ScrollCamera`，視差捲動用多個 layer 各自的捲動量。
-
-### Phase 4：風格規則（2 週）——已完成，測試在 `tests/synthetic/render2d-style.test.mjs`
-
-做法和原計劃的差別：
-
-- **兩段，不是三段**：規則不寫就是 `off`，寫了就是 `'check'` 或 `'enforce'`。`checkOnly(STYLE_NES)` 把 preset 全部改成只報告，用來看某個風格會改掉什麼。
-- **`colorsPerSprite` 只在建置時檢查**（Phase 2 的 `AssetSpec.style`）。執行時圖片已經轉過、縮放過、染過色，數顏色意義不大。圖片內的半透明 pixel 也一樣在建置時檢查；執行時的 `alpha` 規則只管 `alpha` 選項。
-- **沒有 `pixelSnap`**：座標本來就只收整數。
-- **`palette` 套在整張完成的畫面上**，所以混色和 `tint` 的結果也會被量化。最近色用 RGB 平方距離，同距離取色盤裡較前的顏色。SNES 是 `'bgr555'`：每個 channel 5 bits，用 SNES 的方式展開回 8 bits。
-- **`spritesPerLine` 從最前面的圖片開始算**（最後畫的最先算，跟 NES 的 OAM 0 在最前面一樣）。超出的只是那幾行不畫，不是整張不畫。`flicker: true` 時依 `begin(background, frame)` 的 frame 輪流，每張圖都有機會出現。文字和 `sprite: false` 的圖片不算。
-- **報告**：`stage.violations` 每條規則一筆（`rule`、`count`、`message`、第一個位置），測試可以直接斷言 `[]`；`styleReport()` 轉成文字行，給 `DebugOverlay` 的 `extra` 用（render2d 不依賴 web）。這個格式之後也給 `PLAN-limits.md` 的硬體檢查模式用；兩邊都做好後，再決定要不要搬進 core。
-- **Mode 7 風格的 layer**（SNES 只在特定 layer 允許旋轉）還沒做，`STYLE_SNES` 目前不限制旋轉和縮放。
-
-- 上面表格的規則和 preset，`off` / `check` / `enforce` 三段。
-- 檢查結果的報告格式，在 `DebugOverlay` 顯示，也可以在測試裡斷言「strict 模式下沒有任何違反」。
-- 這份報告和 `PLAN-limits.md` 的「硬體檢查模式」用同一個格式。
-
-### Phase 5：範例遊戲（2–3 週）——已完成：`games/glowmoth-hollow`
-
-一個原創的小平台遊戲，用 `STYLE_NES_LOOSE`。bot 從標題玩到出口（約 1,260 幀，死一次），整段每一幀都沒有風格違反；golden 測試記錄兩卷 tape 每一幀的畫面 hash 和事件。用到了 `Camera2d`、兩層視差、`tileAt` 碰撞、`BitmapFont`、`visible` 和 `checkOnly(STYLE_NES)`（debug panel 顯示嚴格 NES 規則會反對什麼：只有標題放大的字）。
-
-做的過程中發現的 API 問題，留給之後處理：
-
-- **render2d 沒有聲音。** `AudioSync` 吃的是 console 的 `audio` 狀態，`Stage` 沒有，所以範例遊戲沒有聲音。要嘛 render2d 加一個跟 console 一樣的音效指令狀態，要嘛把音效指令從 console 拆出來變成獨立的 output。（Phase 13 加了 `StageOutput`。）
-- **`text` 不能縮放。** 標題要逐字用 `image` 加 `scale` 畫，還要自己算「從中心縮放」的位移。可以給 `text` 加 `scale`，或給 `image` 加一個從左上角縮放的選項。
-- **`tint` 只有在原色是純白（255）時才得到剛好的顏色。** NES 白（#FCFCFC）染成金色會偏一點點，`palette` 規則就會報告。範例遊戲改用純白字型；文件要寫清楚，或讓 `tint` 對 255 以外的值也精確。
-- **半透明遮罩會離開色盤**，`STYLE_NES_LOOSE` 下會被量化並報告。範例改用不透明的底。這是規則的本意，但 preset 的說明可以提醒。
-- **範例沒用到 `AssetPack`**：美術寫成文字放在 content 裡（content 不能 import），在 present 轉成 `Image2d`。小遊戲這樣就夠；素材包要等有真的 PNG 美術的遊戲再驗證。
-- **按鍵的「按下」**：`FrameInput.edges` 只有 `InputMapper` 會填，bot 和測試只給 `held`，所以遊戲自己記上一幀的按鍵來判斷按下。這是 core 本來的設計，不是 render2d 的問題，但新遊戲很容易踩到。
-
-- 一個小型原創遊戲，用 `STYLE_NES_LOOSE`，包含 golden 測試和 bot 玩到結尾的測試。
-- 目的是驗證 API 好不好用，不是做大遊戲。
-
-### Phase 6：WebGL 後端（3–4 週，可以延後）——已完成：`StageGl`，測試在 `tests/synthetic/render2d-gl.test.mjs`，比較頁在 `demos/render2d-webgl`
-
-做法和結果：
-
-- **放在 render2d，不放 web。** `StageGl` 只用瀏覽器內建的 WebGL2，不需要 web 套件；這樣 web 不用依賴 render2d。不能用 GPU 時 `create` 回傳 null，遊戲照舊用 `ConsoleCanvas`。
-- **分兩層。** `stage.frame()` 給排好序、已套用風格規則（除了 palette）的 draw list；`planFrame` 是純函式，把它變成 GPU 操作（同圖同 clip 的 image 合成一次 instanced draw、被 `spritesPerLine` 丟掉的列切成多段 scissor、line 展開成和軟體一樣的 Bresenham pixel）。這層在 Node 測；`StageGl` 本身用假的 WebGL2 context 記錄呼叫來測。
-- **Tilemap 在 shader 裡查表**：map 存成 R16UI 貼圖，一個 tilemap 一次全畫面 draw。
-- **Palette 在顯示時套用**，shader 逐色找最近的顏色，規則和軟體一樣（平方距離、同距取前面的）。原本想用 64 階的 lookup 貼圖，但量化會讓少數 pixel 選錯色，就改成直接比。
-- **tint 和 alpha 在 shader 裡照軟體的整數步驟算**。和軟體比對（M1 Pro、Chrome）：平移、翻轉、tilemap、rect、line、clip、palette 幾乎完全一樣，差別只在半透明混色的最後一位（最多差 1）；旋轉和縮放邊緣有少數 pixel 取樣不同。
-- **速度**：1280×720、4,000 個旋轉縮放半透明 sprite 加一層 tilemap，軟體約 40 ms，WebGL 約 3 ms（含建 draw list）。
-- **沒做的**：圖片不拼 atlas（同一張圖本來就會合批）；style 的違規報告只在軟體 renderer 產生。
-
-- 同一套 draw list 的 WebGL 版本，處理大解析度和大量物件。
-- WebGL 不保證逐 pixel 一致，所以 golden 圖片測試只跑軟體 renderer。state hash 和 replay 不受影響。
-
-### Phase 7：和 NES / SNES / poly 合用（1 週，可以延後）——已完成：`stage.output`，測試在 `tests/synthetic/render2d-output.test.mjs`
-
-- `stage.output(nesConsole, x, y, { layer })`：把其他 `RasterOutput` 當成 layer 畫進來。
-
-做法：
-
-- **當成一張圖畫。** `output` 在呼叫時讀來源的 `render()`，複製到 Stage 為每個來源保留的 `Image2d`，再當成一般 image 指令。所以 image 的選項（layer、scale、alpha、翻轉、旋轉）和風格規則全部適用，軟體和 WebGL 兩個後端都不用另寫畫法。不縮放、不透明時逐 pixel 和來源相同。
-- **預設不算 sprite**：一整個畫面不該被 `spritesPerLine` 算進去；要算就給 `sprite: true`。
-- **在呼叫時讀畫面**：來源要先 present。同一幀畫同一個來源兩次，兩次都是同一張畫面。
-- **WebGL**：這種圖每幀會變，`planFrame` 標成 `live`，`StageGl` 每幀重新上傳一次（同一張圖在同一幀只傳一次）。
-- **沒做的**：poly（3D）還沒有 `RasterOutput` 可以試；core 的 audio 仍然由各 console 自己管，Stage 不混音。
-
-## 第二部分：讓 render2d 取代 NES / SNES 的畫法，不失去任何效果
-
-Phase 0–7 之後，render2d 做得到「看起來像 NES / SNES」，但硬體的幾種技巧還做不到：換色盤、逐行捲動（NES 的捲動分割、SNES 的 HDMA）、Mode 7、color math、亮度、mosaic、window，還有聲音。現在要完全一樣的效果，只能用 `stage.output()` 把 `NesConsole` / `SnesConsole` 當成一層。
-
-### 目標
-
-- render2d 補上**通用**的能力，任何 2D 遊戲都能用，不是 NES / SNES 專用的功能。
-- `nes`、`snes` 套件保留「硬體狀態」：VRAM、CHR、nametable、CGRAM、OAM、暫存器、HDMA 和 scroll split、snapshot。它們的 renderer 改成「把硬體狀態翻譯成 Stage 指令」，由 render2d 畫。
-- 硬體限制由 `Style` 規則補回來，和現在一樣每條可以選 `check` 或 `enforce`。
-
-### 驗收方式：不能少任何效果
-
-- `games/lumen-spire`、`games/saltwind-saga` 的 tape 和 golden 逐 pixel 不變。
-- 新增比對測試：同一個 PPU 狀態，現有的 `PpuRenderer` / `SnesRenderer` 和「翻譯成 Stage 再畫」兩條路，畫出的 RGBA 必須相同。涵蓋 NES 的捲動分割、8×16 sprite、優先權、每行 sprite 上限；SNES 的 mode 0/1/3/7、HDMA 每一種目標、color math、亮度、mosaic、window。
-- 只比軟體 renderer。WebGL 照 Phase 6 的原則，只要求接近。
-- 舊 renderer 一直留著當對照組，直到 Phase 13 結束後才決定要不要移除。
-
-### 原則
-
-- **效果是資料，不是 callback。** 逐行參數是陣列，存在指令裡，這樣才能 snapshot、雜湊，WebGL 也能把它上傳成貼圖。
-- **整數運算。** 和 Phase 1 一樣，同樣的指令在每個 engine 都畫出同樣的 pixel。
-- **不用的人不付代價。** 沒有用到新能力的指令，畫法和速度都和現在一樣。
-
-### Phase 8：索引色圖片和色盤（2–3 週）——已完成，測試在 `tests/synthetic/render2d-palette.test.mjs`
-
-- `IndexedImage`：每個 pixel 存色盤索引（8 位元），0 號可以設成透明。
-- `Palette`：一組顏色，可以在 `present` 裡每幀改；圖片和 tilemap 畫的時候才查色盤。
-- 圖片指令加 `palette` 和 `paletteOffset`（例如 NES 的 4 組 sub-palette、SNES 的 8 組 16 色）。
-- tilemap 的每一格加欄位：色盤號碼、水平和垂直翻轉、優先權。優先權讓一張 tilemap 可以分成「在 sprite 後面」和「在 sprite 前面」兩層畫。
-- `AssetPack` 可以存 `IndexedImage`（現在 256 色以內已經是存索引，只是讀出來時展開成 RGBA）。
-- WebGL：索引圖存成 R8 貼圖，色盤存成一列貼圖，在 shader 裡查。
-- Style：`colorsPerTile`、`subPalettes`（例如 NES 背景 4 組、每組 3 色加共用的背景色），在執行時檢查。
-- 驗收：色盤循環、同一張圖換色、受傷閃色的範例；NES 色盤 RAM 的「0x10 / 0x00 共用」規則可以用 Style 表達。
-
-做法：
-
-- **指令保留加入時的顏色**：`Palette` 是 copy-on-write，指令拿的是當下的顏色快照，同一幀裡改色盤，前後兩個指令各用各的顏色（之後逐行換色也靠這個）。
-- **每格屬性放在 `map.attrs`**（另一個 `Uint8Array`），不擠進 tile 編號：低 4 位元是色盤號碼，再來是左右翻轉、上下翻轉、front。
-- **front 由 `frontLayer` 決定**：給了 `frontLayer`，同一張 map 會變成兩個指令，一個畫一般格子、一個畫 front 格子。
-- **enforce 的做法照硬體**：超過 `colorsPerTile` 的索引取餘數（像多的位元不存在），色盤 offset 往下對齊到一組、超過組數就繞回。RGBA 圖片照舊只在建置時檢查顏色數。
-- **NES 的共用背景色**：index 0 透明，露出 Stage 的背景色，就是 NES 的 0x3F00 / 0x3F10 共用；不需要另一條規則。
-- WebGL 和軟體在比較頁上 99.9% 相同，其餘只差 1。
-
-### Phase 9：逐行參數（2–3 週）——已完成，測試在 `tests/synthetic/render2d-lines.test.mjs`
-
-- tilemap 指令可以給每一行的捲動值（`lineScrollX`、`lineScrollY`，長度等於畫面高度的陣列）。
-- 整個畫面或一組 layer 可以給每一行的背景色、色盤顏色覆寫、亮度。
-- 對應：NES 的 `setScrollSplits`、SNES HDMA 的捲動、固定色、亮度、CGRAM 寫入。
-- WebGL：每一行的參數存成 1 × 高度的貼圖。
-- 驗收：狀態列分割、波浪水面、天空漸層、視差帶的範例，和 NES / SNES 的翻譯比對。
-
-做法：
-
-- `lineScrollX` / `lineScrollY`：每行一個值，加在 tilemap 的捲動上；加入指令時複製。任何「這一行顯示世界的哪一行」都能用它表達，所以 NES 的捲動分割和 SNES 的 HDMA 捲動都是它的特例。
-- `paletteLines`：從某一行往下改某個色盤顏色，同一行的改動依加入順序。給到哪些指令，就只影響那些指令（SNES 的 CGRAM HDMA 會影響全部，翻譯層把同一份給每個指令）。
-- `lineBackground`：每行一個背景色（天空漸層、SNES 固定色的漸層）。
-- 亮度放到 Phase 11 一起做（它本來就要支援逐行）。
-- 測試的驗收方式：同一張畫面，用「每行一個 clip、各自的捲動和顏色」逐行畫出來，必須逐 pixel 相同。
-- WebGL：逐行捲動用一張 1×高度 的貼圖，背景用每行一個 rect；有 `paletteLines` 的幀改用軟體畫，再交給 GPU 顯示（`StageFrame.software`），所以一定相同，速度和軟體一樣。比較頁：逐行捲動和背景在 GPU 上只差 1。
-
-### Phase 10：仿射 tilemap（Mode 7）（2 週）——已完成，測試在 `tests/synthetic/render2d-affine.test.mjs`
-
-- tilemap 指令加 2×2 矩陣、中心點和平移；加上逐行矩陣（由 Phase 9 提供），就能做透視地板。
-- 超出 map 範圍時：重複、透明或填一個 tile，對應 SNES 的三種設定。
-- 運算照 SNES 的定點數規則，讓翻譯結果逐 pixel 相同。
-- 驗收：賽車和地圖旋轉的範例；SNES mode 7 翻譯比對。
-
-做法：
-
-- `affine: {a, b, c, d, centerX, centerY, outside, flipX, flipY, flipHeight}`，矩陣是 8.8 定點數；`affineLines` 給每行一個矩陣。捲動照用 `scrollX` / `scrollY`（也可加 `lineScrollX` / `Y`）。
-- 整數步驟和 SNES 的 Mode 7 完全相同（乘積先捨到 64 的倍數），測試直接拿 `SnesRenderer` 的 Mode 7 輸出來比：旋轉、縮放、三種超出模式、左右 / 上下翻轉、HDMA 逐行矩陣，逐 pixel 相同。
-- 樣式規則：轉了報 `rotation`、縮放報 `scale`（enforce 時照不轉不縮畫）；顏色規則檢查整張 map 的每一格（65536 格以下）。
-- WebGL：同一套整數運算寫在 tilemap shader 裡，逐行矩陣用 1×高度 的貼圖；數值大到可能超出 32 位元時改用軟體畫。比較頁兩個場景都只差 1。
-- 順便修了 tilemap shader 的 sampler 都預設在 unit 0 的問題（不同種類的 sampler 不能共用一個 unit，有些驅動會讓整個 draw 失敗）。
-
-### Phase 11：混色、合成、亮度、mosaic（2–3 週）——已完成，測試在 `tests/synthetic/render2d-composite.test.mjs`
-
-- 混色模式：`normal`（現在的 alpha）、`add`、`subtract`，各自可加「減半」。
-- **合成組**：幾個 layer 先畫成一張，再和另一組混合。這對應 SNES 的 main screen / sub screen，也讓一般遊戲可以做「整組半透明」。
-- 整體亮度（0–15 級，對應 SNES 的 master brightness）和固定色混合。
-- mosaic：每個 layer 可設方塊大小。
-- 驗收：SNES color math 的每種組合、淡入淡出、半透明水面；翻譯比對。
-
-做法：
-
-- 每個指令可加 `screen`（`main` / `sub` / `both`）、`math`（參與混色）、`mosaic`（1–16）。
-- `stage.composite({ math, brightness, bits })` 設定整幀：`math` 是 add / subtract、可減半，對象是 sub screen 或固定色（`fixedLines` 可逐行），`background: true` 讓背景也參與；`brightness` 0–15，可逐行；`bits: 5` 用 SNES 的精度計算（取每個 channel 的高 5 位元，算完再照 SNES 的方式展開），所以 Phase 13 的翻譯可以逐 pixel 相同。
-- SNES 的細節照做：sub screen 沒東西的地方用固定色，而且那裡不減半；亮度 0 是全黑；混色在亮度之前。
-- 「整組半透明」不另做合成組：把那幾層畫進另一個 Stage，再用 `stage.output` 加 alpha 畫上來（Phase 7 已有）。
-- 實作：每個指令畫的時候在一張 per-pixel 標記表記下「最前面的 pixel 要不要混色」；sub screen 另畫一張，附覆蓋表；mosaic 先畫進暫存再按方塊取樣。不用這些功能時，軟體速度不變（比較頁 4,000 sprites 42.6 ms，之前 40.8 ms，在誤差內）。
-- WebGL：用到這些的幀改用軟體畫再交給 GPU 顯示（和 Phase 9 的 `paletteLines` 一樣）。亮度和 mosaic 之後可以移到 GPU，屬於效能優化，不影響結果。
-
-### Phase 12：遮罩（1–2 週）——已完成，測試在 `tests/synthetic/render2d-windows.test.mjs`
-
-- 每一行最多兩段水平範圍，用 OR / AND / XOR / XNOR 組合，決定哪些 layer 顯示、哪些地方做混色。範圍可以逐行改（Phase 9）。
-- 對應 SNES 的 window 1 / 2 和 `window.main`、`window.sub`、`window.color`。一般遊戲可以拿來做聚光燈、圓形轉場、分割畫面。
-- 驗收：SNES window 翻譯比對；聚光燈範例。
-
-做法：
-
-- `stage.windowSpans(w1, w2)`：兩個欄範圍（left..right，含兩端，left > right 是空的），固定或每行一個（SNES 的 HDMA 視窗）。
-- 指令的 `window: { w1, w2, logic }`：`inside` 是範圍內、`outside` 是範圍外，兩個都用時以 or / and / xor / xnor 合併；被蓋住的地方不畫。SNES「某層只在 main screen 上被視窗遮」由翻譯層把指令分成 main 和 sub 兩個指令表達。
-- `composite({ colorWindow: { w1, w2, logic, clip, prevent } })`：`clip` 讓 main pixel 在混色前變黑，`prevent` 讓那裡不混色，四種模式 never / inside / outside / always，和 SNES 相同。
-- 實作沿用 mosaic 的暫存畫法；用到視窗的幀，GPU 改用軟體畫。
-- 測試：33 種視窗組合逐 pixel 對照參考算式，加上逐行範圍、和 mosaic / 混色 / sub screen 一起用、color window 的每種模式。
-
-### Phase 13：把 NES / SNES 的畫法換到 render2d 上，加上聲音（3–4 週）——已完成，測試在 `tests/synthetic/render2d-nes.test.mjs`、`render2d-snes.test.mjs`、`render2d-sound.test.mjs`
-
-- `NesConsole.drawTo(stage)` / `SnesConsole.drawTo(stage)`：把 PPU 狀態翻譯成 Stage 指令。CHR 和 VRAM 改變時才更新對應的 `IndexedImage`（用現有的 revision 計數）。
-- 兩個現有遊戲加一個選項，改用新路徑畫，跑完全部 tape 和 golden。
-- 聲音：`VirtualApu` 和 `VirtualSnesAudio` 抽成不依附 console 的聲音模組，render2d 的遊戲也能用。多個效果音同時播放要配合 `PLAN-limits.md` 的 N11 / S11 一起做。
-- 驗收：上面「驗收方式」的全部項目。通過之後再決定：`PpuRenderer` / `SnesRenderer` 是保留當對照組，還是移除。
-
-做法和結果：
-
-- `NesConsole.drawTo(stage)` / `SnesConsole.drawTo(stage)`（`NesStage.ts` / `SnesStage.ts`）把 PPU 狀態翻譯成 Stage 指令。`nes`、`snes` 因此依賴 `render2d`（render2d 不依賴它們，所以分層是 core → render2d → console；`clean-source` 測試的允許清單同步更新）。
-- NES：背景是一個整張捲動平面的 tilemap，捲動分割變成 `lineScrollX` / `Y`，左 8 pixel 遮罩變成 clip；sprite 由翻譯層逐行挑選（每行上限、低 OAM 編號優先、背景後的 sprite 也會擋住後面的 sprite），畫成兩張 indexed 圖（背景前 / 背景後）。sprite-0 hit 在挑選 sprite 時一起算：拿 tilemap 畫的同一份 tile 和捲動判斷背景是否不透明，規則和 `PpuRenderer` 相同（`stageDraw.sprite0Hit`；`NesConsole.sprite0Hit` 回報最後畫的那條路）。
-- SNES：每個 BG 一個 tilemap（16×16 tile 拆成四格，優先權位元用 `frontLayer`），Mode 7 用 affine tilemap；sprite 依優先權和「色盤 4–7 才參與混色」分成最多 8 張圖；main / sub screen、color math（5 位元）、固定色、亮度、force blank、mosaic、window、color window 都用 Phase 11–12 的選項；HDMA 每一種目標都翻成逐行資料，main / sub 的逐行改變把指令切成幾段列（clip）。
-- sprite 的挑選規則從 `PpuRenderer` / `SnesRenderer` 抽成共用函式（`nesSpriteLine` / `snesSpriteLine`），兩條路用同一份，不會分岔。
-- 比對測試：NES 30 個隨機狀態（五種 mirroring、捲動分割、8×16、上限、左邊遮罩、寬畫面），SNES 50 個隨機狀態（mode 0/1/3/7、大 tile、各種 map 大小、HDMA 每種目標、color math、亮度、mosaic、window、寬和高的畫面），全部逐 pixel 相同，丟掉的 sprite 數也相同。
-- 遊戲：`useNesRender2d` / `useSnesRender2d` 讓 `render()` 改經過 Stage。翻譯層放在獨立入口 `@rosie-engine/nes/render2d`、`@rosie-engine/snes/render2d`，主入口不 import render2d，所以只用舊 renderer 的遊戲不會打包 render2d（之前直接放在 console 裡時，lumen-spire 從 92 KB 變 141 KB，saltwind-saga 從 163 KB 變 214 KB；分開後回到 92 / 163 KB，`clean-source` 測試會檢查）。host 不再提供 `?render2d`，因為那會把 render2d 打包回去。`golden-render2d.test.mjs` 用同一份 golden 跑全部 tape：lumen-spire 16,000 幀、saltwind-saga 6,000 幀，全部相同。速度：每幀多約 0.45–0.5 ms（Node，含模擬）。
-
-後來 NES 翻譯改成「有變才重算」（參考一款 NES 風格遊戲自己的 Canvas 畫法）：背景每個 nametable 頁解碼成一張圖快取起來，只有頁的內容、CHR 或背景 pattern table 變了才重算，每段捲動區只下幾個圖片指令；sprite 在沒有單行超量、也沒有「背景後的 sprite 擋住前面的 sprite」時，每個 sprite 一個 8×8 圖片指令。逐行捲動效果（超過 16 段）和上述 sprite 特例仍走原本的 tilemap 與逐行挑選，畫面一樣逐 pixel 相同。lumen-spire 的實際畫面上，`useNesRender2d` 每幀從 840 µs 降到 230 µs，比 `PpuRenderer` 的 290 µs 還快（Node，只算 `render()`）。StageGl 在畫面沒變時不再上傳任何貼圖，shader 也在同一個 WebGL context 內共用。
-
-- 已知差異（寫在 `SnesStage.ts`）：mosaic 方塊之內如果 HDMA 改了那一層的捲動、Mode 7 矩陣或 main / sub，結果可能不同。隨機測試避開了這種組合。
-- 聲音：`VirtualApu` / `VirtualSnesAudio` 本來就只依賴 core，不需要 console。新增 `StageOutput(stage, audio)`：render2d 遊戲 present 到它，聲音狀態進 snapshot（倒帶、replay 都對），host 照樣用 `AudioSync.apply(output.audio)` 播。同時播多個效果音仍然要等 `PLAN-limits.md` 的 N11 / S11。`glowmoth-hollow` 還沒有加聲音（需要音效素材）。
-
-### 第二部分的風險
-
-| 風險                                 | 影響                              | 應對                                                                  |
-| ------------------------------------ | --------------------------------- | --------------------------------------------------------------------- |
-| 逐行效果在大畫面上的軟體效能不夠     | 1280×720 加逐行效果可能掉幀       | 每個 Phase 量一次；大畫面走 WebGL，軟體 renderer 負責 golden          |
-| API 變複雜（逐行參數、合成組、遮罩） | render2d 不再「簡單」             | 新能力全部是選填；先用一個 SNES 範例場景試用，再定 API                |
-| 翻譯結果和舊 renderer 有細微差異     | golden 失敗，或為了相同而扭曲 API | 比對測試從 Phase 8 就開始寫，差異一出現就處理；必要時翻譯層多做一點事 |
-| WebGL 的混色和逐行效果難以完全一致   | GPU 畫面和軟體有差                | 照 Phase 6：golden 只跑軟體；比較頁列出差異                           |
-| 硬體狀態和 render2d 各有一份資料     | 記憶體和同步成本                  | 用 revision 計數只更新改過的部分                                      |
-
-## 時程總覽
-
-| Phase | 內容                | 粗估   | 可以延後 |
-| ----- | ------------------- | ------ | -------- |
-| 0     | Spike               | 1 週   |          |
-| 1     | `Stage` 和繪圖指令  | 2–3 週 |          |
-| 2     | 素材流程            | 2 週   |          |
-| 3     | Tilemap 和 camera   | 1–2 週 |          |
-| 4     | 風格規則            | 2 週   |          |
-| 5     | 範例遊戲            | 2–3 週 |          |
-| 6     | WebGL 後端          | 3–4 週 | 是       |
-| 7     | 和其他 output 合用  | 1 週   | 是       |
-| 8     | 索引色圖片和色盤    | 2–3 週 |          |
-| 9     | 逐行參數            | 2–3 週 |          |
-| 10    | 仿射 tilemap        | 2 週   | 是       |
-| 11    | 混色、合成、亮度    | 2–3 週 |          |
-| 12    | 遮罩                | 1–2 週 | 是       |
-| 13    | 換到 render2d、聲音 | 3–4 週 |          |
-
-不含 Phase 6、7 大約 10–13 週（Phase 0–7 已完成）。第二部分（Phase 8–13）大約 12–17 週；Phase 8、9、11 是取代 NES / SNES 的必要條件，10 和 12 只有 SNES 需要。Phase 8–13 也已完成。
-
-## 涉及改動
-
-### 新 package 的登記
-
-和其他 package 一樣：
-
-- 根目錄 `package.json` 的 workspaces、`tsconfig` 的 references。
-- `scripts/api-report.mjs`：新增 `render2d` 的報告，所有模組先放進 `EXPERIMENTAL`。
-- `clean-source` 測試：每個原始檔都要從 `index.ts` 匯出。
-- 測試放在 `tests/synthetic/render2d-*.test.mjs`，只用 package 名稱 import。
-- coverage 門檻照舊（lines 95%、branches 90%、functions 90%）。
-- README 的 package 表格和 CHANGELOG。
-
-### 不會改的東西
-
-- `packages/core`：公開 API 不變。如果 Phase 1 發現需要改，必須是新增的選填欄位。
-- `packages/nes`、`packages/snes`：Phase 0–12 完全不動。Phase 13 才加 `drawTo(stage)`，現有的 renderer 和 API 保留。
-- `games/lumen-spire`、`games/saltwind-saga`：原始碼、tape、golden 不變。
-- `packages/web`：`ConsoleCanvas` 已經能畫任何 `RasterOutput`。只有 Phase 4 會在 `DebugOverlay` 加風格檢查的顯示。
-
-## 主要風險
-
-| 風險                                        | 影響                          | 應對                                                      |
-| ------------------------------------------- | ----------------------------- | --------------------------------------------------------- |
-| 範圍不斷擴大，變成什麼都做的通用 engine     | 做不完，也比不過現有的 engine | 嚴守非目標；新功能先問「沒有它，範例遊戲做不出來嗎？」    |
-| 軟體 renderer 太慢                          | 大解析度只能等 WebGL          | Phase 0 已量：桌機 1280×720 沒問題；手機要在 Phase 1 補量 |
-| PNG 解碼在不同瀏覽器結果不同                | golden 圖片測試跨瀏覽器失敗   | 建置時轉檔，執行時不解碼 PNG                              |
-| `present` 裡的浮點數流進 state              | replay 分岔                   | `present` 的 API 只收整數；lint 規則繼續套在模擬程式碼上  |
-| 風格規則和 PPU 的正統限制，命名和行為不一致 | 使用者混淆                    | 兩份計劃共用一套名稱，檢查報告共用格式                    |
-
-## 待決事項
-
-1. **名稱**：`render2d`、`Stage` 都是工作名稱。
-2. **優先順序**：這份、`PLAN-limits.md`、`PLAN-poly-3d.md` 先做哪一個？`PLAN-limits.md` 的硬體檢查模式和這裡的 Phase 4 可以一起做。
-3. **解析度上限**：已決定 1280×720（`STAGE_MAX_WIDTH` / `STAGE_MAX_HEIGHT`）。手機還沒量。
-4. **`present` 要不要接受浮點數座標**：Phase 1 先只收整數（非整數會丟 RangeError）。只收整數可以保證逐 pixel 一致，但寫起來比較不方便。另一個選項是接受浮點數，在進 renderer 前就取整。
-5. **第二部分要不要做到底**：Phase 13 通過後，`PpuRenderer` / `SnesRenderer` 要保留當對照組，還是移除，讓 render2d 成為唯一的畫法？現況：兩條路逐 pixel 相同；舊 renderer 每幀快約 0.5 ms，而且提供 sprite-0 hit 和 `colors`（BGR555）輸出。**已決定：保留舊 renderer** 當預設和對照組，`renderPath: 'render2d'` 讓遊戲選用。sprite-0 hit 已翻譯到 render2d；`colors`（BGR555）輸出仍只有舊 renderer 有。
-6. **音效**：`render2d` 的遊戲會想同時播多個效果音，這要先做 `PLAN-limits.md` 的 N11 / S11（一般化的音效 command model）。Phase 13 做了 `StageOutput`（一個效果音，和 console 一樣）；多個效果音仍然等 N11 / S11。
+All coordinates and parameters are integers. `present` itself does not affect the state, but
+for the software renderer to match pixel for pixel, its input has to be integers.
+
+### Assets
+
+Decoding PNG in the browser may apply colour management and premultiplied alpha, and different
+browsers are not guaranteed to give the same result. So:
+
+- A build-time script converts PNG into ROSIE's own format (RGBA or indexed colour, plus atlas
+  position data). Games read the converted files in `prepare`, and Node tests can read them
+  directly.
+- The same script is also a good place for style checks, such as "this image uses 5 colours;
+  the NES style allows at most 3 plus transparent". This is the "asset conversion tool" that
+  `PLAN-limits.md` mentions.
+
+### Style rules
+
+Each rule has three levels:
+
+- `off`: ignored.
+- `check`: draws as usual but records the violations, visible in the debug overlay and in tests.
+- `enforce`: the renderer applies the rule itself, for example quantising colours to the palette
+  or not drawing sprites past the per-line limit.
+
+| Rule                 | NES style                  | SNES style                          | Behaviour with `enforce`                                                                                        |
+| -------------------- | -------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `resolution`         | 256×240                    | 256×224 or 256×239                  | The Stage cannot be built with the wrong size; several sizes can be listed, or only the width or height limited |
+| `palette`            | The NES's 64 colours       | BGR555                              | Assets and `tint` are quantised to the palette                                                                  |
+| `colorsPerSprite`    | 3 colours plus transparent | 15 colours plus transparent         | Checked only at build time; images are not changed at run time                                                  |
+| `rotation` / `scale` | Not allowed                | Allowed only on Mode 7 style layers | Angle and scale are ignored                                                                                     |
+| `alpha`              | Not allowed                | Only 50% and additive               | Changed to the nearest allowed value                                                                            |
+| `spritesPerLine`     | 8                          | 32                                  | Extra ones are not drawn; flickering in turn is an option                                                       |
+| `tileSize`           | 8×8                        | 8×8 or 16×16                        | Tilemaps accept only this size                                                                                  |
+| `pixelSnap`          | On                         | On                                  | Coordinates and scrolling snap to whole pixels                                                                  |
+
+Common combinations are presets: `STYLE_FREE` (all off), `STYLE_NES`, `STYLE_SNES`,
+`STYLE_NES_LOOSE` (the NES palette, 240 lines high, any width, no sprite count limits).
+`resolution` can give `width` / `height` (leave one out and that side has no limit) and `sizes`
+(several `[width, height]`); matching any one passes. render2d itself knows no console:
+`STYLE_FREE` stays in render2d, the NES presets and `NES_COLORS` live in
+`@rosie-engine/nes/render2d`, and the SNES ones in `@rosie-engine/snes/render2d` (built from
+constants such as `PPU_WIDTH`, `SCROLL_PLANE_WIDTH` and `SNES_HEIGHT`).
+
+**Hardware limits beyond the picture (done, tested in
+`tests/synthetic/render2d-style-limits.test.mjs`):** developers can start from the free end and
+add limits one at a time, up the ladder
+`STYLE_FREE → STYLE_NES_LOOSE → STYLE_NES → STYLE_NES_STRICT` (the same for SNES).
+
+| Rule               | NES (`STYLE_NES_STRICT`)                | SNES (`STYLE_SNES_STRICT`)             | With enforce                                                                  |
+| ------------------ | --------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------- |
+| `spritesPerFrame`  | 64                                      | 128                                    | Images past the limit are not drawn (earlier ones count first)                |
+| `spriteSizes`      | 8×8, 8×16                               | 8×8, 16×16, 32×32, 64×64, 16×32, 32×64 | Images of other sizes are not drawn                                           |
+| `tileCount`        | 256 kinds of tile per tileset per frame | 1024 kinds                             | Only `check`: which tiles to drop is the game's choice                        |
+| `paletteBlock`     | One palette number shared per 16×16     | Not needed (one per tile)              | Uses the palette of the block's first non-empty cell                          |
+| `backgroundLayers` | 1 map                                   | 4 maps                                 | Extra maps are not drawn; drawing the same map again counts as the same layer |
+| `effects`          | Only `lineScroll` allowed               | All allowed                            | Effects that are not allowed are removed                                      |
+
+The effects `effects` can list: `lineScroll`, `paletteLines`, `lineBackground`, `affine`,
+`colorMath` (including the sub screen), `brightness`, `mosaic`, `window`.
+
+Every frame the NES / SNES translation layer (Phase 13) draws meets its own new STRICT rules:
+this is checked during the random-state comparisons (30 for NES, 40 for SNES), which means
+"what the console can draw, STRICT allows". The other direction is done too:
+`stageToNes(stage)` (`packages/nes/src/StageToNes.ts`, tested in
+`tests/synthetic/stage-to-nes.test.mjs`) turns one render2d frame into `VirtualPpu` state (CHR,
+four nametables, attributes, palette RAM, OAM, scrolling and splits), then draws it with the old
+`PpuRenderer` and compares pixel for pixel. 60 random frames that meet STRICT (background with
+lineScroll, flips, wrapped or unwrapped maps, up to 80 sprites, front and back layers, the left 8
+mask) all convert and give the same pixels; the sprites dropped by the sprite limit are dropped
+the same way too. The exception is the NES's colour line writes (palette, greyscale, emphasis;
+see `PLAN-nes-fidelity.md` F3): they translate into `paletteLines`, which STRICT reports, so such
+a frame is outside STRICT. Line writes to the layers, the left 8 mask and the pattern tables are
+still within STRICT.
+
+Assets from old NES games can be reused as they are: `nesTileset`, `chrTileset`, `tileFrame` and
+`nesPalette` (`packages/nes/src/NesAssets.ts`, tested in `tests/synthetic/nes-assets.test.mjs`)
+turn `setTile` tile rows, CHR bytes and `PaletteSet` into render2d tilesets and a 32-colour
+`Palette`. Backgrounds and sprites drawn with them on a Stage match `PpuRenderer` drawing the
+same data pixel for pixel.
+
+When a frame cannot be converted, the conversion says why. The gaps these reasons found are now
+rules, added to `STYLE_NES_STRICT`:
+
+| Rule                                  | What it governs                                                                     | NES (STRICT)             | With enforce              |
+| ------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ | ------------------------- |
+| `draws`                               | Which kinds of drawing are allowed                                                  | Only `tilemap`, `sprite` | Others are not drawn      |
+| `indexedArt`                          | Images and tilesets must be indexed, with index 0 transparent                       | On                       | Not drawn                 |
+| `tint`                                | Tinting                                                                             | Not allowed              | Not tinted                |
+| `spriteArea`                          | The range of a sprite's top-left corner                                             | x ≥ 0, y ≥ 1             | Not drawn                 |
+| `spriteSizes.oneSize`                 | Only one sprite size per frame                                                      | On                       | Other sizes are not drawn |
+| `tileCount.countEmpty`                | Empty cells count as a kind of tile too                                             | On                       | (check only)              |
+| `frontLayer`, `tileFlip` in `effects` | Tile front and back layers, flips                                                   | Not allowed              | Removed                   |
+| `onePalette`                          | One palette shared by the whole frame                                               | On                       | Check only                |
+| `paletteRanges`                       | The colour numbers tilemaps / sprites may use                                       | 0–15 / 16–31             | Check only                |
+| `scrollPlane`                         | The shown cells must fit in the scroll plane, and block palettes align to the plane | 512×480, 16              | Check only                |
+| `clip`                                | Clip can only be the whole screen or the left 8 masked                              | 0 or 8                   | Check only                |
+
+Colours get no rule of their own: the conversion first applies the frame's palette rule (the
+nearest NES colour, as in the Stage's picture), so any colour works.
+
+**The guarantee:** most of `STYLE_NES_STRICT`'s rules are enforce (fixed automatically); five
+are check only (`tileCount`, `onePalette`, `paletteRanges`, `scrollPlane`, `clip`). As long as
+these five report nothing, the frame always converts to `VirtualPpu`, and `PpuRenderer` draws
+the same pixels. A test checks this with 200 random frames with all kinds of deliberate
+violations (`stage-to-nes.test.mjs`): 171 meet the condition, all convert and match pixel for
+pixel, and 50 of them have no violations at all. The translation layer draws its sprites as a
+whole plane (`sprite: false`), so the sprite rules are guaranteed by `nesSpriteLine` /
+`snesSpriteLine` themselves, not through the style rules.
+
+Rule names follow the `limits` in `PLAN-limits.md` as far as possible, so the "faithful mode"
+and the "style mode" use the same words.
+
+### Using it with the NES / SNES PPU (later)
+
+`Stage` can draw any `RasterOutput` (such as `NesConsole`) in as a layer. For example:
+
+- The game picture is drawn by the NES PPU, and the pause menu and dialogue boxes are drawn on
+  top with `render2d`.
+- The 3D plan's `PolyConsole` can add a 2D HUD the same way.
+
+## Phases
+
+All times are rough estimates, revised after Phase 0.
+
+### Phase 0: Spike (1 week): done, see `spikes/render2d-phase0/RESULTS.md`
+
+- A software renderer prototype: draw N sprites at 640×360 and 1280×720, including rotation,
+  scaling and semi-transparency.
+- Measure the frame time in Node and Chromium, and compare the picture hash chains of 600 frames
+  on both.
+- Output: how large a resolution and how many sprites the software renderer can handle, written
+  in `spikes/render2d-phase0/RESULTS.md`.
+- If 1280×720 does not hold up, the Phase 1 limit is 640×360, and large pictures wait for the
+  WebGL of Phase 6.
+- Result: 1280×720 holds up (4,000 sprites in about 7–8 ms on an M1 Pro), so the suggested
+  Phase 1 limit is 1280×720; phones are not measured yet.
+
+### Phase 1: `Stage` and drawing calls (2–3 weeks): done: `packages/render2d`, tested in `tests/synthetic/render2d.test.mjs`
+
+- `Stage`: implements `RasterOutput` and provides image, rect, line, text, clip and layer.
+- A software renderer with integer arithmetic, pixel for pixel.
+- Tests: golden images for each call, and the right picture after a rewind and a load.
+
+### Phase 2: Asset pipeline (2 weeks): done: `AssetPack`, `buildAssetPack`, `rosie-pack`, `decodePng`, tested in `tests/synthetic/render2d-assets.test.mjs`
+
+How it differs from the original plan:
+
+- **Images are not packed into one atlas.** Each PNG is its own `Image2d`; an "atlas" is just
+  named frames in the asset pack. The software renderer does not care how many images the
+  sources are; packing only helps the GPU, and waits until the WebGL of Phase 6 really needs it.
+- **The PNG decoder is our own plain TypeScript** (inflate included) and does not depend on Node
+  or the browser. So the build tools run anywhere, and there is surely no colour management.
+- **An asset pack is one binary file** (`.r2d`): a JSON header plus pixel data; images with no
+  more than 256 colours are stored as indexed colour.
+
+- A build script: PNG → atlas, bitmap font, tileset.
+- A run-time loading API, used in `prepare`.
+- Build-time style checks (`colorsPerSprite`, `tileSize`), with error messages that name the
+  image and the position.
+
+### Phase 3: Tilemap and camera (1–2 weeks): done, tested in `tests/synthetic/render2d-camera.test.mjs`
+
+How it differs from the original plan:
+
+- **2026-12-15: `Camera2d` has moved to `@rosie-engine/core/world2d`**; render2d keeps its old
+  export. Collision (`moveBox`, `boxesOverlap`) is there too. A physics engine is still a
+  non-goal.
+- **Core's `ScrollCamera` is not used.** It was written for NES games (one screen per section,
+  scrolling only at a pivot, 16-bit wraparound), while general 2D games want a dead zone, smooth
+  follow and world bounds. So `Camera2d` is written separately: plain data, integers, kept in the
+  game state, so it can be snapshotted and replayed like the rest of the state.
+- **Parallax needs no hand-computed scroll for each layer**: after `stage.view(x, y)` the calls
+  use world coordinates, and a tilemap's `parallax` (8.8) sets how much this layer moves with the
+  camera.
+- **A tilemap can repeat along one axis only** (`wrap: 'x'`): parallax backgrounds usually
+  repeat left and right, not up and down.
+- A 4096×2048 tile map draws only the visible part each frame; `tileAt` / `setTile` let `step`
+  do collision and change the map.
+
+- `stage.tilemap`: large maps draw only the visible part.
+- With `ScrollCamera`, parallax scrolling uses a scroll amount for each of several layers.
+
+### Phase 4: Style rules (2 weeks): done, tested in `tests/synthetic/render2d-style.test.mjs`
+
+How it differs from the original plan:
+
+- **Two levels, not three**: a rule left out is `off`; a rule given is `'check'` or
+  `'enforce'`. `checkOnly(STYLE_NES)` turns a whole preset into report only, to see what a style
+  would change.
+- **`colorsPerSprite` is checked only at build time** (`AssetSpec.style` from Phase 2). At run
+  time the images have already been converted, scaled and tinted, so counting colours means
+  little. Semi-transparent pixels inside images are checked at build time too; the run-time
+  `alpha` rule only governs the `alpha` option.
+- **No `pixelSnap`**: coordinates take only integers anyway.
+- **`palette` applies to the whole finished picture**, so blending and `tint` results are
+  quantised too. The nearest colour uses the squared RGB distance, and ties go to the earlier
+  colour in the palette. SNES is `'bgr555'`: 5 bits per channel, expanded back to 8 bits the
+  SNES way.
+- **`spritesPerLine` counts from the frontmost image** (the last drawn counts first, as NES OAM
+  0 is in front). Only the extra lines are not drawn, not the whole image. With `flicker: true`
+  it rotates by the frame from `begin(background, frame)`, so every image gets a turn. Text and
+  images with `sprite: false` do not count.
+- **Report**: `stage.violations` has one entry per rule (`rule`, `count`, `message`, the first
+  position), so tests can assert `[]` directly; `styleReport()` turns it into lines of text for
+  the `extra` of `DebugOverlay` (render2d does not depend on web). This format will later also serve
+  the hardware check mode in `PLAN-limits.md`; once both are done, we decide whether to move
+  it into core.
+- **Mode 7 style layers** (SNES allows rotation only on certain layers) are not done yet;
+  `STYLE_SNES` does not limit rotation and scaling for now.
+
+- The rules and presets in the table above, with the three levels `off` / `check` / `enforce`.
+- A report format for the check results, shown in `DebugOverlay`; tests can also assert "no
+  violations in strict mode".
+- This report uses the same format as the "hardware check mode" in `PLAN-limits.md`.
+
+### Phase 5: Example game (2–3 weeks): done: `games/glowmoth-hollow`
+
+A small original platform game using `STYLE_NES_LOOSE`. A bot plays from the title to the exit
+(about 1,260 frames, dying once) with no style violations in any frame; the golden test records
+the picture hash and events of every frame of two tapes. It uses `Camera2d`, two parallax
+layers, `tileAt` collision, `BitmapFont`, `visible` and `checkOnly(STYLE_NES)` (the debug panel
+shows what the strict NES rules would object to: only the scaled-up title text).
+
+API problems found along the way, left for later:
+
+- **render2d has no sound.** `AudioSync` takes a console's `audio` state, and `Stage` has none,
+  so the example game has no sound. Either render2d gets a sound command state like the
+  consoles', or the sound commands come out of the console as an output of their own. (Phase 13
+  added `StageOutput`.)
+- **`text` cannot scale.** The title has to be drawn letter by letter with `image` and `scale`,
+  working out the offset for "scaling from the centre" by hand. `text` could get `scale`, or
+  `image` an option to scale from the top-left corner.
+- **`tint` gives the exact colour only when the source is pure white (255).** NES white
+  (#FCFCFC) tinted gold is off by a little, and the `palette` rule reports it. The example game
+  switched to a pure white font; the docs should say so clearly, or `tint` should be exact for
+  values other than 255.
+- **Semi-transparent masks leave the palette**, so under `STYLE_NES_LOOSE` they are quantised
+  and reported. The example switched to an opaque backing. This is what the rule is for, but the
+  preset's description could point it out.
+- **The example does not use `AssetPack`**: the art is written as text in content (content
+  cannot import) and turned into `Image2d` in present. That is enough for a small game; asset
+  packs wait for a game with real PNG art to prove them.
+- **Key "presses"**: only `InputMapper` fills `FrameInput.edges`; bots and tests give only
+  `held`, so the game keeps the last frame's keys to detect presses. This is core's design, not a
+  render2d problem, but new games easily trip on it.
+
+- A small original game using `STYLE_NES_LOOSE`, with golden tests and a test where a bot plays
+  to the end.
+- The aim is to prove the API is easy to use, not to make a big game.
+
+### Phase 6: WebGL backend (3–4 weeks, can wait): done: `StageGl`, tested in `tests/synthetic/render2d-gl.test.mjs`, comparison page in `demos/render2d-webgl`
+
+How it was done and the results:
+
+- **In render2d, not web.** `StageGl` uses only the browser's built-in WebGL2 and needs no web
+  package; that way web does not depend on render2d. When there is no GPU, `create` returns null
+  and the game keeps using `ConsoleCanvas`.
+- **Two layers.** `stage.frame()` gives the sorted draw list with the style rules applied
+  (except palette); `planFrame` is a pure function that turns it into GPU operations (images with
+  the same image and the same clip become one instanced draw, rows dropped by `spritesPerLine`
+  are cut into several scissor pieces, lines expand into the same Bresenham pixels as the
+  software). This layer is tested in Node; `StageGl` itself is tested with a fake WebGL2 context
+  that records the calls.
+- **Tilemaps look up in the shader**: the map is stored as an R16UI texture, one full-screen
+  draw per tilemap.
+- **Palette is applied at display time**: the shader finds the nearest colour for each colour,
+  with the same rule as the software (squared distance, ties go to the earlier one). The first
+  idea was a 64-level lookup texture, but the quantising made a few pixels pick the wrong
+  colour, so it compares directly instead.
+- **tint and alpha follow the software's integer steps in the shader**. Compared with the
+  software (M1 Pro, Chrome): translation, flips, tilemap, rect, line, clip and palette are almost
+  exactly the same; the only differences are in the last bit of semi-transparent blending (off
+  by at most 1). Rotated and scaled edges sample a few pixels differently.
+- **Speed**: 1280×720, 4,000 rotated, scaled, semi-transparent sprites plus one tilemap layer:
+  about 40 ms in software, about 3 ms in WebGL (including building the draw list).
+- **Not done**: images are not packed into an atlas (calls with the same image are batched
+  anyway); the style violation report comes only from the software renderer.
+
+- A WebGL version of the same draw list, for large resolutions and many objects.
+- WebGL is not guaranteed pixel for pixel, so golden image tests run only on the software
+  renderer. State hashes and replay are not affected.
+
+### Phase 7: Using it with NES / SNES / poly (1 week, can wait): done: `stage.output`, tested in `tests/synthetic/render2d-output.test.mjs`
+
+- `stage.output(nesConsole, x, y, { layer })`: draws another `RasterOutput` in as a layer.
+
+How it was done:
+
+- **Drawn as an image.** `output` reads the source's `render()` when called, copies it into an
+  `Image2d` the Stage keeps for each source, and then treats it as an ordinary image call. So
+  the image options (layer, scale, alpha, flips, rotation) and the style rules all apply, and
+  neither the software nor the WebGL backend needs a separate way to draw it. Unscaled and
+  opaque, it matches the source pixel for pixel.
+- **Not a sprite by default**: a whole picture should not count towards `spritesPerLine`; give
+  `sprite: true` to count it.
+- **The picture is read at call time**: the source has to present first. Drawing the same source
+  twice in one frame gives the same picture both times.
+- **WebGL**: these images change every frame, so `planFrame` marks them `live`, and `StageGl`
+  uploads them again each frame (the same image only once per frame).
+- **Not done**: poly (3D) has no `RasterOutput` to try yet; core's audio is still managed by each
+  console, and the Stage does no mixing.
+
+## Part two: render2d replaces the NES / SNES drawing, losing no effect
+
+After Phases 0–7, render2d can "look like the NES / SNES", but it cannot yet do several hardware
+tricks: palette swaps, per-line scrolling (the NES's scroll splits, the SNES's HDMA), Mode 7,
+colour math, brightness, mosaic, windows, and sound. For exactly the same effects today, the
+only way is to bring `NesConsole` / `SnesConsole` in as a layer with `stage.output()`.
+
+### Goals
+
+- render2d gains **general** abilities that any 2D game can use, not NES / SNES-only features.
+- The `nes` and `snes` packages keep the "hardware state": VRAM, CHR, nametables, CGRAM, OAM,
+  registers, HDMA and scroll splits, snapshots. Their renderers become "translate the hardware
+  state into Stage calls", drawn by render2d.
+- `Style` rules bring the hardware limits back, and as now each rule can be `check` or
+  `enforce`.
+
+### Acceptance: no effect may be lost
+
+- The tapes and goldens of `games/lumen-spire` and `games/saltwind-saga` stay the same pixel for
+  pixel.
+- New comparison tests: for the same PPU state, the existing `PpuRenderer` / `SnesRenderer` and
+  the "translate into Stage, then draw" path must give the same RGBA. They cover the NES's scroll
+  splits, 8×16 sprites, priority and the per-line sprite limit; and the SNES's modes 0/1/3/7,
+  every HDMA target, colour math, brightness, mosaic and windows.
+- Only the software renderer is compared. WebGL follows the Phase 6 principle and only has to
+  come close.
+- The old renderers stay as the reference until after Phase 13, when we decide whether to remove
+  them.
+
+### Principles
+
+- **Effects are data, not callbacks.** Per-line parameters are arrays kept in the calls, so they
+  can be snapshotted and hashed, and WebGL can upload them as textures.
+- **Integer arithmetic.** As in Phase 1, the same calls draw the same pixels in every engine.
+- **No cost for those who do not use it.** Calls that use no new ability draw the same way and
+  at the same speed as now.
+
+### Phase 8: Indexed images and palettes (2–3 weeks): done, tested in `tests/synthetic/render2d-palette.test.mjs`
+
+- `IndexedImage`: each pixel stores a palette index (8 bits); index 0 can be set transparent.
+- `Palette`: a set of colours that can change every frame in `present`; images and tilemaps look
+  up the palette only when drawn.
+- Image calls gain `palette` and `paletteOffset` (for example the NES's 4 sub-palettes, the
+  SNES's 8 sets of 16 colours).
+- Each tilemap cell gains fields: palette number, horizontal and vertical flip, priority.
+  Priority lets one tilemap draw as two layers, "behind the sprites" and "in front of the
+  sprites".
+- `AssetPack` can store `IndexedImage` (images with 256 colours or fewer are already stored as
+  indices, but are expanded to RGBA when read).
+- WebGL: indexed images are stored as R8 textures and palettes as a one-row texture, looked up in
+  the shader.
+- Style: `colorsPerTile`, `subPalettes` (for example the NES background's 4 sets, each of 3
+  colours plus the shared background colour), checked at run time.
+- Acceptance: examples of palette cycling, recolouring one image and a hurt flash; the NES
+  palette RAM's "0x10 / 0x00 shared" rule can be expressed with Style.
+
+How it was done:
+
+- **Calls keep the colours from when they were added**: `Palette` is copy-on-write, and a call
+  takes a snapshot of the colours at that moment. If the palette changes within a frame, the
+  calls before and after each use their own colours (per-line colour changes later rely on this
+  too).
+- **Per-cell attributes are in `map.attrs`** (another `Uint8Array`), not squeezed into the tile
+  number: the low 4 bits are the palette number, then horizontal flip, vertical flip, front.
+- **`frontLayer` decides front**: given a `frontLayer`, the same map becomes two calls, one
+  drawing the normal cells and one the front cells.
+- **Enforce works like the hardware**: indices past `colorsPerTile` wrap by remainder (as if the
+  extra bits did not exist), and the palette offset rounds down to a whole set and wraps when past
+  the number of sets. RGBA images still have their colour count checked only at build time.
+- **The NES's shared background colour**: index 0 is transparent and shows the Stage's
+  background colour, which is the NES's 0x3F00 / 0x3F10 sharing; no extra rule is needed.
+- WebGL and software are 99.9% the same on the comparison page; the rest differ by 1 only.
+
+### Phase 9: Per-line parameters (2–3 weeks): done, tested in `tests/synthetic/render2d-lines.test.mjs`
+
+- Tilemap calls can give a scroll value for each line (`lineScrollX`, `lineScrollY`, arrays as
+  long as the picture is high).
+- The whole picture or a set of layers can give a background colour, palette colour overrides
+  and brightness for each line.
+- Maps to: the NES's `setScrollSplits`; the SNES HDMA's scrolling, fixed colour, brightness and
+  CGRAM writes.
+- WebGL: each line's parameters are stored as a 1 × height texture.
+- Acceptance: examples of a status bar split, a wavy water surface, a sky gradient and parallax
+  bands, and comparisons with the NES / SNES translation.
+
+How it was done:
+
+- `lineScrollX` / `lineScrollY`: one value per line, added to the tilemap's scroll; copied when
+  the call is added. Any "which world line does this line show" can be expressed with it, so the
+  NES's scroll splits and the SNES's HDMA scrolling are both special cases of it.
+- `paletteLines`: changes a palette colour from a given line down; changes on the same line
+  apply in the order added. They affect only the calls they are given to (the SNES's CGRAM HDMA
+  affects everything, so the translation layer gives the same set to every call).
+- `lineBackground`: one background colour per line (sky gradients, the SNES's fixed colour
+  gradients).
+- Brightness is done together with Phase 11 (it has to support per-line anyway).
+- How the tests accept it: the same picture drawn line by line with "one clip per line, each with
+  its own scroll and colours" must match pixel for pixel.
+- WebGL: per-line scrolling uses a 1×height texture, and the background one rect per line;
+  frames with `paletteLines` are drawn in software instead and handed to the GPU for display
+  (`StageFrame.software`), so they always match, at software speed. Comparison page: per-line
+  scrolling and backgrounds on the GPU differ by 1 only.
+
+### Phase 10: Affine tilemap (Mode 7) (2 weeks): done, tested in `tests/synthetic/render2d-affine.test.mjs`
+
+- Tilemap calls gain a 2×2 matrix, a centre point and a translation; with per-line matrices
+  (from Phase 9) this gives perspective floors.
+- Outside the map: repeat, transparent, or fill with one tile, matching the SNES's three
+  settings.
+- The arithmetic follows the SNES's fixed-point rules, so the translation matches pixel for
+  pixel.
+- Acceptance: racing and map rotation examples; SNES mode 7 translation comparisons.
+
+How it was done:
+
+- `affine: {a, b, c, d, centerX, centerY, outside, flipX, flipY, flipHeight}`, with the matrix
+  in 8.8 fixed point; `affineLines` gives one matrix per line. Scrolling still uses `scrollX` /
+  `scrollY` (`lineScrollX` / `Y` can be added too).
+- The integer steps are exactly the SNES's Mode 7 (products are first truncated to multiples of
+  64), and the tests compare directly with `SnesRenderer`'s Mode 7 output: rotation, scaling,
+  the three outside modes, horizontal / vertical flips, HDMA per-line matrices, pixel for pixel.
+- Style rules: rotating reports `rotation` and scaling reports `scale` (with enforce it draws as
+  if unrotated and unscaled); colour rules check every cell of the whole map (up to 65536
+  cells).
+- WebGL: the same integer arithmetic is written in the tilemap shader, with per-line matrices in
+  a 1×height texture; when values could get too large for 32 bits it draws in software instead.
+  On the comparison page both scenes differ by 1 only.
+- Also fixed: the tilemap shader's samplers all defaulted to unit 0 (samplers of different kinds
+  cannot share a unit, and some drivers make the whole draw fail).
+
+### Phase 11: Blending, compositing, brightness, mosaic (2–3 weeks): done, tested in `tests/synthetic/render2d-composite.test.mjs`
+
+- Blend modes: `normal` (today's alpha), `add`, `subtract`, each with an optional "halve".
+- **Composite groups**: several layers are drawn into one picture first, then blended with
+  another group. This matches the SNES's main screen / sub screen, and lets ordinary games do
+  "a whole group semi-transparent".
+- Overall brightness (levels 0–15, matching the SNES's master brightness) and fixed colour
+  blending.
+- Mosaic: each layer can set a block size.
+- Acceptance: every SNES colour math combination, fades in and out, a semi-transparent water
+  surface; translation comparisons.
+
+How it was done:
+
+- Each call can add `screen` (`main` / `sub` / `both`), `math` (takes part in blending) and
+  `mosaic` (1–16).
+- `stage.composite({ math, brightness, bits })` sets the whole frame: `math` is add / subtract,
+  optionally halved, against the sub screen or a fixed colour (`fixedLines` can vary per line),
+  and `background: true` makes the background take part too; `brightness` is 0–15 and can vary
+  per line; `bits: 5` computes at the SNES's precision (taking the top 5 bits of each channel,
+  then expanding the result the SNES way), so the Phase 13 translation can match pixel for
+  pixel.
+- The SNES details are followed: where the sub screen has nothing, the fixed colour is used, and
+  it is not halved there; brightness 0 is fully black; blending comes before brightness.
+- "A whole group semi-transparent" needs no separate composite group: draw those layers into
+  another Stage and draw it on with `stage.output` and alpha (Phase 7 already has this).
+- Implementation: as each call draws, a per-pixel flag table records "does the frontmost pixel
+  blend"; the sub screen is drawn into a separate picture with a coverage table; mosaic draws
+  into a scratch buffer first and then samples by block. Without these features the software
+  speed is unchanged (comparison page, 4,000 sprites: 42.6 ms, 40.8 ms before, within the noise).
+- WebGL: frames that use these are drawn in software and handed to the GPU for display (like
+  `paletteLines` in Phase 9). Brightness and mosaic can move to the GPU later; that is a speed
+  optimisation and does not change the results.
+
+### Phase 12: Masks (1–2 weeks): done, tested in `tests/synthetic/render2d-windows.test.mjs`
+
+- At most two horizontal spans per line, combined with OR / AND / XOR / XNOR, decide which layers
+  show and where blending happens. The spans can change per line (Phase 9).
+- Matches the SNES's windows 1 / 2 and `window.main`, `window.sub`, `window.color`. Ordinary
+  games can use it for spotlights, circular transitions and split screens.
+- Acceptance: SNES window translation comparisons; a spotlight example.
+
+How it was done:
+
+- `stage.windowSpans(w1, w2)`: two column spans (left..right, both ends included; left > right
+  is empty), fixed or one per line (the SNES's HDMA windows).
+- A call's `window: { w1, w2, logic }`: `inside` is within the span, `outside` is outside it;
+  when both windows are used they combine with or / and / xor / xnor; covered areas are not
+  drawn. The SNES's "a layer is masked by the window only on the main screen" is expressed by the
+  translation layer splitting the call into a main call and a sub call.
+- `composite({ colorWindow: { w1, w2, logic, clip, prevent } })`: `clip` turns main pixels black
+  before blending, `prevent` stops blending there, each with four modes never / inside / outside
+  / always, the same as the SNES.
+- The implementation reuses mosaic's scratch-buffer drawing; frames that use windows are drawn in
+  software instead of on the GPU.
+- Tests: 33 window combinations compared pixel for pixel with a reference formula, plus per-line
+  spans, use together with mosaic / blending / the sub screen, and every colour window mode.
+
+### Phase 13: Move the NES / SNES drawing onto render2d, plus sound (3–4 weeks): done, tested in `tests/synthetic/render2d-nes.test.mjs`, `render2d-snes.test.mjs`, `render2d-sound.test.mjs`
+
+- `NesConsole.drawTo(stage)` / `SnesConsole.drawTo(stage)`: translate the PPU state into Stage
+  calls. The matching `IndexedImage` is updated only when CHR or VRAM changes (using the
+  existing revision counters).
+- The two existing games gain an option to draw through the new path, and run all their tapes
+  and goldens.
+- Sound: `VirtualApu` and `VirtualSnesAudio` become sound modules not tied to a console, so
+  render2d games can use them too. Playing several sound effects at once has to be done together
+  with N11 / S11 in `PLAN-limits.md`.
+- Acceptance: everything under "Acceptance" above. Once it passes, we decide whether
+  `PpuRenderer` / `SnesRenderer` stay as the reference or are removed.
+
+How it was done and the results:
+
+- `NesConsole.drawTo(stage)` / `SnesConsole.drawTo(stage)` (`NesStage.ts` / `SnesStage.ts`)
+  translate the PPU state into Stage calls. `nes` and `snes` therefore depend on `render2d`
+  (render2d does not depend on them, so the layers are core → render2d → console; the allow list
+  in the `clean-source` test is updated to match).
+- NES: the background is one tilemap of the whole scroll plane, scroll splits become
+  `lineScrollX` / `Y`, and the left 8 pixel mask becomes a clip. The translation layer picks the
+  sprites line by line (the per-line limit, lower OAM numbers first, sprites behind the
+  background also hide the sprites behind them) and draws them as two indexed images (in front of
+  / behind the background). Sprite-0 hit is worked out while picking the sprites: the same tiles
+  and scroll the tilemap draws decide whether the background is opaque, with the same rules as
+  `PpuRenderer` (`stageDraw.sprite0Hit`; `NesConsole.sprite0Hit` reports the path that drew
+  last).
+- SNES: one tilemap per BG (16×16 tiles split into four cells, the priority bit through
+  `frontLayer`), Mode 7 through the affine tilemap; sprites are split into up to 8 images by
+  priority and by "only palettes 4–7 take part in blending"; main / sub screen, colour math
+  (5 bits), fixed colour, brightness, force blank, mosaic, windows and the colour window all use
+  the options from Phases 11–12; every HDMA target becomes per-line data, and per-line changes to
+  main / sub cut the calls into several row bands (clip).
+- The sprite picking rules come out of `PpuRenderer` / `SnesRenderer` into shared functions
+  (`nesSpriteLine` / `snesSpriteLine`); both paths use the same code, so they cannot drift apart.
+- Comparison tests: 30 random NES states (five mirrorings, scroll splits, 8×16, the limit, the
+  left mask, wide pictures) and 50 random SNES states (modes 0/1/3/7, large tiles, all map sizes,
+  every HDMA target, colour math, brightness, mosaic, windows, wide and tall pictures), all the
+  same pixel for pixel, with the same number of dropped sprites.
+- Games: `useNesRender2d` / `useSnesRender2d` route `render()` through a Stage. The translation
+  layer lives in its own entry points, `@rosie-engine/nes/render2d` and
+  `@rosie-engine/snes/render2d`; the main entry does not import render2d, so games that use only
+  the old renderers do not bundle render2d (when it sat directly in the consoles, lumen-spire
+  grew from 92 KB to 141 KB and saltwind-saga from 163 KB to 214 KB; split out, they are back to
+  92 / 163 KB, and the `clean-source` test checks this). The host no longer offers `?render2d`,
+  since that would bundle render2d back in. `golden-render2d.test.mjs` runs every tape against
+  the same goldens: lumen-spire 16,000 frames, saltwind-saga 6,000 frames, all the same. Speed:
+  about 0.45–0.5 ms more per frame (Node, simulation included).
+
+Later the NES translation changed to "recompute only on change" (following the Canvas drawing of
+one NES-style game): each nametable page of the background is decoded into a cached image,
+recomputed only when the page's contents, the CHR or the background pattern table change, and
+each scroll band issues only a few image calls; when no line is over the sprite limit and no
+"sprite behind the background hides a sprite in front", sprites are one 8×8 image call each.
+Per-line scroll effects (more than 16 bands) and the sprite special cases above still take the
+old tilemap and line-by-line picking, and the picture still matches pixel for pixel. On
+lumen-spire's real pictures, `useNesRender2d` drops from 840 µs to 230 µs a frame, faster than
+`PpuRenderer`'s 290 µs (Node, `render()` only). StageGl no longer uploads any texture when the
+picture has not changed, and shaders are shared within one WebGL context.
+
+- Known difference (noted in `SnesStage.ts`): if HDMA changes a layer's scroll, the Mode 7
+  matrix or main / sub within a mosaic block, the result may differ. The random tests avoid this
+  combination.
+- Sound: `VirtualApu` / `VirtualSnesAudio` already depend only on core and need no console. New
+  `StageOutput(stage, audio)`: render2d games present to it, the sound state goes into the
+  snapshot (rewind and replay are right), and the host plays it as before with
+  `AudioSync.apply(output.audio)`. Playing several sound effects at once still waits for N11 /
+  S11 in `PLAN-limits.md`. `glowmoth-hollow` has no sound yet (it needs sound effect assets).
+
+### Risks of part two
+
+| Risk                                                                | Impact                                         | Response                                                                                                                                       |
+| ------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Software speed of per-line effects is not enough on large pictures  | 1280×720 with per-line effects may drop frames | Measure once each Phase; large pictures go through WebGL, the software renderer handles the goldens                                            |
+| The API gets complex (per-line parameters, composite groups, masks) | render2d is no longer "simple"                 | All new abilities are optional; try them in one SNES example scene before fixing the API                                                       |
+| The translation differs slightly from the old renderers             | Golden failures, or the API bent to match      | Comparison tests start in Phase 8, and differences are handled as soon as they appear; if needed the translation layer does a little more work |
+| WebGL blending and per-line effects are hard to match exactly       | The GPU picture differs from the software      | As in Phase 6: goldens run only in software; the comparison page lists the differences                                                         |
+| The hardware state and render2d each keep a copy of the data        | Memory and sync costs                          | Revision counters update only the parts that changed                                                                                           |
+
+## Schedule overview
+
+| Phase | Content                           | Estimate  | Can wait |
+| ----- | --------------------------------- | --------- | -------- |
+| 0     | Spike                             | 1 week    |          |
+| 1     | `Stage` and drawing calls         | 2–3 weeks |          |
+| 2     | Asset pipeline                    | 2 weeks   |          |
+| 3     | Tilemap and camera                | 1–2 weeks |          |
+| 4     | Style rules                       | 2 weeks   |          |
+| 5     | Example game                      | 2–3 weeks |          |
+| 6     | WebGL backend                     | 3–4 weeks | Yes      |
+| 7     | Using it with other outputs       | 1 week    | Yes      |
+| 8     | Indexed images and palettes       | 2–3 weeks |          |
+| 9     | Per-line parameters               | 2–3 weeks |          |
+| 10    | Affine tilemap                    | 2 weeks   | Yes      |
+| 11    | Blending, compositing, brightness | 2–3 weeks |          |
+| 12    | Masks                             | 1–2 weeks | Yes      |
+| 13    | Move to render2d, sound           | 3–4 weeks |          |
+
+Without Phases 6 and 7, about 10–13 weeks (Phases 0–7 are done). Part two (Phases 8–13) is about
+12–17 weeks; Phases 8, 9 and 11 are needed to replace the NES / SNES drawing, and 10 and 12 only
+for the SNES. Phases 8–13 are done too.
+
+## Changes involved
+
+### Registering the new package
+
+The same as the other packages:
+
+- The workspaces in the root `package.json`, and the references in `tsconfig`.
+- `scripts/api-report.mjs`: add a report for `render2d`, with every module in `EXPERIMENTAL` at
+  first.
+- The `clean-source` test: every source file must be exported from `index.ts`.
+- Tests go in `tests/synthetic/render2d-*.test.mjs` and import only by package name.
+- The coverage thresholds stay as they are (lines 95%, branches 90%, functions 90%).
+- The README's package table and the CHANGELOG.
+
+### What will not change
+
+- `packages/core`: the public API stays the same. If Phase 1 finds it needs a change, it must be
+  a new optional field.
+- `packages/nes`, `packages/snes`: untouched in Phases 0–12. Only Phase 13 adds `drawTo(stage)`;
+  the existing renderers and API stay.
+- `games/lumen-spire`, `games/saltwind-saga`: source, tapes and goldens unchanged.
+- `packages/web`: `ConsoleCanvas` already draws any `RasterOutput`. Only Phase 4 adds the style
+  check display to `DebugOverlay`.
+
+## Main risks
+
+| Risk                                                                     | Impact                                                  | Response                                                                                               |
+| ------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The scope keeps growing into a do-everything general engine              | Never finished, and still no match for existing engines | Keep strictly to the non-goals; ask of each new feature "can the example game not be made without it?" |
+| The software renderer is too slow                                        | Large resolutions have to wait for WebGL                | Measured in Phase 0: 1280×720 on desktop is fine; phones are to be measured in Phase 1                 |
+| PNG decoding differs between browsers                                    | Golden image tests fail across browsers                 | Convert at build time; never decode PNG at run time                                                    |
+| Floating-point numbers in `present` leak into the state                  | Replays diverge                                         | The `present` API takes only integers; the lint rules still apply to the simulation code               |
+| Style rules and the PPU's faithful limits differ in naming and behaviour | Users are confused                                      | Both plans share one set of names, and the check reports share a format                                |
+
+## Open questions
+
+1. **Names**: `render2d` and `Stage` are both working names.
+2. **Priority**: which comes first, this plan, `PLAN-limits.md` or `PLAN-poly-3d.md`? The
+   hardware check mode in `PLAN-limits.md` and Phase 4 here can be done together.
+3. **Resolution limit**: decided at 1280×720 (`STAGE_MAX_WIDTH` / `STAGE_MAX_HEIGHT`). Phones
+   are not measured yet.
+4. **Should `present` accept floating-point coordinates**: Phase 1 takes only integers for now
+   (non-integers throw a RangeError). Integers only guarantees pixel-for-pixel results, but is
+   less convenient to write. The other option is to accept floats and round them before they
+   reach the renderer.
+5. **Should part two go all the way**: after Phase 13 passes, should `PpuRenderer` /
+   `SnesRenderer` stay as the reference, or be removed so render2d is the only way to draw? As it
+   stands: both paths match pixel for pixel; the old renderers are about 0.5 ms a frame faster,
+   and provide sprite-0 hit and the `colors` (BGR555) output. **Decided: keep the old renderers**
+   as the default and the reference; `renderPath: 'render2d'` lets a game opt in. Sprite-0 hit
+   has been translated to render2d; the `colors` (BGR555) output is still only in the old
+   renderers.
+6. **Sound**: `render2d` games will want to play several sound effects at once, which first
+   needs N11 / S11 in `PLAN-limits.md` (a generalised sound command model). Phase 13 did
+   `StageOutput` (one sound effect, like the consoles); several sound effects still wait for N11
+   / S11.

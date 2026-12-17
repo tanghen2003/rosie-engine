@@ -1,110 +1,140 @@
-# 計劃：可選的硬體限制（limit profile）
+# Plan: optional hardware limits (limit profile)
 
-狀態（2026-12-11）：只有盤點，還沒動程式碼。
+Status (2026-12-11): inventory only; no code has changed yet.
 
-相關計劃：`PLAN-render2d.md`。那份是「一般用途的 2D renderer 加可選的風格規則」，這份是 NES / SNES PPU 的「正統模式」。兩份的限制名稱和檢查報告格式要一致。
+Related plan: `PLAN-render2d.md`. That one is "a general-purpose 2D renderer with optional style
+rules"; this one is the "authentic mode" of the NES / SNES PPU. The two must use the same limit
+names and the same check report format.
 
-## 想法
+## Idea
 
-NES 和 SNES 的硬體限制改成一項一項可以選的開關：
+Turn the NES and SNES hardware limits into switches that can be chosen one at a time:
 
-- 不設定就照硬體，現有的遊戲、tape 和 golden 測試完全不變。
-- 每一項可以單獨放寬，例如「NES，畫面三倍大，其他照舊」。
-- 常用的組合做成 preset，例如 `NES_STRICT`、`NES_WIDE`、`NES_RELAXED`。
-- 放寬過的設定會寫進 snapshot，所以 replay 一定用同一組限制，決定性不受影響。
+- With nothing set, it follows the hardware; the existing games, tapes and golden tests do not
+  change at all.
+- Each limit can be relaxed on its own, for example "NES, a screen three times as large, everything
+  else as is".
+- Common combinations become presets, for example `NES_STRICT`, `NES_WIDE`, `NES_RELAXED`.
+- Relaxed settings are written into the snapshot, so a replay always uses the same set of limits and
+  determinism is not affected.
 
-這個做法現在已經有先例：
+This approach already has precedents:
 
-- 畫面大小：預設是硬體值，`width` / `height` 可以放大，只有和預設不同時才寫進 snapshot。
-- 每行 sprite 上限：`spriteLimit` 可以是 `true`（硬體）、`false`（不限）或一個數字，而且已經在 console 的 snapshot 裡。
+- Screen size: the default is the hardware value, `width` / `height` can make it larger, and they
+  are written into the snapshot only when they differ from the default.
+- Sprites per line: `spriteLimit` can be `true` (hardware), `false` (no limit) or a number, and it
+  is already in the console's snapshot.
 
-## 原則
+## Principles
 
-1. **預設等於硬體。** 不設定任何 limit 的遊戲，snapshot 和 hash 要跟現在一模一樣。
-2. **放寬的值才寫進 snapshot**，而且是選填欄位，舊 snapshot 照樣讀得進來（跟 `width`、`oamXHigh` 的做法一樣）。
-3. **有連動的限制自動跟著走，不另外開關。** 例如畫面變寬，捲動平面和 sprite X 的位數就自動跟著變寬，遊戲不用自己算。
-4. **「硬體檢查」模式**：遊戲照放寬後的限制在跑，同時記下哪裡超出了真正的硬體，例如「第 112 行有 11 個 sprite」「用了 600 個 CHR tile」。這份紀錄顯示在 debug overlay，不影響遊戲狀態。
-5. **格式本身不放寬。** 2bpp tile、BGR555 這類東西是「看起來像 NES/SNES」的來源，放寬就等於換成另一台主機了，不列為開關。
+1. **The default is the hardware.** A game that sets no limit must have exactly the same snapshot
+   and hash as now.
+2. **Only relaxed values are written into the snapshot**, as optional fields, so old snapshots still
+   load (the same way as `width` and `oamXHigh`).
+3. **Linked limits follow automatically, with no switch of their own.** For example, when the screen
+   gets wider, the scroll plane and the sprite X bits widen with it; the game does not have to work
+   them out.
+4. **"Hardware check" mode**: the game runs with the relaxed limits and at the same time records
+   where it goes past the real hardware, for example "line 112 has 11 sprites" or "600 CHR tiles
+   used". The record shows in the debug overlay and does not affect the game state.
+5. **The formats themselves are not relaxed.** Things like 2bpp tiles and BGR555 are where the
+   "looks like an NES/SNES" comes from; relaxing them would mean switching to another console, so
+   they are not switches.
 
-## 欄位說明
+## Columns
 
-- **現狀**：`可選` 表示已經有開關；`寫死` 表示目前是常數。
-- **成本**：
-  - 低：改常數、驗證和測試。
-  - 中：要改記憶體大小或 renderer 的迴圈，snapshot 要多一個選填欄位。
-  - 高：會動到 tile、tilemap 或 OAM 的資料格式，連帶影響 API 和工具。
-- **Snapshot**：放寬之後 snapshot 要怎麼變。
+- **Now**: `optional` means a switch already exists; `fixed` means it is a constant today.
+- **Cost**:
+  - Low: change constants, validation and tests.
+  - Medium: change a memory size or a renderer loop; the snapshot needs one more optional field.
+  - High: touches the data format of tiles, tilemaps or OAM, and with it the API and the tools.
+- **Snapshot**: how the snapshot changes once the limit is relaxed.
 
-## NES 清單
+## NES list
 
-| #   | 限制                      | 硬體值                                  | 程式位置                                                                                      | 現狀                                     | 成本                                                                                                                                      | Snapshot                           |
-| --- | ------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| N1  | 畫面大小                  | 256×240                                 | `VirtualPpu` `PPU_MAX_WIDTH/HEIGHT`                                                           | 可選，最大 640×360                       | 低到中（見〈畫面放大的連動〉）                                                                                                            | 已有 `width` / `height`            |
-| N2  | 每行 sprite 數            | 8                                       | `PpuRenderer` `spriteLimit`                                                                   | 可選，1..64 或不限                       | —                                                                                                                                         | 已在 `NesConsole` snapshot         |
-| N3  | Sprite 總數（OAM）        | 64                                      | `VirtualPpu.oam`（256 bytes）、`oamXHigh/oamYHigh`、renderer 迴圈、`SpriteList` `OAM_SPRITES` | 寫死                                     | 中                                                                                                                                        | `oam` 變長，加選填的 `spriteCount` |
-| N4  | Sprite 座標位數           | X、Y 各 8 bits                          | `VirtualPpu` `oamXHigh` / `oamYHigh`                                                          | 跟 N1 自動連動                           | —                                                                                                                                         | 已有                               |
-| N5  | 捲動平面                  | 512×480（4 個 nametable）               | `VirtualPpu` `SCROLL_PLANE_*`、`TileLayer`                                                    | 跟 N1 自動連動，寬度超過 432 用 1024×480 | 高度超過 360 要再加一級：中                                                                                                               | `vram` 變長                        |
-| N6  | CHR tile 數               | 2 個 pattern table，各 256 個 tile      | `VirtualPpu.chr`（8 KiB）、`control.backgroundTable/spriteTable`                              | 寫死                                     | 高：nametable 一格只有 1 byte，最多指到 256 個 tile。較便宜的做法是模仿 mapper 的 bank 切換：已做，見 `PLAN-nes-fidelity.md` F4（`chr: new ChrBanks({ rom, bankSize })`、`chrBank` line write） | `chr` 變長，加 bank 選擇           |
-| N7  | 調色盤數量                | 背景 4 組、sprite 4 組，每組 3 色加透明 | `NesPaletteRam`（32 entries）、attribute 2 bits                                               | 寫死                                     | 高：attribute 和 sprite 屬性都只有 2 bits 放調色盤編號                                                                                    | `palette` 變長，attribute 格式改變 |
-| N8  | 調色盤顆粒度（attribute） | 16×16 pixel（2×2 tile）一組調色盤       | `TileLayer` attribute table                                                                   | 寫死                                     | 中：可以仿 MMC5 的做法，每個 tile 另存一組調色盤                                                                                          | 加一個選填陣列                     |
-| N9  | Sprite 大小               | 全部 8×8 或全部 8×16                    | `control.spriteHeight`                                                                        | 寫死（硬體行為）                         | 中：改成每個 sprite 自選，要多一個屬性位                                                                                                  | `oam` 格式改變                     |
-| N10 | 系統調色盤                | 64 色                                   | `PaletteSetup`、`NesPaletteRam`（`& 63`）                                                     | 色值由呼叫端提供；索引上限寫死 63        | 中：放寬到 256 色要改索引寬度                                                                                                             | `palette` 值的範圍變大             |
-| N11 | 音效                      | 5 個 channel，同時只有 1 個效果音       | `VirtualApu` `NES_AUDIO_CHANNELS`、`SoundArbiter`                                             | 寫死                                     | 中：允許多個效果音同時播放                                                                                                                | APU snapshot 加欄位                |
-| N12 | VRAM 每幀上傳量           | 受 vblank 時間限制                      | `NesVramQueue` `limit`、`NesChrRam`（每幀一塊）                                               | 不模擬時間；queue 上限可選，預設不限     | 低：加一個以 byte 計的預算                                                                                                                | 不影響（只限制寫入）               |
+| #   | Limit                           | Hardware value                                                       | Code                                                                                             | Now                                                                   | Cost                                                                                                                                                                                                                               | Snapshot                                      |
+| --- | ------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| N1  | Screen size                     | 256×240                                                              | `VirtualPpu` `PPU_MAX_WIDTH/HEIGHT`                                                              | optional, at most 640×360                                             | low to medium (see "What a larger screen pulls along")                                                                                                                                                                             | already has `width` / `height`                |
+| N2  | Sprites per line                | 8                                                                    | `PpuRenderer` `spriteLimit`                                                                      | optional, 1..64 or no limit                                           | —                                                                                                                                                                                                                                  | already in the `NesConsole` snapshot          |
+| N3  | Total sprites (OAM)             | 64                                                                   | `VirtualPpu.oam` (256 bytes), `oamXHigh/oamYHigh`, the renderer loop, `SpriteList` `OAM_SPRITES` | fixed                                                                 | medium                                                                                                                                                                                                                             | `oam` grows, plus an optional `spriteCount`   |
+| N4  | Sprite coordinate bits          | 8 bits each for X and Y                                              | `VirtualPpu` `oamXHigh` / `oamYHigh`                                                             | follows N1 automatically                                              | —                                                                                                                                                                                                                                  | already there                                 |
+| N5  | Scroll plane                    | 512×480 (4 nametables)                                               | `VirtualPpu` `SCROLL_PLANE_*`, `TileLayer`                                                       | follows N1 automatically; 1024×480 for widths over 432                | heights over 360 need one more step: medium                                                                                                                                                                                        | `vram` grows                                  |
+| N6  | CHR tiles                       | 2 pattern tables, 256 tiles each                                     | `VirtualPpu.chr` (8 KiB), `control.backgroundTable/spriteTable`                                  | fixed                                                                 | high: a nametable cell is only 1 byte and points to at most 256 tiles. The cheaper way is to imitate a mapper's bank switching: done, see `PLAN-nes-fidelity.md` F4 (`chr: new ChrBanks({ rom, bankSize })`, `chrBank` line write) | `chr` grows, plus a bank choice               |
+| N7  | Palettes                        | 4 for the background, 4 for sprites, 3 colours plus transparent each | `NesPaletteRam` (32 entries), attribute 2 bits                                                   | fixed                                                                 | high: attributes and sprite attributes have only 2 bits for the palette number                                                                                                                                                     | `palette` grows, the attribute format changes |
+| N8  | Palette granularity (attribute) | one palette per 16×16 pixels (2×2 tiles)                             | `TileLayer` attribute table                                                                      | fixed                                                                 | medium: can follow MMC5 and store a palette per tile                                                                                                                                                                               | one more optional array                       |
+| N9  | Sprite size                     | all 8×8 or all 8×16                                                  | `control.spriteHeight`                                                                           | fixed (hardware behaviour)                                            | medium: letting each sprite choose needs one more attribute bit                                                                                                                                                                    | the `oam` format changes                      |
+| N10 | System palette                  | 64 colours                                                           | `PaletteSetup`, `NesPaletteRam` (`& 63`)                                                         | colour values come from the caller; the index cap of 63 is fixed      | medium: going to 256 colours means a wider index                                                                                                                                                                                   | `palette` values get a larger range           |
+| N11 | Sound                           | 5 channels, only 1 sound effect at a time                            | `VirtualApu` `NES_AUDIO_CHANNELS`, `SoundArbiter`                                                | fixed                                                                 | medium: allow several sound effects at once                                                                                                                                                                                        | the APU snapshot gets a field                 |
+| N12 | VRAM upload per frame           | bound by the vblank time                                             | `NesVramQueue` `limit`, `NesChrRam` (one block per frame)                                        | time is not simulated; the queue cap is optional, no limit by default | low: add a budget counted in bytes                                                                                                                                                                                                 | no effect (it only limits writes)             |
 
-不列為開關的：2bpp tile 格式、nametable 32×30 的排法、palette RAM 的鏡像規則、左 8 pixel clipping（本來就是硬體開關）、mirroring、60/50 Hz 幀率。
+Not switches: the 2bpp tile format, the 32×30 nametable layout, the palette RAM mirroring rules,
+left 8 pixel clipping (already a hardware switch), mirroring, the 60/50 Hz frame rate.
 
-## SNES 清單
+## SNES list
 
-| #   | 限制               | 硬體值                                       | 程式位置                                                            | 現狀                                       | 成本                                           | Snapshot                    |
-| --- | ------------------ | -------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------- | --------------------------- |
-| S1  | 畫面大小           | 256×224                                      | `VirtualSnesPpu` `SNES_MAX_WIDTH/HEIGHT`                            | 可選，最大 640×360                         | 低到中（見〈畫面放大的連動〉）                 | 已有 `width` / `height`     |
-| S2  | 每行 sprite 數     | 32 個、34 個 8 pixel 片段                    | `SnesRenderer` `spriteLimit`                                        | 可選，1..128 或不限                        | —                                              | 已在 `SnesConsole` snapshot |
-| S3  | Sprite 總數（OAM） | 128                                          | `VirtualSnesPpu.oam`（544 bytes 的硬體格式）                        | 寫死                                       | 中：多出來的 sprite 另外存，不改原本 544 bytes | 加選填陣列                  |
-| S4  | Sprite 座標位數    | X 9 bits、Y 8 bits                           | `oamXHigh` / `oamYHigh`                                             | 跟 S1 自動連動（最多 X 11 bits、Y 9 bits） | 更大的畫面要再加位數：低                       | 已有                        |
-| S5  | Sprite 尺寸        | 同時只能用一組大小（6 組可選）               | `OBJ_SIZES`                                                         | 寫死（硬體行為）                           | 中：改成每個 sprite 自選                       | OAM 加欄位                  |
-| S6  | VRAM               | 64 KiB（32,768 words）                       | `VRAM_WORDS`、tilemap 的 tile 編號 10 bits（`SnesTiles` 上限 1023） | 寫死                                       | 高：位址和 tile 編號都要加寬                   | `vram` 變長                 |
-| S7  | CGRAM / 調色盤     | 256 色；4bpp 背景 8 組×16 色                 | `cgram`、tilemap 調色盤 3 bits                                      | 寫死                                       | 高：tilemap 格式改變                           | `cgram` 變長                |
-| S8  | Tilemap 大小       | 最大 64×64 entries                           | `mapSize`（ROSIE 已多一級：128×64）                                 | 部分已放寬                                 | 中：再加更大的 `mapSize`                       | 已有 `mapSize` 欄位         |
-| S9  | Mode 7 平面        | 128×128 tile（1024×1024 pixel）、256 個 tile | `SnesMode7` `MODE7_MAP_SIZE`                                        | 寫死                                       | 中到高：Mode 7 的 VRAM 是交錯排法，要另外存    | 加選填欄位                  |
-| S10 | Window 數量        | 2                                            | `WindowRegs.spans`                                                  | 寫死（硬體行為）                           | 低到中，但很少需要                             | `window` 變長               |
-| S11 | 音效               | 8 個 voice，同時只有 1 個效果音              | `VirtualSnesAudio` `SNES_VOICES`                                    | 寫死                                       | 中：允許多個效果音同時播放                     | audio snapshot 加欄位       |
+| #   | Limit                  | Hardware value                                      | Code                                                                    | Now                                                    | Cost                                                                     | Snapshot                              |
+| --- | ---------------------- | --------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------- |
+| S1  | Screen size            | 256×224                                             | `VirtualSnesPpu` `SNES_MAX_WIDTH/HEIGHT`                                | optional, at most 640×360                              | low to medium (see "What a larger screen pulls along")                   | already has `width` / `height`        |
+| S2  | Sprites per line       | 32 sprites, 34 8-pixel slivers                      | `SnesRenderer` `spriteLimit`                                            | optional, 1..128 or no limit                           | —                                                                        | already in the `SnesConsole` snapshot |
+| S3  | Total sprites (OAM)    | 128                                                 | `VirtualSnesPpu.oam` (the 544-byte hardware format)                     | fixed                                                  | medium: store the extra sprites apart, leaving the 544 bytes as they are | an optional array                     |
+| S4  | Sprite coordinate bits | X 9 bits, Y 8 bits                                  | `oamXHigh` / `oamYHigh`                                                 | follows S1 automatically (at most X 11 bits, Y 9 bits) | a larger screen needs more bits: low                                     | already there                         |
+| S5  | Sprite sizes           | only one pair of sizes at a time (6 to choose from) | `OBJ_SIZES`                                                             | fixed (hardware behaviour)                             | medium: let each sprite choose                                           | OAM gets a field                      |
+| S6  | VRAM                   | 64 KiB (32,768 words)                               | `VRAM_WORDS`, the 10-bit tile number in tilemaps (`SnesTiles` cap 1023) | fixed                                                  | high: both addresses and tile numbers must widen                         | `vram` grows                          |
+| S7  | CGRAM / palettes       | 256 colours; 4bpp backgrounds 8 palettes×16 colours | `cgram`, tilemap palette 3 bits                                         | fixed                                                  | high: the tilemap format changes                                         | `cgram` grows                         |
+| S8  | Tilemap size           | at most 64×64 entries                               | `mapSize` (ROSIE already has one more step: 128×64)                     | partly relaxed                                         | medium: add a larger `mapSize`                                           | already has a `mapSize` field         |
+| S9  | Mode 7 plane           | 128×128 tiles (1024×1024 pixels), 256 tiles         | `SnesMode7` `MODE7_MAP_SIZE`                                            | fixed                                                  | medium to high: Mode 7 VRAM is interleaved and needs separate storage    | an optional field                     |
+| S10 | Windows                | 2                                                   | `WindowRegs.spans`                                                      | fixed (hardware behaviour)                             | low to medium, but rarely needed                                         | `window` grows                        |
+| S11 | Sound                  | 8 voices, only 1 sound effect at a time             | `VirtualSnesAudio` `SNES_VOICES`                                        | fixed                                                  | medium: allow several sound effects at once                              | the audio snapshot gets a field       |
 
-不列為開關的：BGR555 色深、tile 的 planar 格式、各 BG mode 的層數和優先順序、color math 的規則、60/50 Hz 幀率。
+Not switches: BGR555 colour depth, the planar tile format, the layer count and priorities of each BG
+mode, the colour math rules, the 60/50 Hz frame rate.
 
-另外，BG mode 2、4、5、6、offset-per-tile、hi-res、interlace 目前根本沒有做。這些是「還沒實作的功能」，不算限制，不放在這份計劃裡。
+Also, BG modes 2, 4, 5, 6, offset-per-tile, hi-res and interlace are not implemented at all yet.
+Those are "features not built yet", not limits, and are not part of this plan.
 
-HDMA 沒有限制 channel 數（硬體是 8 個），本來就比硬體寬鬆。硬體檢查模式可以把它納入。
+HDMA has no limit on the channel count (the hardware has 8), so it is already looser than the
+hardware. The hardware check mode can cover it.
 
-## 畫面放大的連動
+## What a larger screen pulls along
 
-「NES 畫面三倍大」可以有兩個意思：
+"An NES screen three times as large" can mean two things:
 
-- **內容一樣，顯示放大三倍**：這只是 web 端整數倍放大，不用改 engine。
-- **看到的範圍大三倍，tile 還是 8×8**（例如 768×720）：要一起放寬下面幾項：
-  - N1 畫面大小：上限要拉高到 768×720。
-  - N5 捲動平面：要比畫面大，才有地方預先寫入新進畫面的 tile。768 寬需要 1024 以上的平面，720 高需要 960 以上。
-  - N4 sprite 座標：X 和 Y 都要多一個 bit 以上。
-  - N3 和 N2 sprite 數量：畫面大了九倍，64 個 sprite 會顯得空，每行 8 個也容易閃爍。
-  - N6 CHR tile 數：畫面大了九倍，不同的 tile 也需要更多。
+- **The same content, shown three times larger**: this is only integer scaling on the web side and
+  needs no engine change.
+- **Three times the visible area, tiles still 8×8** (for example 768×720): the following must be
+  relaxed together:
+  - N1 screen size: the cap must rise to 768×720.
+  - N5 scroll plane: it must be larger than the screen, so there is room to write the tiles about to
+    come into view in advance. 768 wide needs a plane of 1024 or more, 720 high needs 960 or more.
+  - N4 sprite coordinates: X and Y each need at least one more bit.
+  - N3 and N2 sprite counts: with nine times the screen, 64 sprites look sparse, and 8 per line
+    flickers easily.
+  - N6 CHR tiles: with nine times the screen, more distinct tiles are needed too.
 
-效能也要考慮：renderer 在 CPU 上逐 pixel 算，768×720 大約是 640×360 的 2.4 倍工作量。進一步之前應該先量測。
+Performance matters as well: the renderer works pixel by pixel on the CPU, and 768×720 is about 2.4
+times the work of 640×360. Measure before going further.
 
-## 建議的第一批
+## Suggested first batch
 
-依「效益高、成本低、不動格式」排序：
+Ordered by "high value, low cost, no format change":
 
-1. **硬體檢查模式**（原則 4）：不改任何行為，先讓人看得到超出硬體的地方。之後每放寬一項，檢查模式就多一項可以報告。
-2. **`limits` 物件和 preset**：把現有的 `width`、`height`、`spriteLimit` 收進同一個物件，舊的選項保留為別名。
-3. **N1 / S1 畫面大小上限調高**：連同 N5、N4、S4 的自動連動，NES 先到 768×720，SNES 先到 1024×512，再量測效能。
-4. **N3 / S3 sprite 總數。**
-5. **N11 / S11 多個效果音同時播放。**
+1. **Hardware check mode** (principle 4): changes no behaviour, but first lets people see where the
+   hardware is exceeded. Each limit relaxed later gives the check mode one more thing to report.
+2. **A `limits` object and presets**: gather the existing `width`, `height` and `spriteLimit` into
+   one object, keeping the old options as aliases.
+3. **Raise the N1 / S1 screen size caps**: with the automatic links of N5, N4 and S4, NES first to
+   768×720 and SNES first to 1024×512, then measure performance.
+4. **N3 / S3 total sprites.**
+5. **N11 / S11 several sound effects at once.**
 
-N6、N7、S6、S7 這幾項會動到 tile 或 tilemap 的格式，等前面幾項做完、確定真的需要，再另外設計。
+N6, N7, S6 and S7 touch the tile or tilemap format. Design them separately once the items above are
+done and they are known to be really needed.
 
-## 待決定
+## Open questions
 
-- 對外的命名：`limits`、`profile` 還是 `hardware`？
-- preset 要哪幾個，各自放寬哪些項目？
-- 硬體檢查的結果要不要也能在測試裡斷言，例如「這個遊戲在 strict 模式下不能有任何超出」？
-- 這些放寬是不是也該適用在 3D 計劃的 profile 上，讓三台主機用同一套命名？
+- The public name: `limits`, `profile` or `hardware`?
+- Which presets, and which items does each relax?
+- Should the hardware check results also be assertable in tests, for example "this game must have no
+  excess in strict mode"?
+- Should these relaxations also apply to the 3D plan's profile, so the three consoles share one set
+  of names?

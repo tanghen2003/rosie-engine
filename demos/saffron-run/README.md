@@ -50,4 +50,4 @@ test/          a bot that finishes both laps; rules and sound; replays checked a
 ```
 
 The demo is plain JavaScript (checked with `// @ts-check`) on the built packages. The plan
-for the quad package is `docs/PLAN-quad.md` (in Traditional Chinese).
+for the quad package is `docs/PLAN-quad.md`.

@@ -1,143 +1,191 @@
-# 計劃：在 NES 硬體限制下玩的小遊戲
+# Plan: a small game played within the NES hardware limits
 
-狀態（2026-12-12）：P0–P5 完成，P5 的上線頁面（GitHub Pages 或 itch.io）未做。README 有遊戲表、黎明動畫和「有模擬／沒模擬」的限制表；`docs/media/firefly-night-*.png` 由 `npm run media` 產生。分支 `nes-limits-demo`。 之後加了：改成 vertical mirroring（plane 30 行），夜晚結束時鏡頭上搬到早晨天空，邊緣出現錯行；面板可模擬電視 overscan。 再加了：four-screen 開關（plane 60 行，同一段搬鏡不會錯）、「look up」開關（隨時上搬）、搬鏡變慢（上 1 px、下 2 px 每幀）、高樹和雲讓捲動看得出來。 又加了：horizontal mirroring 選項（plane 32x60，左右捲動時右邊緣錯，左邊 8 px 被遮罩藏住）。
+Status (2026-12-12): P0–P5 done; P5's live page (GitHub Pages or itch.io) is not done. The README
+has a games table, a dawn animation and an "emulated / not emulated" limits table;
+`docs/media/firefly-night-*.png` is produced by `npm run media`. Branch `nes-limits-demo`. Added
+since: a switch to vertical mirroring (a plane of 30 rows); when the night ends the camera pans up
+to the morning sky, and rows at the edge come out wrong; the panel can emulate TV overscan. Added
+after that: a four-screen switch (a plane of 60 rows, where the same pan has no errors), a "look
+up" switch (pan up at any time), a slower pan (1 px up, 2 px down per frame), and tall trees and
+clouds that make the scrolling visible. Added later still: a horizontal mirroring option (plane
+32x60; scrolling left and right garbles the right edge, and the left 8 px are hidden by the mask).
 
-相關計劃：`PLAN-limits.md`（把限制做成可放寬的開關）。那份是「怎麼放寬」，這份是「讓人在玩的時候看到限制」。這個遊戲只用現有的 engine 功能，盡量不改 engine。
+Related plan: `PLAN-limits.md` (making the limits into switches that can be relaxed). That one is
+"how to relax them"; this one is "let people see the limits while they play". This game uses only
+existing engine features, and changes the engine as little as possible.
 
-## 目的
+## Purpose
 
-做一個**可以玩的**原創小遊戲，在 README 和線上展示一件事：在 ROSIE 上做的 NES 遊戲，會像真機一樣閃爍、掉 sprite、變慢，而且這些都可以開關、量測、replay。
+Make a **playable** original small game that shows one thing in the README and online: an NES game
+made on ROSIE flickers, drops sprites and slows down like the real console, and all of it can be
+switched, measured and replayed.
 
-- 先是遊戲，後是展示。打開頁面就能玩，有分數、有輸贏；限制在玩的過程中自然出現，不用先讀說明。
-- 旁邊有一塊「硬體面板」，可以收起來。打開後能看到數字，也能逐項關掉限制來對照。
-- 現在沒有地方展示這件事：lumen-spire 把 `spriteLimit` 關掉了（`present/console.ts`），只有 saltwind-saga（SNES）開著。
-- 定位照舊：「在真實硬體限制下做新的復古遊戲」，不說「100% 還原」。
-- 畫面、角色、玩法全部原創，不參考任何現有遊戲。
+- Game first, showcase second. Open the page and play: there is a score, a win and a loss; the
+  limits appear naturally during play, with no explanation to read first.
+- Beside it is a "hardware panel" that can be collapsed. Open it to see the numbers, and to switch
+  off the limits one by one for comparison.
+- Nothing shows this now: lumen-spire turns `spriteLimit` off (`present/console.ts`); only
+  saltwind-saga (SNES) has it on.
+- The positioning stays the same: "new retro games made within real hardware limits", not "100%
+  accurate".
+- Graphics, characters and gameplay are all original, and draw on no existing game.
 
-## 遊戲：螢火蟲之夜（暫名）
+## The game: Firefly Night (working title)
 
-單一畫面加輕微橫向捲動的動作小遊戲，一局 2 到 3 分鐘。
+A small action game on a single screen with slight horizontal scrolling; a round lasts 2 to 3
+minutes.
 
-**玩法：**
+**Gameplay:**
 
-- 玩家是提著玻璃罐的小孩（16×16，4 個 sprite），左右走、跳。
-- 螢火蟲從草叢飛出來，碰到就收進罐子。每隻 8×8 或 16×8（1 到 2 個 sprite），沿幾條高度飛行，會群聚。
-- 罐子越滿越亮，照亮的範圍越大（用調色盤切換做）。
-- 干擾：飛蛾會撞掉罐子裡的螢火蟲，被撞到就跑出一群。
-- 一夜分三段（黃昏、深夜、黎明前），每段螢火蟲越來越多。最後一段是「螢火蟲大爆發」，畫面上同時有幾十隻。
-- 分數 = 收集的數量；時間到結算，保留最高分。
+- The player is a child carrying a glass jar (16×16, 4 sprites), who walks left and right and
+  jumps.
+- Fireflies fly out of the grass; touching one puts it in the jar. Each is 8×8 or 16×8 (1 to 2
+  sprites), flies along one of a few heights, and gathers in swarms.
+- The fuller the jar, the brighter it glows and the wider the area it lights (done with palette
+  swaps).
+- Hazard: moths knock fireflies out of the jar; a hit lets a swarm out.
+- The night has three parts (dusk, deep night, before dawn), each with more fireflies than the
+  last. The last part is the "firefly outbreak", with dozens on screen at once.
+- Score = the number collected; when time runs out the round is scored, and the high score is
+  kept.
 
-**為什麼這樣設計：** 越玩越擠，限制會自然出現，而且剛好落在最熱鬧的時候：
+**Why this design:** the screen gets more crowded as play goes on, so the limits appear naturally,
+and right at the busiest moments:
 
-| 遊戲時刻                     | 自然出現的限制                            |
-| ---------------------------- | ----------------------------------------- |
-| 螢火蟲群聚在同一高度         | L1 每線 8 個：有些看不到                  |
-| 大爆發                       | L2 閃爍、L3 OAM 用完、L4 變慢             |
-| 被飛蛾撞，一群螢火蟲同時飛出 | L4 瞬間掉幀（真機上常見的「爆炸時變慢」） |
-| 畫面捲動、分數列不動         | L5 scroll split                           |
-| 收集音效連發                 | L7 效果音互相取代                         |
+| Moment in the game                              | Limit that appears                                                                 |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Fireflies swarm at the same height              | L1 8 per line: some cannot be seen                                                 |
+| The outbreak                                    | L2 flicker, L3 OAM runs out, L4 slowdown                                           |
+| A moth hits, and a swarm of fireflies flies out | L4 a sudden frame drop (the common "slows down in explosions" on the real console) |
+| The screen scrolls, the score bar stays still   | L5 scroll split                                                                    |
+| Collect sounds in quick succession              | L7 sound effects replace each other                                                |
 
-變慢在真機上其實會讓遊戲變簡單，這裡也一樣，面板會標出來，玩家可以自己比較「開著 slowdown」和「關掉」的難度。
+On the real console, slowdown actually makes a game easier, and the same holds here; the panel
+marks it, and players can compare the difficulty with slowdown on and off for themselves.
 
-## 要展示的限制
+## Limits to show
 
-硬體面板上每一項都有一個開關，切換「照硬體」（預設）和「不限制」，旁邊即時顯示數字。
+Each item on the hardware panel has a switch between "as hardware" (the default) and "unlimited",
+with live numbers beside it.
 
-| #   | 限制                  | 硬體行為                                        | 用到的 engine 功能                                              | 面板上看到                                         |
-| --- | --------------------- | ----------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------- |
-| L1  | 每條線 8 個 sprite    | 第 9 個以後不畫                                 | `NesConsole.spriteLimit`、`spritesPerLine`、`SPRITE_LINE_LIMIT` | 畫面旁的長條圖：每條線的 sprite 數，超過 8 標紅    |
-| L2  | OAM 輪轉（閃爍）      | 遊戲每幀換 OAM 順序，讓被丟掉的 sprite 輪流出現 | `buildOam` 的 `reverse`，或遊戲自己的輪轉起點                   | 關掉：固定那幾個消失；打開：全部輪流閃             |
-| L3  | OAM 總數 64           | 第 65 個以後放不進去                            | `SpriteList`（`dropped`）、`buildOam` 的 `capacity`             | 這一幀用了幾個、丟掉幾個                           |
-| L4  | CPU 過載 slowdown     | 主迴圈跑不完就掉一幀，遊戲變慢                  | `CycleBudget`、`estimateWorkload`                               | 每幀 cycles 長條（門檻 29780）、lag 幀數、邏輯 fps |
-| L5  | 分數列和 scroll split | 畫面捲動時，分數列靠 split 固定                 | `VirtualPpu` scroll splits、`sprite0Hit`                        | 關掉 split：分數列跟著捲走                         |
-| L6  | 調色盤和 attribute    | 每 16×16 一組調色盤，每組 3 色加透明            | `TileLayer` attribute、render2d `STYLE_NES_STRICT` 的報告       | 疊一層 16×16 格線                                  |
-| L7  | 效果音搶 channel      | 同時只有一個效果音，會蓋掉音樂的一個 channel    | `SoundArbiter`、`VirtualApu`                                    | channel 狀態：接受、拒絕、取代                     |
+| #   | Limit                        | Hardware behaviour                                                                     | Engine features used                                            | Seen on the panel                                                    |
+| --- | ---------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- |
+| L1  | 8 sprites per line           | the 9th and later are not drawn                                                        | `NesConsole.spriteLimit`, `spritesPerLine`, `SPRITE_LINE_LIMIT` | a bar chart beside the screen: sprites per line, red above 8         |
+| L2  | OAM rotation (flicker)       | the game changes the OAM order each frame, so the dropped sprites take turns to appear | `buildOam`'s `reverse`, or the game's own rotating start        | off: the same few vanish; on: all of them flicker in turn            |
+| L3  | 64 OAM entries in all        | the 65th and later do not fit                                                          | `SpriteList` (`dropped`), `buildOam`'s `capacity`               | how many are used and how many dropped this frame                    |
+| L4  | CPU overload slowdown        | when the main loop cannot finish, a frame is dropped and the game slows down           | `CycleBudget`, `estimateWorkload`                               | a per-frame cycles bar (threshold 29780), lag frame count, logic fps |
+| L5  | Score bar and scroll split   | while the screen scrolls, the score bar is held in place by a split                    | `VirtualPpu` scroll splits, `sprite0Hit`                        | split off: the score bar scrolls away                                |
+| L6  | Palettes and attributes      | one palette per 16×16, each 3 colours plus transparent                                 | `TileLayer` attributes, the render2d `STYLE_NES_STRICT` reports | an overlaid 16×16 grid                                               |
+| L7  | Sound effects take a channel | only one sound effect at a time, and it covers one music channel                       | `SoundArbiter`, `VirtualApu`                                    | channel state: accepted, rejected, replaced                          |
 
-L1 到 L4 是第一版的重點。L5 到 L7 放後面的階段。
+L1 to L4 are the focus of the first version. L5 to L7 come in later phases.
 
-不做：sprite overflow flag、同一條線中間的變化（mid-scanline）、emphasis / greyscale。`PpuRenderer` 本來就沒有模擬，原因見 `PpuRenderer.ts` 開頭。
+Not done: the sprite overflow flag, changes in the middle of a line (mid-scanline), emphasis /
+greyscale. `PpuRenderer` does not emulate them in the first place; the reasons are at the top of
+`PpuRenderer.ts`.
 
-## 決定性
+## Determinism
 
-和其他遊戲一樣用 `GameHarness` 跑：
+It runs with `GameHarness`, like the other games:
 
-- 面板開關的切換是 input（`FrameInput` 的 host 命令），會寫進 tape。replay 時同一幀切換，結果一樣。
-- 會影響遊戲邏輯的只有 L4（lag 幀不跑邏輯），所以 lag 的狀態放在 sim 的 state 裡。L1、L2、L3、L5、L6 只影響畫面，放在 present。
-- `CycleBudget` 是 class，欄位是 private，不能直接放進 snapshot，見〈待決定〉第 1 點。
-- 隨機只用 core 的 seeded 產生器；`DETERMINISM_RULES` 照常檢查。
-- 面板上有 Verify 按鈕：把這一局的 tape 從頭 replay，比對每一幀的 hash。
-- golden tape：一條 bot 玩完整局的 tape，和其他遊戲一樣放在 `test/golden/`。
+- Toggling a panel switch is input (a host command in `FrameInput`) and is written to the tape. On
+  replay it toggles on the same frame, with the same result.
+- Only L4 affects game logic (lag frames run no logic), so the lag state lives in the sim state.
+  L1, L2, L3, L5 and L6 only affect the picture, and live in present.
+- `CycleBudget` is a class with private fields and cannot go into a snapshot directly; see point 1
+  under "To decide".
+- Randomness uses only core's seeded generators; `DETERMINISM_RULES` checks as usual.
+- The panel has a Verify button: it replays this round's tape from the start and compares the hash
+  of every frame.
+- Golden tape: one tape of a bot playing a whole round, in `test/golden/` like the other games.
 
-## 檔案結構
+## File layout
 
-既然是遊戲，就放在 `games/` 下，和其他三個遊戲一樣（資料夾名稱見〈待決定〉第 3 點，下面先用 `firefly-night`）：
+As it is a game, it lives under `games/` like the other three games (for the folder name see point
+3 under "To decide"; `firefly-night` is used below for now):
 
 ```
 games/firefly-night/
   index.html, build.mjs, tsconfig.json
-  src/content/   美術（文字畫）、調色盤、關卡節奏、成本表（純資料，不 import）
-  src/sim/       state、step：玩家、螢火蟲、飛蛾、計分、工作量估算、lag
-  src/present/   console 設定、OAM 組裝（L1–L3）、split（L5）、音效
-  src/host/      頁面、輸入、硬體面板、長條圖、Verify
-  test/          規則、決定性、L1–L4、golden
+  src/content/   art (text pictures), palettes, level pacing, cost table (plain data, no imports)
+  src/sim/       state, step: player, fireflies, moths, scoring, workload estimate, lag
+  src/present/   console setup, OAM assembly (L1–L3), split (L5), sound effects
+  src/host/      page, input, hardware panel, bar charts, Verify
+  test/          rules, determinism, L1–L4, golden
 ```
 
-ESLint 的分層規則照其他遊戲加一份。每個檔案目標 500 行以內，每個函式 60 行以內。
+The ESLint layer rules get a copy, as for the other games. Each file aims for under 500 lines, each
+function under 60.
 
-另外要加：`package.json` 的 `build:firefly` / `golden:firefly`、`tests/run.mjs --games` 的清單、README 的遊戲表、`scripts/demo-media.mjs` 的 bot 錄影。
+Also to add: `build:firefly` / `golden:firefly` in `package.json`, the list in
+`tests/run.mjs --games`, the README games table, and the bot recording in `scripts/demo-media.mjs`.
 
-## 階段
+## Phases
 
-每一階段結束都是能玩的版本。
+Each phase ends with a playable version.
 
-### P0：能玩的核心
+### P0: a playable core
 
-- 資料夾、tsconfig、build、ESLint 分層規則。
-- 玩家、螢火蟲、收集、計分、計時、結算畫面。限制照硬體（`spriteLimit = true`），但還沒有面板。
-- 測試：規則測試；同一條 tape replay 兩次 hash 一樣。
+- Folder, tsconfig, build, ESLint layer rules.
+- Player, fireflies, collecting, scoring, timer, results screen. The limits are as on the hardware
+  (`spriteLimit = true`), but there is no panel yet.
+- Tests: rule tests; replaying the same tape twice gives the same hash.
 
-完成標準：`npm run build:firefly` 產生一個能從頭玩到結算的 HTML；`npm run check:fast` 通過。
+Done when: `npm run build:firefly` produces an HTML page that can be played from the start to the
+results; `npm run check:fast` passes.
 
-### P1：熱鬧起來，加上 sprite 限制面板（L1、L2、L3）
+### P1: busier, with the sprite limit panel (L1, L2, L3)
 
-- 三段夜晚、大爆發、飛蛾。
-- OAM 輪轉閃爍。
-- 硬體面板：三個開關、每線 sprite 長條圖、OAM 用量。
-- 測試：群聚在同一高度時，開限制只畫 8 個；開輪轉時，連續兩幀被丟掉的 sprite 不同。
+- The three parts of the night, the outbreak, moths.
+- OAM rotation flicker.
+- Hardware panel: three switches, a bar chart of sprites per line, OAM usage.
+- Tests: with a swarm at one height, only 8 are drawn with the limit on; with rotation on, the
+  dropped sprites differ on two consecutive frames.
 
-### P2：slowdown（L4）
+### P2: slowdown (L4)
 
-- 成本表放在 `src/content`，調到大爆發和「被撞飛出一群」時明顯變慢，平常不會。這是這個遊戲自己的設定，不代表任何真實遊戲的成本。
-- 面板：每幀 cycles 長條和門檻線、累計 lag 幀、最近一秒的邏輯 fps、slowdown 開關。
-- 測試：大爆發時出現 lag 幀而且 replay 一樣；關掉時一個 lag 幀都沒有。
+- The cost table lives in `src/content`, tuned so the outbreak and "a swarm knocked out" clearly
+  slow down, and ordinary play does not. This is this game's own setting, and does not stand for
+  the cost of any real game.
+- Panel: a per-frame cycles bar and threshold line, total lag frames, logic fps over the last
+  second, a slowdown switch.
+- Tests: lag frames appear during the outbreak and replay the same; with it off there is not a
+  single lag frame.
 
-### P3：分數列和捲動（L5）、音效（L7）
+### P3: score bar and scrolling (L5), sound (L7)
 
-- 場地比畫面寬一點，跟著玩家捲動；分數列用 split 固定。
-- 音樂和效果音，`SoundArbiter` 決定誰能播；面板顯示結果。
+- The field is a little wider than the screen and scrolls with the player; the score bar is held by
+  a split.
+- Music and sound effects; `SoundArbiter` decides who gets to play; the panel shows the result.
 
-### P4：調色盤（L6）和打磨
+### P4: palettes (L6) and polish
 
-- 罐子亮度的調色盤效果、attribute 格線疊層。
-- 標題畫面、最高分、難度調整。
-- golden tape 和 bot。
+- The palette effect for the jar's brightness, an attribute grid overlay.
+- Title screen, high score, difficulty tuning.
+- Golden tape and bot.
 
-### P5：上線
+### P5: release
 
-- README：遊戲表、一張動畫、一段說明「哪些限制有模擬、哪些沒有」。
-- `docs/media/` 更新；GitHub Pages 或 itch.io 的頁面。
+- README: games table, an animation, a passage on "which limits are emulated and which are not".
+- Update `docs/media/`; a GitHub Pages or itch.io page.
 
-## 不會改的東西
+## What does not change
 
-- lumen-spire 的 `spriteLimit = false` 不動：改了會改變它的畫面和 golden tape。
-- `PpuRenderer` / `SnesRenderer` 不動。
-- engine 只在〈待決定〉第 1 點選了加 API 時才改，而且照 CLAUDE.md 的 API 流程（`npm run api`、CHANGELOG）。
+- lumen-spire's `spriteLimit = false` stays: changing it would change its picture and golden tape.
+- `PpuRenderer` / `SnesRenderer` stay as they are.
+- The engine changes only if point 1 under "To decide" chooses to add an API, and then by the API
+  process in CLAUDE.md (`npm run api`, CHANGELOG).
 
-## 待決定
+## To decide
 
-1. **`CycleBudget` 的 snapshot**：
-   - (a) 在 core 加一個純資料的 state（例如 `budget.state()` 和 `CycleBudget.from(state)`）。小的 API 改動，其他遊戲以後也能用。**建議這個**。
-   - (b) 遊戲自己用幾個數字欄位寫一份 lag 邏輯，不改 engine，但等於沒有展示 engine 的 `CycleBudget`。
-2. **L2 的輪轉方式**：`buildOam` 的奇偶反轉（簡單，兩幀一循環），或每幀換起點（閃得比較平均）？建議面板上兩種都能選。
-3. **遊戲名稱和資料夾**：暫名「螢火蟲之夜」/ `firefly-night`。
-4. **要不要也做 SNES 版**（每線 32 個 sprite、34 個片段）？建議等 NES 版上線之後再決定。
+1. **Snapshots of `CycleBudget`**:
+   - (a) Add a plain-data state in core (for example `budget.state()` and
+     `CycleBudget.from(state)`). A small API change, which other games can use later too.
+     **Recommended**.
+   - (b) The game writes its own lag logic with a few number fields, leaving the engine alone, but
+     then it does not show the engine's `CycleBudget` at all.
+2. **How L2 rotates**: `buildOam`'s odd/even reversal (simple, a two-frame cycle), or a new start
+   each frame (flickers more evenly)? Recommended: offer both on the panel.
+3. **Game name and folder**: working title "Firefly Night" / `firefly-night`.
+4. **Whether to make an SNES version too** (32 sprites, 34 slivers per line)? Recommended: decide
+   after the NES version is live.

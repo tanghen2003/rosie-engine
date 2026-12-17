@@ -19,8 +19,8 @@ the test suites.
 ## Design plans
 
 The `PLAN-*.md` files are the working notes each part of the engine was built from: the
-goals, the phases, what was measured and decided, and what was left out. They are written
-in Traditional Chinese and kept as a record; where a plan and the code differ, the code and
+goals, the phases, what was measured and decided, and what was left out. They are kept as a
+record; where a plan and the code differ, the code and
 the package reference above are current.
 
 | Plan                                               | What it planned                                                                   |

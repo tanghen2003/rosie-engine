@@ -1,209 +1,323 @@
-# 計劃：讓 `packages/nes` 更接近 NES
+# Plan: bring `packages/nes` closer to the NES
 
-狀態（2026-12-13）：F1–F5 完成（分支 `nes-fidelity-f1` 到 `f5`，順序 F1、F2、F3、F5、F4）；F5 的播放端用三台主機共用的 `PcmSource`（`NesApuPcm implements PcmSource`，分支 `nes-fidelity-f5c`）；F5c 完成：Firefly Night 的合成音色開關（`PcmStreamSink`）和 `demo-media --wav`。待決定照建議處理：palette 的 line write 不畫黑線；CHR bank 先做任意等大的 bank。F4 的做法：`VirtualPpu.chr` 保持為「目前 map 進來的 8 KiB 視窗」，換 bank 時複製那一塊，所以 renderer 的 hot loop 完全不用改。Bundle（分支 `nes-fidelity-size`）：overflow 改成呼叫 `nesSpriteOverflow(ppu)` 才算，line writes 要 PPU 選項 `lineWrites: NES_LINE_WRITES`，沒用到的遊戲不打包這些程式；`build:game` 97.4 → 94.5 kB（main 92.8）。
+Status (2026-12-13): F1–F5 done (branches `nes-fidelity-f1` to `f5`, in the order F1, F2, F3,
+F5, F4). F5's playback side uses the `PcmSource` shared by all three consoles (`NesApuPcm
+implements PcmSource`, branch `nes-fidelity-f5c`). F5c is done: Firefly Night's synthesised
+sound switch (`PcmStreamSink`) and `demo-media --wav`. The open questions are settled as
+recommended: a palette line write draws no black line; CHR banks start as any equal-sized
+banks. How F4 works: `VirtualPpu.chr` stays "the 8 KiB window mapped in now", and a bank
+switch copies that block in, so the renderer's hot loop does not change at all. Bundle (branch
+`nes-fidelity-size`): overflow is computed only when the game calls `nesSpriteOverflow(ppu)`,
+and line writes need the PPU option `lineWrites: NES_LINE_WRITES`, so games that do not use
+them do not bundle that code; `build:game` 97.4 → 94.5 kB (main 92.8).
 
-相關計劃：`PLAN-limits.md`（可選的硬體限制，預設等於硬體）、`PLAN-nes-limits-demo.md`（Firefly Night，讓人看到限制）、`PLAN-render2d.md`（render2d 的 NES 翻譯要和 `PpuRenderer` 像素相同）。SNES 和 poly 各有一份同類的計劃。
+Related plans: `PLAN-limits.md` (optional hardware limits, the default equal to the hardware),
+`PLAN-nes-limits-demo.md` (Firefly Night, which shows the limits), `PLAN-render2d.md` (render2d's
+NES translation must match `PpuRenderer` pixel for pixel). SNES and poly each have a plan of the
+same kind.
 
-## 背景：現在做到哪裡
+## Background: where things stand
 
-ROSIE 模擬的是主機的「規則和限制」，不是 CPU。`packages/nes` 的現況：
+ROSIE models a console's "rules and limits", not its CPU. The state of `packages/nes`:
 
-| 部分        | 做到的                                                                                                                                                                             | 沒做的                                                                                                      | 粗估     |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------- |
-| 畫面（PPU） | 14-bit 位址空間、mirroring、palette 在 0x3F10 的鏡像、16×16 attribute、每行 8 個 sprite（照 OAM 順序）、OAM Y+1、8×16 sprite、sprite-0 hit、scroll split；`PpuRenderer` 是像素參考 | sprite overflow 旗標（和它的硬體 bug）、color emphasis、greyscale、畫面中途改 register（只有 scroll split） | 85%      |
-| 時序        | `NesFrameClock` 的幀數、`NES_NTSC_CPU_CYCLES_PER_FRAME`、core 的 `CycleBudget`（估計的變慢）                                                                                       | CPU、cycle、mapper / bank                                                                                   | 無       |
-| 聲音（APU） | `VirtualApu`：一首音樂（幀位置）、一個效果音（`SoundArbiter`）、效果音佔用的 channel mask；`AudioSync` 把它送給 `AudioSink`；web 端 `ChipAudioSink` 是 Web Audio 的近似音色        | pulse / triangle / noise / DPCM 的波形合成                                                                  | 指令模型 |
+| Part          | Done                                                                                                                                                                                                                                | Not done                                                                                                                | Rough share   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Picture (PPU) | 14-bit address space, mirroring, the palette mirror at 0x3F10, 16×16 attributes, 8 sprites per line (in OAM order), OAM Y+1, 8×16 sprites, sprite-0 hit, scroll split; `PpuRenderer` is the pixel reference                         | sprite overflow flag (and its hardware bug), colour emphasis, greyscale, register changes mid-frame (only scroll split) | 85%           |
+| Timing        | `NesFrameClock` frame count, `NES_NTSC_CPU_CYCLES_PER_FRAME`, core's `CycleBudget` (estimated slowdown)                                                                                                                             | CPU, cycles, mapper / banks                                                                                             | none          |
+| Sound (APU)   | `VirtualApu`: one music track (frame position), one sound effect (`SoundArbiter`), the channel mask the effect takes; `AudioSync` sends it to an `AudioSink`; on the web, `ChipAudioSink` is a Web Audio approximation of the sound | waveform synthesis for pulse / triangle / noise / DPCM                                                                  | command model |
 
-`PpuRenderer.ts` 開頭寫明：「Not modelled: overflow flag, emphasis/greyscale, mid-scanline changes.」README 的 NES 段落也有同一句。
+The top of `PpuRenderer.ts` says: "Not modelled: overflow flag, emphasis/greyscale, mid-scanline
+changes." The README's NES section has the same sentence.
 
-## 目標與非目標
+## Goals and non-goals
 
-目標：
+Goals:
 
-- 補上上表「沒做的」裡面，**不需要 CPU 模擬也能做對**的部分：overflow 旗標、emphasis / greyscale、每行開頭的 register 變更、CHR bank 切換、APU 波形合成。
-- 每一項都維持 ROSIE 的保證：決定性、snapshot 可存可還原、replay 一樣、可以在 Node 用 hash 測試。
-- 每一項都可以寫成「這條硬體規則，ROSIE 這樣做，這個測試鎖住」，讓 README 的「有模擬／沒模擬」表可以往前推。
+- Fill in the parts of the "Not done" column above that **can be done right without CPU
+  emulation**: the overflow flag, emphasis / greyscale, register changes at the start of each
+  line, CHR bank switching, APU waveform synthesis.
+- Each item keeps ROSIE's guarantees: determinism, snapshots that save and restore, identical
+  replay, testable in Node with hashes.
+- Each item can be written as "this hardware rule, ROSIE does it this way, this test locks it",
+  so the README's "modelled / not modelled" table can move forward.
 
-非目標（詳見〈不做的事〉）：
+Non-goals (see "Out of scope"):
 
-- 6502 CPU 模擬、cycle 精確的 PPU（逐 dot 的 fetch）、PRG bank。
-- 任意 pixel 位置的「畫面中途」變更（mid-scanline），只做到每行開頭。
-- 換掉現有的指令式音效模型。`VirtualApu`、`AudioSync`、`ChipAudioSink` 照舊；合成器是另一種播放端。
+- 6502 CPU emulation, a cycle-accurate PPU (per-dot fetches), PRG banks.
+- "Mid-frame" changes at any pixel position (mid-scanline); only at the start of a line.
+- Replacing the current command-based sound model. `VirtualApu`, `AudioSync` and
+  `ChipAudioSink` stay as they are; the synthesiser is another kind of playback side.
 
-## 原則
+## Principles
 
-1. **預設不變。** 不用新功能的遊戲，`NesConsole` 的 snapshot（和它的 JSON、hash）、golden tape、render2d 的像素測試一個 byte 都不變。做法照 `width` / `oamXHigh` 的先例：新欄位是選填的，只有不是預設值時才寫進 snapshot；舊 snapshot 讀進來等於預設。
-2. **`PpuRenderer` 仍是參考。** 新的畫面規則先做在 `PpuRenderer`，render2d 的 `drawNesTo` 跟著做到像素相同（`render2d-nes` 隨機狀態測試加上新欄位）。`stageToNes` 不會設定新欄位，所以 STRICT 保證不受影響。
-3. **硬體行為是預設，簡化要明說。** 例如 overflow 旗標預設照硬體的 bug；做不到的地方（mid-scanline）寫在模組開頭的 comment 和 README。
-4. **只讀的結果不進 snapshot。** 像 `sprite0Hit`，overflow 旗標是 render 的結果，不是狀態。
-5. **聲音的合成在播放端。** 遊戲狀態仍然只有 `VirtualApu` 的指令狀態；合成器是「指令狀態 → PCM」的純函式，sim 不讀它，所以遊戲 hash 不受影響。
+1. **The default does not change.** For a game that uses none of the new features, `NesConsole`'s
+   snapshot (and its JSON and hash), the golden tapes and render2d's pixel tests do not change
+   by a single byte. The approach follows the precedent of `width` / `oamXHigh`: new fields are
+   optional and are written to the snapshot only when they are not the default; an old snapshot
+   reads in as the default.
+2. **`PpuRenderer` is still the reference.** A new picture rule goes into `PpuRenderer` first,
+   and render2d's `drawNesTo` follows it to the same pixels (the `render2d-nes` random-state
+   test gains the new fields). `stageToNes` does not set the new fields, so the STRICT guarantee
+   is not affected.
+3. **Hardware behaviour is the default; simplifications are stated.** For example, the overflow
+   flag follows the hardware bug by default; what cannot be done (mid-scanline) is written in
+   the module's header comment and in the README.
+4. **Read-only results do not go into the snapshot.** Like `sprite0Hit`, the overflow flag is a
+   result of rendering, not state.
+5. **Sound synthesis is on the playback side.** The game state is still only `VirtualApu`'s
+   command state; the synthesiser is a pure function from "command state → PCM", the sim does
+   not read it, so the game hash is not affected.
 
-## 分期
+## Phases
 
-| 期  | 內容                                                             | 粗估   | 依賴           |
-| --- | ---------------------------------------------------------------- | ------ | -------------- |
-| F1  | Sprite overflow 旗標，含硬體 bug                                 | 1–2 天 | —              |
-| F2  | Greyscale 和 color emphasis（整幀）                              | 2–3 天 | —              |
-| F3  | 每行開頭的 register 變更（`lineWrites`），mid-scanline 不做      | 4–5 天 | F2             |
-| F4  | CHR bank 切換（卡匣設定），可以每行切                            | 1 週   | F3（每行切換） |
-| F5  | 可選的 APU 波形合成（pulse、triangle、noise、DPCM）和 PCM 播放端 | 3 週   | —              |
+| Phase | Content                                                                              | Rough estimate | Depends on              |
+| ----- | ------------------------------------------------------------------------------------ | -------------- | ----------------------- |
+| F1    | Sprite overflow flag, with the hardware bug                                          | 1–2 days       | —                       |
+| F2    | Greyscale and colour emphasis (whole frame)                                          | 2–3 days       | —                       |
+| F3    | Register changes at the start of a line (`lineWrites`), no mid-scanline              | 4–5 days       | F2                      |
+| F4    | CHR bank switching (cartridge setting), switchable per line                          | 1 week         | F3 (per-line switching) |
+| F5    | Optional APU waveform synthesis (pulse, triangle, noise, DPCM) and PCM playback side | 3 weeks        | —                       |
 
-F1–F3 合計約 2 週，畫面從約 85% 到約 95%（剩下的是 cycle 層級的行為）。F5 和畫面無關，可以在 F1 之後平行做。全部約 6–7 週。
+F1–F3 together take about 2 weeks and bring the picture from about 85% to about 95% (what is
+left is cycle-level behaviour). F5 has nothing to do with the picture and can run in parallel
+after F1. All of it is about 6–7 weeks.
 
-### F1：Sprite overflow 旗標（1–2 天）
+### F1: Sprite overflow flag (1–2 days)
 
-**硬體行為。** 每條線評估 sprite 時，找滿 8 個之後，硬體應該只檢查之後每個 sprite 的 Y，但它的實作有 bug：沒找到時同時把 sprite 編號 n 和 byte 位置 m 加一（m 在 0..3 循環），所以接下來讀的「Y」其實是 tile、屬性或 X。結果是旗標有時該亮不亮（false negative），有時不該亮卻亮（false positive）。旗標每幀只會從 0 變 1，到下一幀開始前清掉；畫面關掉（背景和 sprite 都關）時不做評估。
+**Hardware behaviour.** When the hardware evaluates sprites for a line, after it has found 8 it
+should only check the Y of each later sprite, but its implementation has a bug: when a sprite is
+not in range it increments both the sprite number n and the byte position m (m cycles through
+0..3), so the "Y" it reads next is really the tile, the attributes or X. As a result the flag
+sometimes stays off when it should be on (false negative) and sometimes turns on when it should
+not (false positive). The flag only goes from 0 to 1 within a frame and is cleared before the
+next frame starts; with the picture off (background and sprites both off) there is no
+evaluation.
 
-**決定：照硬體的 bug 做，並且同時提供「正確」的版本。** 理由：
+**Decision: follow the hardware bug, and also provide the "correct" version.** Reasons:
 
-- 這是純粹由 OAM 決定的計算，沒有時序，可以做到和硬體一模一樣，成本很小。
-- 「預設等於硬體」是整個 engine 的原則；移植或參考真實遊戲的人需要的是有 bug 的那個。
-- 想要乾淨訊號（「這一幀有沒有掉 sprite」）的遊戲用正確版本；`droppedSprites` 已經有數量，正確版本只是補上第一條線。
+- It is a calculation determined purely by OAM, with no timing, so it can match the hardware
+  exactly at very little cost.
+- "The default equals the hardware" is the principle of the whole engine; people who port or
+  study real games need the buggy one.
+- Games that want a clean signal ("did this frame drop sprites") use the correct version;
+  `droppedSprites` already has the count, and the correct version only adds the first line.
 
-**改什麼。**
+**What changes.**
 
-- 新模組 `NesSpriteEval.ts`：
+- New module `NesSpriteEval.ts`:
   ```ts
   type SpriteOverflowModel = 'hardware' | 'ideal';
-  // 第一條旗標變 1 的畫面線，或 null。純函式，只讀 OAM、control、mask。
+  // The first screen line where the flag goes to 1, or null. Pure; reads only OAM, control, mask.
   function nesSpriteOverflow(
     ppu: VirtualPpu,
     model: SpriteOverflowModel = 'hardware',
   ): number | null;
   ```
-  演算法（hardware）：對每條線，先照 OAM 順序找 8 個在範圍內的 sprite；之後 `m = 0`，每次讀 `oam[n * 4 + m]` 當 Y，在範圍內就設旗標，不在就 `n++`、`m = (m + 1) & 3`。
-- ~~`PpuRenderer.spriteOverflow`、`NesConsole.spriteOverflow`~~：改成遊戲在 render 之後自己呼叫 `nesSpriteOverflow(ppu)`（結果一樣，只看 PPU 狀態），renderer 不算，沒讀旗標的遊戲就不打包這段。
-- 判斷用的永遠是硬體的 8 個，不管 `spriteLimit`：放寬了每行數量，旗標仍然回報「真機上這裡會溢出」，符合 `PLAN-limits.md` 原則 4（硬體檢查）。
-- 大畫面（ROSIE 的擴充）：m = 0 時用 9-bit Y（`oamYHigh`），讀到其他 byte 時只用 8 bits。寫在 comment 裡。
-- 更新 `PpuRenderer.ts` 開頭和 README 的「Not modelled」。
+  Algorithm (hardware): for each line, first find 8 sprites in range in OAM order; then with
+  `m = 0`, read `oam[n * 4 + m]` as Y each time; if it is in range set the flag, if not do
+  `n++`, `m = (m + 1) & 3`.
+- ~~`PpuRenderer.spriteOverflow`, `NesConsole.spriteOverflow`~~: instead the game calls
+  `nesSpriteOverflow(ppu)` itself after rendering (the result is the same, as it only looks at
+  the PPU state); the renderer does not compute it, so games that do not read the flag do not
+  bundle this code.
+- The check always uses the hardware's 8, whatever `spriteLimit` is: with the per-line count
+  relaxed, the flag still reports "on real hardware this would overflow here", in line with
+  principle 4 (hardware check) of `PLAN-limits.md`.
+- Large screens (a ROSIE extension): when m = 0 use the 9-bit Y (`oamYHigh`); when reading
+  other bytes use only 8 bits. This is written in a comment.
+- Update the "Not modelled" line at the top of `PpuRenderer.ts` and in the README.
 
-**預設不變。** 只讀的新屬性，不進 snapshot，不改像素。
+**The default does not change.** A new read-only property, not in the snapshot, no pixel
+changes.
 
-**測試**（`hardware-features.test.mjs` 加一段）：
+**Tests** (a new section in `hardware-features.test.mjs`):
 
-- 9 個 sprite 在同一條線、第 9 個的 Y 正確：兩種 model 都回報那條線。
-- 手工排出的 false negative：第 9 個 sprite 在範圍內，但 bug 讀到的 byte 不在範圍 → hardware 為 null，ideal 有值。
-- false positive：只有 8 個在範圍內，但之後某個 sprite 的 tile byte 剛好落在範圍 → hardware 有值，ideal 為 null。
-- 8×16 模式、畫面全關（null）、只關背景（仍評估）。
-- `PpuRenderer` 和 `drawNesTo` 給的值相同（隨機 OAM 200 組）。
+- 9 sprites on the same line, the 9th with a correct Y: both models report that line.
+- A hand-built false negative: the 9th sprite is in range, but the byte the bug reads is not →
+  hardware gives null, ideal gives a value.
+- False positive: only 8 are in range, but the tile byte of a later sprite happens to fall in
+  range → hardware gives a value, ideal gives null.
+- 8×16 mode, picture fully off (null), only the background off (still evaluated).
+- `PpuRenderer` and `drawNesTo` give the same value (200 sets of random OAM).
 
-### F2：Greyscale 和 color emphasis（2–3 天）
+### F2: Greyscale and colour emphasis (2–3 days)
 
-**硬體行為。** `$2001`（PPUMASK）的 bit 0 是 greyscale：輸出的顏色索引做 `& 0x30`，只剩灰階那一欄。bit 5–7 是 emphasis（NTSC：紅、綠、藍；PAL 的紅綠對調）：有設的 bit 讓其他顏色變暗，影響整個畫面，包括背景色。
+**Hardware behaviour.** Bit 0 of `$2001` (PPUMASK) is greyscale: the output colour index is
+masked with `& 0x30`, leaving only the grey column. Bits 5–7 are emphasis (NTSC: red, green,
+blue; PAL swaps red and green): each set bit darkens the other colours, and it affects the whole
+picture, including the background colour.
 
-**改什麼。**
+**What changes.**
 
-- `PpuMask` 加兩個選填欄位：
+- `PpuMask` gains two optional fields:
   ```ts
   type PpuMask = {
     showBackground: boolean;
     showSprites: boolean;
     backgroundLeft: boolean;
     spritesLeft: boolean;
-    greyscale?: boolean; // 預設 false
-    emphasis?: number; // 0..7，bit 0 紅、bit 1 綠、bit 2 藍（NTSC 的順序），預設 0
+    greyscale?: boolean; // default false
+    emphasis?: number; // 0..7, bit 0 red, bit 1 green, bit 2 blue (NTSC order), default 0
   };
   ```
-- `PpuRenderer`：greyscale 在查 `lut` 之前做 `& 0x30`；`lut` 每幀算一次（F3 之後是 mask 變了才重算，只有 32 項）。`indices` 輸出 greyscale 之後的 6-bit 索引；emphasis 不放進 `indices`（另外一個 3-bit 值，寫在 comment 裡）。
-- 系統調色盤：`NesConsole` 現在要 64 色，改成接受 64 或 512 色。
-  - 512 色：照很多量測過的 `.pal` 檔的排法（8 組 emphasis × 64），完全照表。
-  - 64 色：用整數公式推出其他 7 組：沒被強調的 channel 乘上 `EMPHASIS_ATTENUATION`（例如 `v * 209 >> 8`，約 0.816）。這是近似值，寫明。
-  - 推出來的 512 色表在建構時算一次，不在 render 迴圈裡算。
-- render2d（`NesStageDraw`）：palette 快取的 key 加上 emphasis 和 greyscale；整幀的設定只是換一組顏色。
-- `PaletteSetup` 加一個 `withEmphasis(system64)` 幫手，回傳 512 色。
+- `PpuRenderer`: greyscale applies `& 0x30` before the `lut` lookup; `lut` is computed once per
+  frame (after F3, recomputed only when the mask changes; it has only 32 entries). `indices`
+  outputs the 6-bit index after greyscale; emphasis does not go into `indices` (it is a
+  separate 3-bit value, noted in a comment).
+- System palette: `NesConsole` now takes 64 colours; it changes to accept 64 or 512 colours.
+  - 512 colours: in the layout of many measured `.pal` files (8 emphasis sets × 64), used
+    exactly as given.
+  - 64 colours: the other 7 sets are derived with an integer formula: the channels that are not
+    emphasised are multiplied by `EMPHASIS_ATTENUATION` (for example `v * 209 >> 8`, about
+    0.816). This is an approximation, and says so.
+  - The derived 512-colour table is computed once at construction, not in the render loop.
+- render2d (`NesStageDraw`): the palette cache key gains emphasis and greyscale; a whole-frame
+  setting just swaps in another set of colours.
+- `PaletteSetup` gains a `withEmphasis(system64)` helper that returns 512 colours.
 
-**預設不變。** `VirtualPpu.snapshot()` 的 `mask` 只寫原本四個欄位，`greyscale` / `emphasis` 只有不是預設值時才寫。`restore` 時舊 snapshot 沒有這兩個欄位，要明確設回 false / 0（現在的 `Object.assign` 不會清掉，要改）。
+**The default does not change.** The `mask` in `VirtualPpu.snapshot()` writes only the original
+four fields; `greyscale` / `emphasis` are written only when they are not the default. On
+`restore`, an old snapshot lacks these two fields, so they must be set back to false / 0
+explicitly (the current `Object.assign` does not clear them; this has to change).
 
-**測試：**
+**Tests:**
 
-- 每個 emphasis 值（0..7）乘上 64 色，用一張 512 色的合成調色盤檢查查表正確；64 色推導的公式有固定的數值測試。
-- greyscale：索引 0x16 → 0x10、0x2A → 0x20，背景色也受影響；`indices` 和 RGBA 一致。
-- 新測試：預設 `NesConsole` 的 snapshot JSON 和一個固定的 fnv32 相同（鎖住原則 1，之後每一期都靠它）。
-- `render2d-nes` 隨機狀態測試加上隨機的 greyscale / emphasis，像素相同。
-- 所有 golden tape 不變。
+- Every emphasis value (0..7) times 64 colours: check the lookup against a synthetic 512-colour
+  palette; the 64-colour derivation formula has fixed numeric tests.
+- Greyscale: index 0x16 → 0x10, 0x2A → 0x20, and the background colour is affected too;
+  `indices` and RGBA agree.
+- New test: the snapshot JSON of a default `NesConsole` equals a fixed fnv32 (this locks
+  principle 1; every later phase relies on it).
+- The `render2d-nes` random-state test gains random greyscale / emphasis, same pixels.
+- All golden tapes unchanged.
 
-### F3：每行開頭的 register 變更（4–5 天）
+### F3: Register changes at the start of a line (4–5 days)
 
-**問題。** 真機可以在畫面中途寫 PPU register。現在只有 scroll split（`setScrollSplits`）一種，而且是「從某條線開始」。`PpuRenderer` 寫明 mid-scanline 不做。
+**Problem.** Real hardware can write PPU registers partway down the picture. Today there is only
+one kind, the scroll split (`setScrollSplits`), and it is "from a given line on". `PpuRenderer`
+states that mid-scanline is not done.
 
-**決定：只做「從某條線的開頭開始」，不做線中間的任意 pixel。** 理由：
+**Decision: only "from the start of a given line", not any pixel in the middle of a line.**
+Reasons:
 
-- 真實遊戲的 split 幾乎都是在 HBlank 寫（sprite-0 等待、mapper 的 scanline IRQ），效果從下一條線開始。這和「從某條線開頭」是同一件事，不需要 cycle。
-- 硬體上，X scroll 的寫入本來就要到下一條線的 dot 257 才生效；背景 tile 有兩個 tile 的 fetch 延遲。要在線中間做對，需要逐 dot 的 fetch 模型，等於 cycle 模擬，不符合 ROSIE 的定位。
-- 線中間的寫入在真機上大多是「效果剛好」或「為了穩定而避開」，很少是遊戲設計的一部分。
-- SNES 已經有同樣形狀的 `setHdma`（每條線的 register 寫入，純資料，在 snapshot 裡），NES 照抄形狀，兩台主機的用法一致。
+- The splits in real games are almost all written in HBlank (sprite-0 waits, the mapper's
+  scanline IRQ) and take effect from the next line. That is the same thing as "from the start
+  of a line" and needs no cycles.
+- On the hardware, an X scroll write only takes effect at dot 257 of the next line anyway, and
+  background tiles have a fetch delay of two tiles. Getting the middle of a line right would need
+  a per-dot fetch model, which amounts to cycle emulation and does not fit ROSIE's position.
+- Writes in the middle of a line on real hardware are mostly "effects that happen to work" or
+  "avoided for stability", and rarely part of a game's design.
+- SNES already has `setHdma` with the same shape (per-line register writes, plain data, in the
+  snapshot); NES copies the shape, so both consoles are used the same way.
 
-**改什麼。** 新模組 `PpuLineWrites.ts`（`VirtualPpu.ts` 已經 394 行，不再塞進去）：
+**What changes.** New module `PpuLineWrites.ts` (`VirtualPpu.ts` is already 394 lines, so this
+does not go in there):
 
 ```ts
 type PpuLineWrite =
-  | { line: number; target: 'mask'; mask: Partial<PpuMask> }          // 含 greyscale、emphasis
+  | { line: number; target: 'mask'; mask: Partial<PpuMask> }          // includes greyscale, emphasis
   | { line: number; target: 'control'; backgroundTable?: 0 | 1; spriteTable?: 0 | 1 }
-  | { line: number; target: 'palette'; index: number; value: number }   // 見〈待決定〉
-  | { line: number; target: 'chrBank'; slot: number; bank: number };    // F4 才有
-ppu.setLineWrites(writes: readonly PpuLineWrite[]): void;  // line 1..height-1，不遞減；要 PPU 選項 lineWrites: NES_LINE_WRITES
+  | { line: number; target: 'palette'; index: number; value: number }   // see "Open questions"
+  | { line: number; target: 'chrBank'; slot: number; bank: number };    // only from F4
+ppu.setLineWrites(writes: readonly PpuLineWrite[]): void;  // line 1..height-1, not decreasing; needs the PPU option lineWrites: NES_LINE_WRITES
 ppu.lineWrites: readonly PpuLineWrite[];
-ppu.stateAt(line)  // 那條線生效的 mask / control / palette，給兩個 renderer 共用
+ppu.stateAt(line)  // the mask / control / palette in effect on that line, shared by both renderers
 ```
 
-- Scroll 不放進來：`setScrollSplits` 保留，是 scroll 唯一的入口，避免兩個來源打架。
-- `spriteHeight` 不能每行改（硬體上中途改 8×16 會讓評估和 fetch 不一致，實際上沒有遊戲這樣用）。
-- 寫入在那條線**整條**生效，對背景和 sprite 都一樣。（硬體上 sprite 的 pattern 是在前一條線的 HBlank fetch 的，差一條線；這個差異寫在 comment 裡，`lineWrites` 的語意是「畫面上從這條線開始看到的狀態」。）
-- `PpuRenderer`：每條線開頭套用到這條線為止的寫入；mask / palette 變了才重算 `lut`。迴圈結構不變（per line），不是 per pixel。
-- render2d：`drawNesTo` 已經會把 scroll 分成 band，或對每行效果用一張 tilemap；mask 和 palette 的變化用 render2d 已有的 `paletteLines`；pattern table 的變化當成新的 band。不能用 band 表達的組合，要有逐行的後備路徑，像素一樣。
+- Scroll does not go in here: `setScrollSplits` stays and is the only way to set scroll, so the
+  two sources cannot fight.
+- `spriteHeight` cannot change per line (on the hardware, switching 8×16 partway makes
+  evaluation and fetches disagree, and in practice no game does it).
+- A write takes effect for the **whole** of its line, the same for background and sprites. (On
+  the hardware, sprite patterns are fetched in the previous line's HBlank, one line earlier;
+  this difference is written in a comment. The meaning of `lineWrites` is "the state seen on the
+  screen from this line on".)
+- `PpuRenderer`: at the start of each line it applies the writes up to that line; `lut` is
+  recomputed only when the mask / palette changes. The loop structure does not change (per line,
+  not per pixel).
+- render2d: `drawNesTo` already splits scroll into bands, or uses one tilemap per per-line
+  effect; mask and palette changes use render2d's existing `paletteLines`; a pattern table change
+  becomes a new band. Combinations that bands cannot express need a per-line fallback path with
+  the same pixels.
 
-**預設不變。** snapshot 的 `lineWrites` 只在非空時寫入（`scrollSplits` 是一直寫空陣列，新欄位不學它）。
+**The default does not change.** The snapshot writes `lineWrites` only when it is not empty
+(`scrollSplits` always writes an empty array; the new field does not copy it).
 
-**測試：**
+**Tests:**
 
-- 每種 target 的語意：第 100 行開 greyscale，0..99 行不變、100 行之後變；control 換 pattern table；palette 從某行換色。
-- 驗證：行號遞減、超出範圍、`chrBank` 沒有 F4 設定時都丟 `RangeError`。
-- snapshot / restore 往返相同；舊 snapshot 沒有欄位 = 沒有寫入。
-- `render2d-nes` 隨機狀態加上 0–6 個隨機 line writes，像素相同。
-- Firefly Night 或一個合成場景：狀態列 split 下方切換 pattern table（真實遊戲常見用法）。
+- The meaning of each target: greyscale on from line 100, lines 0..99 unchanged, changed from
+  line 100 on; control switches the pattern table; palette changes a colour from a given line.
+- Validation: decreasing line numbers, out of range, and `chrBank` without the F4 setting all
+  throw `RangeError`.
+- Snapshot / restore round trips are equal; an old snapshot without the field = no writes.
+- The `render2d-nes` random state gains 0–6 random line writes, same pixels.
+- Firefly Night or a synthetic scene: switching the pattern table below a status bar split (a
+  common use in real games).
 
-### F4：CHR bank 切換（1 週）
+### F4: CHR bank switching (1 week)
 
-**和 `PLAN-limits.md` 的關係。** N6（CHR tile 數）在那份計劃裡列為「高成本」，建議的便宜做法就是模仿 mapper 的 bank 切換。這一期就是那個做法。不過它不算「放寬」：
+**Relation to `PLAN-limits.md`.** That plan lists N6 (CHR tile count) as "high cost", and the
+cheap approach it recommends is to imitate a mapper's bank switching. This phase is that
+approach. It does not count as "relaxing", though:
 
-- 預設（不設定）= 沒有 mapper 的卡匣：8 KiB pattern 記憶體，和現在一樣。
-- 開啟 bank 等於「選了一塊卡匣板子」。真實的板子就是這樣做的，所以這是**照硬體**的選項，不是超出硬體。
-- 板子本身的限制（CHR 總量、bank 大小、只能在線與線之間切）才是 limits 意義上的「限制」：用真實板子的值做上限；超出的值算放寬，交給〈硬體檢查〉回報。
+- The default (not set) = a cartridge with no mapper: 8 KiB of pattern memory, as today.
+- Turning banks on is like "choosing a cartridge board". Real boards do exactly this, so it is
+  an option that **follows the hardware**, not one that goes beyond it.
+- The board's own limits (total CHR, bank size, switching only between lines) are what count as
+  "limits" in the limits sense: real boards' values are the ceilings; values beyond them count as
+  relaxing and are reported by the "Hardware checks".
 
-PRG bank 不適用：ROSIE 沒有 CPU，遊戲程式是 JS，沒有「程式 ROM」可以切。
+PRG banks do not apply: ROSIE has no CPU, the game program is JS, and there is no "program ROM"
+to switch.
 
-**改什麼。**
+**What changes.**
 
 ```ts
 new NesConsole(palette, 'vertical', {
-  chr: { rom: Uint8Array, bankSize: 1024 | 2048 | 4096 | 8192 },  // rom 長度是 bankSize 的倍數，最大 256 KiB
+  chr: { rom: Uint8Array, bankSize: 1024 | 2048 | 4096 | 8192 },  // rom length is a multiple of bankSize, at most 256 KiB
 });
 ppu.setChrBank(slot, bank);   // slot 0..(8192 / bankSize - 1)
-ppu.chrBanks: Uint16Array;    // 每個 slot 目前的 bank
+ppu.chrBanks: Uint16Array;    // the current bank of each slot
 ```
 
-- Renderer 不改 hot loop 的形狀：每條線算一個 8 項的 `bankBase`（每 1 KiB 一項），取 tile 資料時 `base = bankBase[addr >> 10] + (addr & 1023)`，每個 tile row 一次，不是每個 pixel。沒有 bank 時 `bankBase` 是恆等，像素和現在一樣。
-- `write()` 到 0x0000–0x1FFF：有 CHR ROM 時丟錯（ROM 是唯讀的），沒有時照舊。
-- 每行切換用 F3 的 `{ target: 'chrBank' }`，對應 MMC3 的 scanline IRQ 換 bank（大型頭像、狀態列用另一組字型）。
-- **Snapshot 不存 ROM 本身。** ROM 是內容（content），不是狀態；snapshot 只存 `chrBanks` 和 ROM 的 fnv32，restore 時 hash 不同就丟錯。這樣 rewind 緩衝區不會因為 128 KiB 的 ROM 而變大。
-- `PpuDebugViews` 的 pattern table 檢視顯示目前 map 進來的 bank。
-- `PLAN-limits.md` 的 N6 改成「見 `PLAN-nes-fidelity.md` F4」。
+- The renderer does not change the shape of its hot loop: each line computes an 8-entry
+  `bankBase` (one entry per 1 KiB), and fetching tile data uses
+  `base = bankBase[addr >> 10] + (addr & 1023)`, once per tile row, not per pixel. With no banks,
+  `bankBase` is the identity and the pixels are the same as today.
+- `write()` to 0x0000–0x1FFF: throws when there is a CHR ROM (ROM is read-only), and works as
+  before when there is not.
+- Per-line switching uses F3's `{ target: 'chrBank' }`, matching MMC3's bank switching on the
+  scanline IRQ (large portraits, a status bar with a different font).
+- **The snapshot does not store the ROM itself.** The ROM is content, not state; the snapshot
+  stores only `chrBanks` and the ROM's fnv32, and restore throws when the hash differs. That way
+  the rewind buffer does not grow because of a 128 KiB ROM.
+- `PpuDebugViews`' pattern table view shows the banks mapped in now.
+- N6 in `PLAN-limits.md` changes to "see `PLAN-nes-fidelity.md` F4".
 
-**預設不變。** 沒有 `chr` 選項就沒有 `chrBanks` 欄位，snapshot 照舊。
+**The default does not change.** Without the `chr` option there is no `chrBanks` field, and the
+snapshot is as before.
 
-**測試：**
+**Tests:**
 
-- 合成 ROM（每個 bank 填不同的 tile），每種 bank 大小切換後 `read()` 和畫面正確。
-- 每行切換：上半一組 tile、下半另一組。
-- snapshot 不含 ROM；ROM hash 不同時 restore 丟錯；舊 snapshot 照讀。
-- `render2d-nes` 隨機狀態加上 bank 設定。
-- `build:game` 的大小（約 92.5 KB）只能增加 1–2 KB 以內。
+- A synthetic ROM (each bank filled with different tiles): for each bank size, `read()` and the
+  picture are correct after switching.
+- Per-line switching: one set of tiles in the top half, another in the bottom half.
+- The snapshot does not contain the ROM; restore throws when the ROM hash differs; old snapshots
+  read as before.
+- The `render2d-nes` random state gains bank settings.
+- The size of `build:game` (about 92.5 KB) may grow by no more than 1–2 KB.
 
-### F5：可選的 APU 波形合成（3 週）
+### F5: Optional APU waveform synthesis (3 weeks)
 
-**定位。** 不換掉指令模型。遊戲照舊呼叫 `apu.playMusic`、`playSfx`；`VirtualApu` 的狀態和 snapshot 一個欄位都不加。新增的是一個播放端：把「指令狀態」變成 PCM，用 2A03 的規則合成。現有的 `ChipAudioSink`（Web Audio 近似音色）保留，遊戲自己選。
+**Position.** It does not replace the command model. Games still call `apu.playMusic` and
+`playSfx`; `VirtualApu`'s state and snapshot gain not a single field. What is added is a
+playback side: it turns the "command state" into PCM, synthesised by the 2A03's rules. The
+existing `ChipAudioSink` (a Web Audio approximation of the sound) stays, and each game chooses.
 
-**資料格式（內容）。** 音樂和效果音是「每幀的 register 寫入」：真實的 NES 音樂 driver 也是每個 NMI（每幀）寫一次 register，所以幀的精度就是硬體的精度。
+**Data format (content).** Music and sound effects are "register writes per frame": real NES
+music drivers also write the registers once per NMI (once per frame), so frame precision is the
+hardware's precision.
 
 ```ts
 type ApuRegisterWrite = {
@@ -215,108 +329,190 @@ type ApuRegisterWrite = {
 type NesApuScore = { frames: number; loop?: number; writes: readonly ApuRegisterWrite[] };
 type NesApuBank = {
   songs: Record<string, NesApuScore>;
-  sfx: Record<string, NesApuScore>; // 只寫它 mask 裡的 channel
-  dmcSamples?: Record<string, Uint8Array>; // 1-bit delta 資料
+  sfx: Record<string, NesApuScore>; // writes only the channels in its mask
+  dmcSamples?: Record<string, Uint8Array>; // 1-bit delta data
 };
 ```
 
-用 channel 名稱和 register 編號，不用位址常數（`packages/` 裡不寫 ROM 風格的位址）。另外提供 `scoreFromNotes()`：把手寫的音符（音高、長度、音量、duty）轉成 register 寫入，音高到 timer period 用整數查表。
+It uses channel names and register numbers, not address constants (no ROM-style addresses in
+`packages/`). There is also `scoreFromNotes()`: it turns hand-written notes (pitch, length,
+volume, duty) into register writes, with pitch to timer period through an integer lookup table.
 
-**合成器（`@rosie-engine/nes/apu`，新的 entry point）。** 拆成幾個小模組，每個都在 500 行以內：
+**The synthesiser (`@rosie-engine/nes/apu`, a new entry point).** Split into a few small
+modules, each under 500 lines:
 
-- `ApuPulse`：timer、8 步 duty 序列、envelope、sweep（含 period < 8 或目標 > 0x7FF 時靜音、pulse 1 的 one's complement 差異）、length counter。
-- `ApuTriangle`：32 步序列、linear counter、length counter。
-- `ApuNoise`：15-bit LFSR（mode 0 用 bit 1、mode 1 用 bit 6）、period 表、envelope。
-- `ApuDmc`：sample 讀取、7-bit delta counter、rate 表、loop；不做 DMA 偷 cycle 和 IRQ。
-- `ApuFrameCounter`：4 步 / 5 步模式的 quarter / half frame 時脈。
-- `ApuMixer`：硬體的非線性混音，用整數查表（`pulse_table` 31 項、`tnd_table` 203 項，預先算好當常數）；可選的 90 Hz / 440 Hz 高通和 14 kHz 低通，用定點係數的一階 IIR。
-- `NesApuSynth`：
+- `ApuPulse`: timer, 8-step duty sequence, envelope, sweep (including the mute when period < 8
+  or the target > 0x7FF, and pulse 1's one's complement difference), length counter.
+- `ApuTriangle`: 32-step sequence, linear counter, length counter.
+- `ApuNoise`: 15-bit LFSR (mode 0 uses bit 1, mode 1 uses bit 6), period table, envelope.
+- `ApuDmc`: sample reading, 7-bit delta counter, rate table, loop; no DMA cycle stealing and no
+  IRQ.
+- `ApuFrameCounter`: the quarter / half frame clocks of the 4-step / 5-step modes.
+- `ApuMixer`: the hardware's non-linear mix, through integer lookup tables (`pulse_table` with 31
+  entries, `tnd_table` with 203 entries, precomputed as constants); optional 90 Hz / 440 Hz
+  high-pass and 14 kHz low-pass filters, as first-order IIRs with fixed-point coefficients.
+- `NesApuSynth`:
   ```ts
   const synth = new NesApuSynth(bank, { sampleRate: 48000, region: 'ntsc' });
-  synth.frame(state: AudioCommandState): Int16Array  // 這一幀的 sample
+  synth.frame(state: AudioCommandState): Int16Array  // this frame's samples
   synth.renderMusic(track, fromFrame, frames, mutedMask): Int16Array
   synth.renderSfx(id, fromFrame, frames): Int16Array
   ```
-  `frame()` 吃的正是 `AudioSync` 用的 `AudioCommandState`（`VirtualApu` 已經符合）。音樂換曲、位置跳動（restore、seek）時，合成器從最近的 keyframe（每 256 幀存一份 channel 狀態）重跑到目標位置，所以 rewind 之後聲音也一樣。
+  `frame()` takes exactly the `AudioCommandState` that `AudioSync` uses (`VirtualApu` already
+  fits it). When the music changes track or the position jumps (restore, seek), the synthesiser
+  reruns from the nearest keyframe (a copy of the channel state every 256 frames) to the target
+  position, so the sound is the same after a rewind too.
 
-**決定性。** 全部用整數：timer 以 CPU cycle 計，每 sample 的 cycle 數用分數累加（NTSC 1789773 Hz / 48000），每幀的 sample 數也用整數累加，不會漂移。不用 `Math.sin` 那類函式；模組放在 `DETERMINISM_RULES` 的 lint 範圍內。同一個 score、同一段幀，在任何機器上 PCM 一模一樣。
+**Determinism.** All integers: timers count in CPU cycles, the cycles per sample accumulate as a
+fraction (NTSC 1789773 Hz / 48000), and the samples per frame also accumulate as integers, so
+nothing drifts. No functions of the `Math.sin` kind; the modules are inside the lint scope of
+`DETERMINISM_RULES`. The same score over the same frames gives exactly the same PCM on any
+machine.
 
-**效果音和 mask。** `VirtualApu.mutedChannels` 的語意不變：效果音佔用的 channel，音樂那邊靜音，效果音的 score 在那幾個 channel 上播。這正是真實 NES 音效 driver 的做法，所以「同時只有一個效果音」的限制（`PLAN-limits.md` N11）照舊成立。
+**Sound effects and the mask.** The meaning of `VirtualApu.mutedChannels` does not change: the
+channels a sound effect takes are muted on the music side, and the effect's score plays on those
+channels. This is exactly what real NES sound drivers do, so the "only one sound effect at a
+time" limit (`PLAN-limits.md` N11) still holds.
 
-**播放端（web）。** `packages/web` 只依賴 core，所以：
+**Playback side (web).** `packages/web` depends only on core, so:
 
-- web 新增 `PcmAudioSink implements AudioSink`，吃一個結構型的 `PcmSource` 介面（`renderMusic`、`renderSfx`，就是上面兩個方法），用 `AudioWorklet`（沒有時退回 `AudioBufferSourceNode` 分段排程）播放。web 不 import nes。
-- 照舊由 `AudioSync` 驅動：秒數換回幀數只在播放端，不影響遊戲狀態。
-- 離線用途（測試、`scripts/demo-media.mjs` 產生有聲音的示範）直接呼叫 `synth.frame()`，逐幀精確。
+- web adds `PcmAudioSink implements AudioSink`, which takes a structural `PcmSource` interface
+  (`renderMusic`, `renderSfx`: the two methods above) and plays through an `AudioWorklet`
+  (falling back to scheduling `AudioBufferSourceNode` chunks when there is none). web does not
+  import nes.
+- It is driven by `AudioSync` as before: converting seconds back to frames happens only on the
+  playback side and does not affect game state.
+- Offline uses (tests, `scripts/demo-media.mjs` producing demos with sound) call
+  `synth.frame()` directly, exact frame by frame.
 
-**預設不變。** 不 import `@rosie-engine/nes/apu` 的遊戲完全沒變，bundle 也沒變（新的 entry point，照 CLAUDE.md 加到 `package.json` `exports`、`clean-source` 的 `entries`、`api-report.mjs` 的 `ENTRIES` 和 `EXPERIMENTAL`）。
+**The default does not change.** Games that do not import `@rosie-engine/nes/apu` do not change
+at all, and neither does their bundle (a new entry point, added as CLAUDE.md says to
+`package.json` `exports`, to `entries` in `clean-source`, and to `ENTRIES` and `EXPERIMENTAL` in
+`api-report.mjs`).
 
-**測試**（新的 `tests/synthetic/nes-apu-synth.test.mjs`，資料全部合成）：
+**Tests** (the new `tests/synthetic/nes-apu-synth.test.mjs`, all data synthetic):
 
-- 每個 channel：pulse 的頻率 = CPU / (16 × (t + 1))，數 sample 的週期；duty 序列；sweep 靜音條件；triangle 的 32 步；noise 兩種 mode 的 LFSR 前 64 個值；DMC 的 delta 上下限（0 和 127 卡住）；length counter 表；envelope 的 loop / constant。
-- frame counter：4 步和 5 步模式的時脈位置。
-- 混音表：幾個已知輸入的整數輸出。
-- **seek 等價**：從 0 播到 N 的尾段 = 從 N−k seek 再播 k 幀，byte 相同（含跨 keyframe）。
-- `mutedChannels`：效果音期間，音樂那幾個 channel 是 0。
-- 每幀 sample 數的總和：60 幀之後誤差為 0。
-- 幾個合成 score 的 PCM fnv32 鎖住（音訊的 golden；跨 Node 版本一樣，因為只有整數）。
-- web：`PcmAudioSink` 用假的 AudioContext 測排程，和 `ChipAudioSink` 的測試一樣。
+- Each channel: pulse frequency = CPU / (16 × (t + 1)), counting the sample period; duty
+  sequences; sweep mute conditions; the triangle's 32 steps; the first 64 LFSR values of both
+  noise modes; the DMC delta limits (stuck at 0 and 127); the length counter table; envelope
+  loop / constant.
+- Frame counter: the clock positions of the 4-step and 5-step modes.
+- Mixer tables: the integer outputs for a few known inputs.
+- **Seek equivalence**: the tail of playing from 0 to N = seeking to N−k and playing k frames,
+  byte for byte (including across keyframes).
+- `mutedChannels`: during a sound effect, those music channels are 0.
+- Total samples per frame: after 60 frames the error is 0.
+- The PCM fnv32 of a few synthetic scores locked (audio goldens; the same across Node versions,
+  since it is integers only).
+- web: `PcmAudioSink` scheduling tested with a fake AudioContext, like the `ChipAudioSink` tests.
 
-**分三塊做：**
+**Done in three parts:**
 
-實作時的調整：
+Changes made during implementation:
 
-- DMC 的資料改成照硬體的 `dmcMemory`（最多 16 KiB 的 sample 記憶體），register 2、3 選起點和長度，不另外用名稱對照表。
-- 時間鎖在 video frame 上：每幀固定 `samplesPerFrame` 個 sample（預設 800，名義 60 fps 時是 48000 Hz），每個 sample 是那一段 CPU cycle 的平均輸出。這樣每個位置的 sample 數固定，seek 和逐幀播放一定對得上。
-- 高通、低通濾波不放在合成器裡：輸出是晶片的原始值（0..32767），由播放端去掉直流（Web Audio 的 BiquadFilter），合成器保持純函式。
-- 音樂和效果音各用一顆晶片，混音後相加；非線性混音只在各自的晶片內，是近似。
-- 播放端改用三台主機共用的 PCM 介面（core 的 `PcmSource`、web 的 `PcmStreamSink`），不另做 `PcmAudioSink`。nes 這邊是 `NesApuPcm`：把 `NesApuSynth` 包成串流（播放游標、整數的 DC blocker），muted channel 的變化從下一幀生效。
+- The DMC data now follows the hardware's `dmcMemory` (up to 16 KiB of sample memory), with
+  registers 2 and 3 choosing the start and length, and no separate name lookup table.
+- Time is locked to the video frame: each frame has a fixed `samplesPerFrame` samples (800 by
+  default, 48000 Hz at a nominal 60 fps), and each sample is the average output over that span
+  of CPU cycles. That way the sample count at each position is fixed, and seeking and
+  frame-by-frame playback always line up.
+- The high-pass and low-pass filters are not in the synthesiser: the output is the chip's raw
+  value (0..32767), the playback side removes the DC offset (Web Audio's BiquadFilter), and the
+  synthesiser stays a pure function.
+- Music and sound effects each use their own chip, and are added after mixing; the non-linear
+  mix is only within each chip, which is an approximation.
+- The playback side uses the PCM interface shared by all three consoles (core's `PcmSource`,
+  web's `PcmStreamSink`) instead of a separate `PcmAudioSink`. On the nes side this is
+  `NesApuPcm`: it wraps `NesApuSynth` as a stream (play cursor, integer DC blocker), and changes
+  to the muted channels take effect from the next frame.
 
-- F5a（1.5 週）：五個 channel、frame counter、mixer、`NesApuSynth.frame()`、測試。
-- F5b（1 週）：`scoreFromNotes`、keyframe seek、web 的 `PcmAudioSink`。
-- F5c（2–3 天）：Firefly Night 加一個「合成音色」開關（遊戲 tape 不變，因為聲音不在 sim 裡）、README 加一段、`demo-media` 可以輸出一段 WAV。
+- F5a (1.5 weeks): the five channels, frame counter, mixer, `NesApuSynth.frame()`, tests.
+- F5b (1 week): `scoreFromNotes`, keyframe seek, web's `PcmAudioSink`.
+- F5c (2–3 days): a "synthesised sound" switch in Firefly Night (the game tapes do not change,
+  since sound is not in the sim), a README section, `demo-media` able to output a WAV clip.
 
-## 優先順序和理由
+## Priorities and reasons
 
-1. **F1 overflow。** 最小、只讀、零風險；直接把 README「沒模擬」的一項劃掉，而且「照 bug 做」是一個很好說明 ROSIE 定位的例子。
-2. **F2 emphasis / greyscale。** 小，而且它建立「新 mask 欄位不進預設 snapshot」的做法和那個鎖住預設 snapshot 的測試，F3、F4 都靠它。
-3. **F3 line writes。** 把「畫面中途變更」這一整類收斂成一個和 SNES `setHdma` 一樣的形狀，回答了 mid-scanline 的問題；F4 的每行切 bank 也要它。
-4. **F5 APU 合成。** 最大，但最「聽得到」，對作品集最有感；和畫面完全分開，F1 之後就可以平行開始（檔案不重疊）。排在 F3 後面只是因為一次專心做一件。
-5. **F4 CHR bank。** 對現有遊戲沒有立即需求（沒有遊戲用滿 512 個 tile）；`PLAN-limits.md` 也說 N6 等真的需要再做。等有遊戲要大型頭像或大量字型時再做，或在 F3 之後當成 F3 的示範。
+1. **F1 overflow.** The smallest, read-only, zero risk; it crosses one item straight off the
+   README's "not modelled" list, and "following the bug" is a good example of what ROSIE is for.
+2. **F2 emphasis / greyscale.** Small, and it establishes the practice "new mask fields do not go
+   into the default snapshot" and the test that locks the default snapshot, which F3 and F4 both
+   rely on.
+3. **F3 line writes.** It folds the whole class of "mid-frame changes" into one shape, the same
+   as SNES `setHdma`, which answers the mid-scanline question; F4's per-line bank switching
+   needs it too.
+4. **F5 APU synthesis.** The largest, but the one you can hear: the most visible result. It is
+   fully separate from the picture and can start in parallel after F1 (the files do not
+   overlap). It comes after F3 only to do one thing at a time.
+5. **F4 CHR bank.** No current game needs it right away (no game uses all 512 tiles);
+   `PLAN-limits.md` also says to do N6 when it is really needed. Do it when a game wants large
+   portraits or many fonts, or after F3 as a demonstration of F3.
 
-## 不做的事
+## Out of scope
 
-- **6502 CPU 模擬**，包括 cycle 計數、NMI 時序、`$2002` 讀取的 race、open bus。ROSIE 的遊戲是 JS 的 step function，時間用 `CycleBudget` 估計。
-- **PRG bank 和 mapper 的程式面**（PRG 切換、mapper IRQ 計數器本身）。mapper IRQ 的「效果」由 scroll split 和 F3 的 line writes 表達。
-- **Mid-scanline**：任意 pixel 位置的 register 寫入、`$2006` 寫 scroll 的副作用、背景 fetch 延遲造成的錯位。
-- **PPU 細節**：OAM 衰減和 OAMADDR 造成的 OAM 損壞、`$2007` 讀取緩衝、「畫面關掉時顯示 v 指向的顏色」、開機暖機時間。
-- **APU 的時序面**：DMC DMA 偷 cycle、DMC IRQ、frame counter IRQ、寫 register 時的 cycle 抖動（`$4017` 寫入延遲）。
-- **擴充音源**（VRC6、MMC5、N163、FDS）：見〈待決定〉。
-- **NTSC 類比畫面**（composite 的色彩干擾、dot crawl）：是播放端的後處理，不是 PPU 規則，不在 engine 裡。
+- **6502 CPU emulation**, including cycle counting, NMI timing, the `$2002` read race, open bus.
+  ROSIE's games are JS step functions, and time is estimated with `CycleBudget`.
+- **PRG banks and the program side of mappers** (PRG switching, the mapper IRQ counter itself).
+  The "effects" of mapper IRQs are expressed by scroll splits and F3's line writes.
+- **Mid-scanline**: register writes at any pixel position, the side effects of writing scroll
+  through `$2006`, misalignment caused by the background fetch delay.
+- **PPU details**: OAM decay and OAM corruption caused by OAMADDR, the `$2007` read buffer,
+  "showing the colour v points at when the picture is off", power-on warm-up time.
+- **The timing side of the APU**: DMC DMA cycle stealing, DMC IRQ, frame counter IRQ, cycle
+  jitter on register writes (the `$4017` write delay).
+- **Expansion audio** (VRC6, MMC5, N163, FDS): see "Open questions".
+- **NTSC analogue picture** (composite colour artefacts, dot crawl): this is post-processing on
+  the playback side, not a PPU rule, and is not in the engine.
 
-## 硬體檢查（和 `PLAN-limits.md` 原則 4 的關係）
+## Hardware checks (relation to principle 4 of `PLAN-limits.md`)
 
-那份計劃的「硬體檢查模式」還沒做。這份計劃的每一期都產生可以回報的項目，等檢查模式做了就接上去，不在這裡另外做：
+That plan's "hardware check mode" is not built yet. Each phase of this plan produces items that
+can be reported; they plug into the check mode once it exists, and are not built separately
+here:
 
-- F1：overflow 旗標本身就是「這一行真機會溢出」的回報。
-- F3：palette 的 line write（真機要關畫面才能寫，見〈待決定〉）。
-- F4：CHR 總量或 bank 大小超出真實板子。
+- F1: the overflow flag itself is the report "this line would overflow on real hardware".
+- F3: palette line writes (real hardware has to turn the picture off to write them; see "Open
+  questions").
+- F4: total CHR or bank size beyond real boards.
 
-## 風險
+## Risks
 
-- **預設 snapshot 不小心變了。** 例如 `mask` 用 spread 複製，多了 `greyscale: false` 就讓所有遊戲的 hash 變了。對策：F2 的「預設 snapshot 固定 hash」測試先寫，之後每一期都要過；所有 golden tape 不重錄。
-- **render2d 追不上。** 每行的 mask / palette / bank 變化，在 `drawNesTo` 要拆 band 或走逐行路徑，可能變慢。對策：先求像素相同，再量測；`StageGl` 的 per-line palette 已經有 `paletteLines`。
-- **檔案長度。** `VirtualPpu.ts`（394 行）加上 line writes 和 bank 會超過 500。對策：`PpuLineWrites.ts`、`ChrBanks.ts` 各自成檔，`VirtualPpu` 只持有它們。
-- **Emphasis 的顏色是近似的。** 64 色推導的 512 色不是量測值。對策：明寫是近似，接受 512 色的表給要精確的人。
-- **合成器在瀏覽器上的效能。** 每秒 1.79M 次 timer 步進太多。對策：timer 不逐 cycle 走，而是算「下一個事件還有幾個 cycle」直接跳；AudioWorklet 分塊合成；先量測。
-- **長曲子的 seek 成本。** 從頭重跑可能要幾十毫秒。對策：每 256 幀一個 keyframe（channel 狀態很小）。
-- **作者工具不足。** register 層級的 score 很難手寫。對策：F5b 的 `scoreFromNotes`；外部 tracker 的匯入列在〈待決定〉。
+- **The default snapshot changes by accident.** For example, copying `mask` with a spread adds
+  `greyscale: false` and changes every game's hash. Remedy: write F2's "fixed hash for the
+  default snapshot" test first, and every later phase must pass it; no golden tape is
+  re-recorded.
+- **render2d cannot keep up.** Per-line mask / palette / bank changes mean `drawNesTo` has to
+  split bands or take the per-line path, which may be slower. Remedy: first get the same pixels,
+  then measure; `StageGl` already has `paletteLines` for per-line palettes.
+- **File length.** `VirtualPpu.ts` (394 lines) plus line writes and banks would go over 500.
+  Remedy: `PpuLineWrites.ts` and `ChrBanks.ts` each get their own file, and `VirtualPpu` only
+  holds them.
+- **Emphasis colours are approximate.** A 512-colour table derived from 64 colours is not
+  measured. Remedy: state that it is approximate, and accept a 512-colour table for those who
+  want accuracy.
+- **Synthesiser performance in the browser.** 1.79M timer steps a second is too many. Remedy: the
+  timer does not step per cycle, but computes "how many cycles until the next event" and jumps
+  there; the AudioWorklet synthesises in chunks; measure first.
+- **Seek cost for long tracks.** Rerunning from the start may take tens of milliseconds. Remedy:
+  a keyframe every 256 frames (the channel state is small).
+- **Not enough authoring tools.** Register-level scores are hard to write by hand. Remedy: F5b's
+  `scoreFromNotes`; importing from external trackers is listed in "Open questions".
 
-## 待決定
+## Open questions
 
-- `palette` 的 line write：照真機在那條線畫一條背景色（因為要關畫面才能寫），還是不畫、當成 ROSIE 的放寬並由硬體檢查回報？建議：預設不畫，硬體檢查回報。
-- PAL 的 emphasis 紅綠對調：`NesConsole` 現在不知道地區。要不要加 `region: 'ntsc' | 'pal'`，同時給 `NesFrameClock` 和合成器用？
-- F5 的 score 要不要支援外部 tracker 格式（例如 FamiTracker 的文字匯出）？那是工具，不是 engine；建議放在 `scripts/` 或另一個套件。
-- 擴充音源（VRC6 等）：真的有卡匣用，但和 F4 一樣屬於「選一塊板子」；等 F5 穩定、有遊戲需要再說。
-- F4 的 bank 切換是否只允許「真實板子組合」（例如 MMC3 的 2+2+1+1+1+1 KiB），還是任意 `bankSize`？建議：先做任意等大的 bank，真實組合留給硬體檢查。
-- overflow 的 `'hardware'` / `'ideal'` 要不要也出現在 `DebugOverlay` 上（Firefly Night 的硬體面板）？
+- `palette` line writes: draw a line of the background colour on that line as real hardware does
+  (because the picture has to be off to write), or draw nothing, treat it as a ROSIE relaxation
+  and have the hardware check report it? Recommendation: draw nothing by default, and have the
+  hardware check report it.
+- PAL emphasis swaps red and green: `NesConsole` does not know its region today. Should it gain
+  `region: 'ntsc' | 'pal'`, used by both `NesFrameClock` and the synthesiser?
+- Should F5's scores support external tracker formats (for example FamiTracker's text export)?
+  That is a tool, not the engine; the recommendation is to put it in `scripts/` or another
+  package.
+- Expansion audio (VRC6 and others): real cartridges do use it, but like F4 it counts as
+  "choosing a board"; revisit once F5 is stable and a game needs it.
+- Should F4's bank switching allow only "real board combinations" (for example MMC3's
+  2+2+1+1+1+1 KiB), or any `bankSize`? Recommendation: first do any equal-sized banks, and leave
+  real combinations to the hardware check.
+- Should the overflow `'hardware'` / `'ideal'` also appear on the `DebugOverlay` (Firefly Night's
+  hardware panel)?

@@ -49,4 +49,4 @@ test/          a bot that takes the manifest unseen; stealth rules; the panel an
 ```
 
 The demo is plain JavaScript (checked with `// @ts-check`) on the built packages. The plan
-is `docs/PLAN-harbor-demo.md` (in Traditional Chinese).
+is `docs/PLAN-harbor-demo.md`.
