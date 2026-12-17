@@ -40,6 +40,23 @@ Verify show them on the same frame. One more switch plays the sound through the 
 chip's synthesized waveforms (`present/synth.ts` turns the music and effects into chip
 scores for `NesApuSynth`); it is the page's only, as sound is not part of the game's state.
 
+The edge errors, each frame drawn twice: with two nametables of VRAM (left) and with
+four-screen VRAM, which has room for every row and column on screen (right).
+`npm run media` picks the frame where the two differ most.
+
+|                                                                                      | Two nametables                                                                                                                                                  | Four-screen VRAM                                                                                                                              |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vertical mirroring, panning up: 31 rows on screen, 30 in VRAM                        | <img src="../../docs/media/firefly-night-edge-vertical.png" alt="Panning up with vertical mirroring: the bottom edge shows sky over the soil" width="256">      | <img src="../../docs/media/firefly-night-edge-vertical-four.png" alt="The same frame with four-screen VRAM: the soil is whole" width="256">   |
+| Horizontal mirroring, scrolling: 33 columns on screen, 32 in VRAM (left 8 px masked) | <img src="../../docs/media/firefly-night-edge-horizontal.png" alt="Scrolling with horizontal mirroring: the tree at the right edge turns into sky" width="256"> | <img src="../../docs/media/firefly-night-edge-horizontal-four.png" alt="The same frame with four-screen VRAM: the tree is whole" width="256"> |
+
+`node scripts/demo-media.mjs --wav` writes the golden tape's sound through the synthesized
+waveforms to a WAV file.
+
+Not modelled: the CPU itself (costs are estimates, not counted cycles), changes in the
+middle of a scanline, OAM decay, and the APU's timing (its interrupts and the CPU cycles the
+DMC takes). By default the browser plays a light approximation of the chip's sound; the
+synthesized waveforms are a switch on the panel.
+
 ```sh
 npm run build:firefly    # → games/firefly-night/dist-web/index.html (one self-contained page)
 node games/firefly-night/test/run.mjs
