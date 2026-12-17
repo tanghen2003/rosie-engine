@@ -25,6 +25,8 @@ rewind, save states, golden-tape regression tests and rollback netplay.
 > **Status: 0.x, experimental.** The packages are not on npm; install them from GitHub or copy them
 > ([how](#using-it-in-another-repository)). Minor versions may change the API;
 > [Stability](#stability) says which parts are settled.
+> It is developed in spare time, with no fixed schedule: issues and pull requests are read,
+> but may not get an answer or a fix.
 
 |                            [Lumen Spire](games/lumen-spire)                            |                            [Saltwind Saga](games/saltwind-saga)                            |                            [Glowmoth Hollow](games/glowmoth-hollow)                            |                                               [Firefly Night](games/firefly-night)                                               |
 | :------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------------------------------: |
