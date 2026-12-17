@@ -1,6 +1,7 @@
 # `@rosie-engine/quad`: drawing with quads (experimental)
 
-The package reference, moved out of the [README](../../README.md). [Stability](../../README.md#packages) gives its tier.
+The modules of this package, what it models and what it leaves out. Its tier and status are in
+the README's [package table](../../README.md#packages).
 
 Not every 32-bit console drew triangles. This package is the other kind, which
 stretched a whole texture over four corners, line by line, with no texture coordinates, and
