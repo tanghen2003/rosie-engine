@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/tanghen2003/rosie-engine/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="version 0.18.0" src="https://img.shields.io/badge/version-0.18.0-e0405a">
+  <img alt="version 0.18.1" src="https://img.shields.io/badge/version-0.18.1-e0405a">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
   <img alt="Node 20 or later" src="https://img.shields.io/badge/node-%E2%89%A520-5fa04e">
   <img alt="no runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-8a8a99">
@@ -22,8 +22,8 @@ two 32-bit console styles: 3D in triangles (`poly`), or quads over background pl
 session replays to the same state hash on every frame. That one guarantee gives you replays,
 rewind, save states, golden-tape regression tests and rollback netplay.
 
-> **Status: 0.x, experimental.** The packages are not on npm; install them from GitHub or copy them
-> ([how](#using-it-in-another-repository)). Minor versions may change the API;
+> **Status: 0.x, experimental.** The packages are on npm as `@rosie-engine/*`
+> ([how to use them](#using-it-in-another-repository)). Minor versions may change the API;
 > [Stability](#stability) says which parts are settled.
 > It is developed in spare time, with no fixed schedule: issues and pull requests are read,
 > but may not get an answer or a fix.
@@ -367,18 +367,25 @@ The engine provides mechanisms. Each game supplies its own content and rules:
 
 ## Using it in another repository
 
-The packages are not on npm. Another project can install them from GitHub, or take a copy.
+**From npm.** Install `core` and the packages the game draws and runs with, all at the same
+version (each package depends on the exact version of the others):
 
-**From GitHub.** `core`, `render2d`, `nes`, `poly` and `quad` install straight from
+```sh
+npm install @rosie-engine/core @rosie-engine/render2d @rosie-engine/web
+```
+
+Each package's README on npm lists its entry points.
+
+**From GitHub.** `core`, `render2d`, `nes`, `poly` and `quad` also install straight from
 GitHub, without a registry: each release has a tag per package that holds only that
 package, built (`scripts/release-git-tags.mjs` makes them). Its engine dependencies come
 with it.
 
 ```sh
-npm install "github:tanghen2003/rosie-engine#quad-v0.18.0"
+npm install "github:tanghen2003/rosie-engine#quad-v0.18.1"
 ```
 
-**As a copy.** For the other packages, or to build the engine with the game:
+**As a copy.** To build the engine with the game:
 
 1. Copy `tsconfig.base.json` to the repository's root (every package extends it), and into
    its `packages/`: `packages/core`, the output's package, and `packages/web` for a browser
@@ -391,9 +398,10 @@ npm install "github:tanghen2003/rosie-engine#quad-v0.18.0"
 4. Test the game with its own golden tapes (`games/lumen-spire/test` shows how). The engine's
    suites in `tests/` need this whole repository, so run them here.
 
-Updating: replace the `packages/*` folders with the newer copy, follow the CHANGELOG's
-migration notes, and run the game's regression and replay suites. Do not re-record replay
-tapes to make an update pass. `decodeTape` reads older tape formats.
+Updating: move every `@rosie-engine` package to the same newer version (or replace the
+`packages/*` folders with the newer copy), follow the CHANGELOG's migration notes, and run
+the game's regression and replay suites. Do not re-record replay tapes to make an update
+pass. `decodeTape` reads older tape formats.
 
 ## Next steps
 

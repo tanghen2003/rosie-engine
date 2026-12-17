@@ -1,6 +1,6 @@
 {
   "name": "@rosie-engine/render2d",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "A general-purpose 2D software renderer for @rosie-engine games: any picture up to 1280x720, RGBA images with flips, alpha, tint, rotation and scale, tilemaps, lines, rectangles and bitmap text, drawn the same on every engine; asset packs built from PNG files with style checks.",
   "keywords": [
     "2d",
@@ -20,7 +20,6 @@
     "url": "https://github.com/tanghen2003/rosie-engine/issues"
   },
   "license": "MIT",
-  "private": true,
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -39,7 +38,7 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rosie-engine/core": "0.18.0"
+    "@rosie-engine/core": "0.18.1"
   },
   "engines": {
     "node": ">=20"
