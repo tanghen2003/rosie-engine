@@ -1,0 +1,61 @@
+type Envelope = {
+    start: boolean;
+    divider: number;
+    decay: number;
+    loop: boolean;
+};
+type EnvelopeRegs = {
+    constant: boolean;
+    volume: number;
+    env: Envelope;
+};
+type PulseState = EnvelopeRegs & {
+    first: boolean;
+    enabled: boolean;
+    duty: number;
+    step: number;
+    period: number;
+    wait: number;
+    length: number;
+    sweepOn: boolean;
+    sweepPeriod: number;
+    sweepNegate: boolean;
+    sweepShift: number;
+    sweepDivider: number;
+    sweepReload: boolean;
+};
+type TriangleState = {
+    enabled: boolean;
+    control: boolean;
+    linearLoad: number;
+    linear: number;
+    linearReload: boolean;
+    step: number;
+    period: number;
+    wait: number;
+    length: number;
+};
+type NoiseState = EnvelopeRegs & {
+    enabled: boolean;
+    mode: boolean;
+    periodIndex: number;
+    wait: number;
+    shift: number;
+    length: number;
+};
+declare function newPulse(first: boolean): PulseState;
+declare function newTriangle(): TriangleState;
+declare function newNoise(): NoiseState;
+declare function clockEnvelope(env: Envelope, volume: number): void;
+declare function writePulse(p: PulseState, reg: number, v: number): void;
+declare function pulseLevel(p: PulseState): number;
+declare function clockPulse(p: PulseState): void;
+declare function halfFramePulse(p: PulseState): void;
+declare function writeTriangle(t: TriangleState, reg: number, v: number): void;
+declare function clockTriangle(t: TriangleState): void;
+declare const triangleLevel: (t: TriangleState) => number;
+declare function quarterFrameTriangle(t: TriangleState): void;
+declare function writeNoise(n: NoiseState, reg: number, v: number): void;
+declare function clockNoise(n: NoiseState, periods: readonly number[]): void;
+declare const noiseLevel: (n: NoiseState) => number;
+export { PulseState, TriangleState, NoiseState, newPulse, newTriangle, newNoise, clockEnvelope, writePulse, pulseLevel, clockPulse, halfFramePulse, writeTriangle, clockTriangle, triangleLevel, quarterFrameTriangle, writeNoise, clockNoise, noiseLevel, };

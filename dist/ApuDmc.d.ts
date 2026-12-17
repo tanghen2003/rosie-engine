@@ -1,0 +1,22 @@
+type DmcState = {
+    loop: boolean;
+    rateIndex: number;
+    wait: number;
+    level: number;
+    start: number;
+    bytes: number;
+    address: number;
+    remaining: number;
+    buffer: number;
+    bufferFull: boolean;
+    shift: number;
+    bits: number;
+    silence: boolean;
+};
+declare const DMC_MEMORY = 16384;
+declare function newDmc(): DmcState;
+declare function writeDmc(d: DmcState, reg: number, v: number): void;
+declare function enableDmc(d: DmcState, on: boolean, memory: Uint8Array): void;
+declare function clockDmc(d: DmcState, rates: readonly number[], memory: Uint8Array): void;
+declare const dmcActive: (d: DmcState) => boolean;
+export { DmcState, DMC_MEMORY, newDmc, writeDmc, enableDmc, clockDmc, dmcActive };
