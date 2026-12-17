@@ -3,7 +3,7 @@
 Status (2026-12-11): inventory only; no code has changed yet.
 
 Related plan: `PLAN-render2d.md`. That one is "a general-purpose 2D renderer with optional style
-rules"; this one is the "authentic mode" of the NES / SNES PPU. The two must use the same limit
+rules"; this one is the "faithful mode" of the NES / SNES PPU. The two must use the same limit
 names and the same check report format.
 
 ## Idea

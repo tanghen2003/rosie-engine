@@ -93,7 +93,7 @@ The golden suites take most of the time (lumen-spire about 22 s, saltwind 18 s).
   `docs/PLAN-render2d.md` when behaviour changes. New suites go in the table in `CONTRIBUTING.md`.
 - **Golden tapes** change only after a deliberate behaviour change. Re-record them from a
   known-good build and say why in the commit.
-- **Bundle size:** check that `build:game` / `build:saltwind` stay near 92.5 / 163 KB when
+- **Bundle size:** check that `build:game` / `build:saltwind` stay near 95.5 / 173 KB when
   you touch console imports.
 - No game code or ROM-style address comments (`$C0D7`) in `packages/`.
 - Packages are `private`; never publish to npm.
