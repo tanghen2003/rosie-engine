@@ -1,6 +1,7 @@
 # `@rosie-engine/web`: browser host pieces
 
-The package reference, moved out of the [README](../../README.md). [Stability](../../README.md#packages) gives its tier.
+The modules of this package, what it models and what it leaves out. Its tier and status are in
+the README's [package table](../../README.md#packages).
 
 | Module          | Purpose                                                                                                                                                                                                                                                                                                                                       |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
